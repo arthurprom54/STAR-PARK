@@ -1,0 +1,284 @@
+name: STAR PARK 6.0.0 — Segurança de contas
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: Digite PROTEGER para aplicar a atualização de segurança
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-seguranca-contas
+  cancel-in-progress: false
+
+jobs:
+  atualizar-seguranca:
+    name: Proteger contas e permissões
+    if: ${{ inputs.confirmacao == 'PROTEGER' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Conferir a versão e os arquivos esperados
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f server.mjs
+          test -f public/app.js
+          grep -Fq "const APP_VERSION = '6.0.0';" server.mjs
+          echo "Repositório e versão 6.0.0 confirmados."
+          echo "Commit-base: $(git rev-parse HEAD)"
+
+      - name: Aplicar correções de segurança
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import sys
+
+          server_path = Path('server.mjs')
+          app_path = Path('public/app.js')
+          server = server_path.read_text(encoding='utf-8')
+          app = app_path.read_text(encoding='utf-8')
+
+          server_marker = "// STAR_PARK_OWNER_ACCOUNT_SECURITY_V1"
+          app_marker = "// STAR_PARK_OWNER_ACCOUNT_CONTROLS_V1"
+          if server_marker in server and app_marker in app:
+              print('A atualização de segurança já está aplicada. Nenhuma alteração necessária.')
+              sys.exit(0)
+          if server_marker in server or app_marker in app:
+              raise SystemExit('O repositório está parcialmente atualizado. Nenhum arquivo foi alterado; revise o commit atual antes de tentar novamente.')
+
+          def replace_once(source: str, old: str, new: str, label: str) -> str:
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f'Não foi possível atualizar com segurança: marcador de {label} encontrado {count} vez(es), esperado 1. Nenhum commit será criado.')
+              return source.replace(old, new, 1)
+
+          # O curinga '*' fica reservado ao OWNER. A permissão administrativa
+          # passa a vir das permissões próprias do cargo, e contas suspensas
+          # nunca são autorizadas pelo verificador de permissões.
+          old_permissions = "function hasPermission(user, permission){const roles=accountRoles(user);const granted=user?.permissions||rolePermissions[user?.role]||[];return Boolean(user&&(roles.includes('OWNER')||granted.includes('*')||granted.includes(permission)||(permission==='member.self'&&roles.includes('MEMBER'))));}"
+          new_permissions = """function hasPermission(user, permission){
+            if(!user||user.disabled)return false;
+            const roles=accountRoles(user);
+            if(user.role==='OWNER'&&roles.includes('OWNER'))return true;
+            const granted=Array.isArray(user.permissions)?user.permissions.filter(item=>item!=='*'):(rolePermissions[user.role]||[]);
+            return granted.includes(permission)||(permission==='member.self'&&roles.includes('MEMBER'));
+          }"""
+          server = replace_once(server, old_permissions, new_permissions, 'verificação de permissões')
+
+          old_current_user = "function currentUser(req){const session=getSession(req);return session?store.users.find(u=>u.id===session.userId&&!u.disabled)||null:null;}"
+          new_current_user = """function currentUser(req){const session=getSession(req);return session?store.users.find(u=>u.id===session.userId&&!u.disabled)||null:null;}
+          function revokeUserSessions(userId){
+            let revoked=0;
+            for(const [sessionId,session] of sessions.entries()){
+              if(session?.userId===userId){sessions.delete(sessionId);revoked++;}
+            }
+            return revoked;
+          }"""
+          server = replace_once(server, old_current_user, new_current_user, 'revogação de sessões')
+
+          users_get = "if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');return sendJSON(res,200,{items:store.users.map(publicUser)});}\n"
+          users_routes = users_get + """
+          // STAR_PARK_OWNER_ACCOUNT_SECURITY_V1
+          const manageUser=url.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)\\/(suspend|reactivate|role)$/);
+          if(req.method==='POST'&&manageUser){
+            checkCsrf(req);
+            if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode alterar cargos ou bloquear contas.');
+            const targetId=manageUser[1];
+            const action=manageUser[2];
+            const body=await bodyJSON(req,3000);
+            const reason=safeText(body.reason,250);
+            if(reason.length<5)throw httpError(400,'Informe uma justificativa com pelo menos 5 caracteres.');
+            const target=store.users.find(item=>item.id===targetId);
+            if(!target)throw httpError(404,'Conta não encontrada.');
+            if(target.id===user.id)throw httpError(409,'Por segurança, o OWNER não pode alterar o próprio acesso por esta tela.');
+            if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida e não pode ser alterada por este recurso.');
+            if(action==='role'&&!['ADMIN','REMOVE_ADMIN'].includes(body.role))throw httpError(400,'Ação de cargo inválida.');
+
+            await mutate(()=>{
+              const current=store.users.find(item=>item.id===targetId);
+              if(!current)throw httpError(404,'Conta não encontrada.');
+              if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida.');
+              const changedAt=nowISO();
+
+              if(action==='suspend'){
+                if(current.disabled)throw httpError(409,'Esta conta já está bloqueada.');
+                current.disabled=true;
+                current.disabledAt=changedAt;
+                current.disabledBy=user.id;
+                current.disabledReason=reason;
+                audit(user,'Conta bloqueada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+              }else if(action==='reactivate'){
+                if(!current.disabled)throw httpError(409,'Esta conta já está ativa.');
+                current.disabled=false;
+                current.reactivatedAt=changedAt;
+                current.reactivatedBy=user.id;
+                current.reactivationReason=reason;
+                delete current.disabledAt;
+                delete current.disabledBy;
+                delete current.disabledReason;
+                audit(user,'Conta reativada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+              }else{
+                if(current.disabled)throw httpError(409,'Reative a conta antes de alterar seu cargo.');
+                if(body.role==='ADMIN'){
+                  const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
+                  const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
+                  if(current.memberId&&!keepMember)throw httpError(409,'O vínculo de membro desta conta não está válido. Corrija o vínculo antes de promover.');
+                  current.role='ADMIN';
+                  current.roles=keepMember?['ADMIN','MEMBER']:['ADMIN'];
+                  current.permissions=defaultPermissions('ADMIN');
+                  current.roleUpdatedAt=changedAt;
+                  current.roleUpdatedBy=user.id;
+                  current.roleChangeReason=reason;
+                  audit(user,'Conta promovida a ADMIN',`${current.name||current.username||current.email} • ${reason}`);
+                }else{
+                  if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não possui o cargo ADMIN.');
+                  const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
+                  const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
+                  current.role=keepMember?'MEMBER':null;
+                  current.roles=keepMember?['MEMBER']:[];
+                  current.permissions=keepMember?defaultPermissions('MEMBER'):[];
+                  if(!keepMember)current.memberId=null;
+                  current.roleUpdatedAt=changedAt;
+                  current.roleUpdatedBy=user.id;
+                  current.roleChangeReason=reason;
+                  audit(user,'Cargo ADMIN removido',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
+                }
+              }
+            });
+
+            // O estado disabled é persistido e verificado em cada requisição.
+            // A remoção local das sessões também força um novo login neste processo.
+            const revokedSessions=revokeUserSessions(targetId);
+            const updated=store.users.find(item=>item.id===targetId);
+            return sendJSON(res,200,{ok:true,user:publicUser(updated),revokedSessions});
+          }
+          """
+          server = replace_once(server, users_get, users_routes, 'rotas OWNER de contas')
+          server = server.replace(server_marker, server_marker, 1)
+
+          old_render_staff = """function renderStaff(){const select=$('#staffMemberSelect');if(select){const old=select.value;select.innerHTML='<option value=\"\">Selecione um membro ativo</option>'+admin.members.filter(m=>m.status==='ACTIVE').map(m=>`<option value=\"${esc(m.id)}\">${esc(m.displayName)} · ${esc(m.playerTag)}</option>`).join('');if(old)select.value=old;}$('#staffList').innerHTML=admin.users.length?admin.users.map(u=>`<article class=\"admin-row\"><span class=\"player-avatar\">${esc(initials(u.name))}</span><div class=\"admin-row-main\"><b>${esc(u.name)}</b><small>${esc(u.email||u.username||'Sem e-mail')} · ${esc((u.roles||[u.role]).join(' + '))}${u.memberId?' · Membro vinculado':''}</small></div><span class=\"status-tag\">${esc((u.roles||[u.role]).join(' + '))}</span></article>`).join(''):'<div class=\"empty-box\"><b>Nenhuma conta adicional.</b></div>';}
+          """
+          new_render_staff = """function renderStaff(){
+          const select=$('#staffMemberSelect');
+          if(select){const old=select.value;select.innerHTML='<option value=\"\">Selecione um membro ativo</option>'+admin.members.filter(m=>m.status==='ACTIVE').map(m=>`<option value=\"${esc(m.id)}\">${esc(m.displayName)} · ${esc(m.playerTag)}</option>`).join('');if(old)select.value=old;}
+          const owner=userHasRole('OWNER');
+          $('#staffList').innerHTML=admin.users.length?admin.users.map(u=>{
+           const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
+           const roleLabel=roles.join(' + ')||'SEM CARGO';
+           const ownerAccount=u.role==='OWNER'||roles.includes('OWNER');
+           const adminAccount=u.role==='ADMIN'||roles.includes('ADMIN');
+           const isSelf=u.id===auth.user?.id;
+           let actions='';
+           if(owner&&!ownerAccount&&!isSelf){
+            if(u.disabled){actions=`<button type=\"button\" class=\"mini-action primary\" data-user-action=\"reactivate\" data-user-id=\"${esc(u.id)}\">REATIVAR ACESSO</button>`;}
+            else{
+             actions=adminAccount?`<button type=\"button\" class=\"mini-action danger\" data-user-action=\"remove-admin\" data-user-id=\"${esc(u.id)}\">REMOVER ADMIN</button>`:`<button type=\"button\" class=\"mini-action primary\" data-user-action=\"make-admin\" data-user-id=\"${esc(u.id)}\">PROMOVER A ADMIN</button>`;
+             actions+=`<button type=\"button\" class=\"mini-action danger\" data-user-action=\"suspend\" data-user-id=\"${esc(u.id)}\">BLOQUEAR CONTA</button>`;
+            }
+           }
+           const statusClass=u.disabled?'warn':'good';
+           const statusText=u.disabled?'BLOQUEADA':'ATIVA';
+           return `<article class=\"admin-row\"><span class=\"player-avatar\">${esc(initials(u.name))}</span><div class=\"admin-row-main\"><b>${esc(u.name||u.username||u.email||'Conta sem nome')}</b><small>${esc(u.email||u.username||'Sem e-mail')} · ${esc(roleLabel)}${u.memberId?' · Membro vinculado':''}</small><span class=\"status-tag ${statusClass}\">${statusText}</span></div><div class=\"admin-row-actions\">${actions}</div></article>`;
+          }).join(''):'<div class=\"empty-box\"><b>Nenhuma conta adicional.</b></div>';
+          }
+          """
+          app = replace_once(app, old_render_staff, new_render_staff, 'lista de contas administrativas')
+
+          staff_listener_anchor = "function renderAccountRequests(){"
+          staff_listener = """// STAR_PARK_OWNER_ACCOUNT_CONTROLS_V1
+          $('#staffList').addEventListener('click',async e=>{
+           const button=e.target.closest('[data-user-action]');
+           if(!button||!userHasRole('OWNER'))return;
+           const target=admin.users.find(item=>item.id===button.dataset.userId);
+           if(!target)return;
+           const action=button.dataset.userAction;
+           const reason=prompt('Informe a justificativa desta alteração (mínimo 5 caracteres):')||'';
+           if(reason.trim().length<5){toast('A justificativa precisa ter pelo menos 5 caracteres.');return;}
+           const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover o cargo ADMIN desta conta?', 'make-admin':'Conceder o cargo ADMIN a esta conta?'};
+           if(!confirm(`${labels[action]||'Confirmar alteração?'}\\n\\nConta: ${target.name||target.username||target.email}\\nJustificativa: ${reason}`))return;
+           const endpoint=action==='remove-admin'||action==='make-admin'?'role':action;
+           const body={reason};
+           if(action==='remove-admin')body.role='REMOVE_ADMIN';
+           if(action==='make-admin')body.role='ADMIN';
+           button.disabled=true;
+           try{
+            await api(`/api/admin/users/${encodeURIComponent(target.id)}/${endpoint}`,{method:'POST',body:JSON.stringify(body)});
+            toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Cargo ADMIN removido.':'Cargo ADMIN concedido.');
+            await loadAdminData();
+           }catch(error){toast(error.message);button.disabled=false;}
+          });
+
+          """ + staff_listener_anchor
+          app = replace_once(app, staff_listener_anchor, staff_listener, 'ações da lista de contas')
+
+          # Confirmar que a atualização tem as quatro operações, as duas travas OWNER
+          # e os controles visuais antes de gravar qualquer arquivo.
+          required_server = [
+              '/(suspend|reactivate|role)',
+              "user?.role!=='OWNER'",
+              "current.disabled=true",
+              "current.role=keepMember?'MEMBER':null",
+              'revokeUserSessions(targetId)',
+              "audit(user,'Cargo ADMIN removido'",
+          ]
+          required_app = [
+              'data-user-action="suspend"',
+              'data-user-action="reactivate"',
+              'data-user-action="remove-admin"',
+              'data-user-action="make-admin"',
+              "if(!button||!userHasRole('OWNER'))return;",
+          ]
+          for fragment in required_server:
+              if fragment not in server:
+                  raise SystemExit(f'Validação do servidor falhou: {fragment}')
+          for fragment in required_app:
+              if fragment not in app:
+                  raise SystemExit(f'Validação da interface falhou: {fragment}')
+
+          server_path.write_text(server, encoding='utf-8')
+          app_path.write_text(app, encoding='utf-8')
+          print('Atualização aplicada em server.mjs e public/app.js.')
+          PY
+
+      - name: Validar JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check server.mjs
+          node --check public/app.js
+          echo "Verificação de sintaxe concluída."
+
+      - name: Registrar e enviar a atualização
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- server.mjs public/app.js; then
+            echo "Nenhuma alteração nova para enviar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server.mjs public/app.js
+          git commit -m "STAR PARK 6.0.0: proteção OWNER para contas e cargos"
+          git push origin HEAD:main
+          echo "Atualização enviada para main."
