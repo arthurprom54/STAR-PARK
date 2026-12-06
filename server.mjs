@@ -99,7 +99,13 @@ const rolePermissions = {
   MODERATOR:['applications.read','applications.write','members.read','events.write','announcements.write','messages.write','audit.read'],
   MEMBER:['member.self'],
 };
-function hasPermission(user, permission){const roles=accountRoles(user);const granted=user?.permissions||rolePermissions[user?.role]||[];return Boolean(user&&(roles.includes('OWNER')||granted.includes('*')||granted.includes(permission)||(permission==='member.self'&&roles.includes('MEMBER'))));}
+function hasPermission(user, permission){
+  if(!user||user.disabled)return false;
+  const roles=accountRoles(user);
+  if(user.role==='OWNER'&&roles.includes('OWNER'))return true;
+  const granted=Array.isArray(user.permissions)?user.permissions.filter(item=>item!=='*'):(rolePermissions[user.role]||[]);
+  return granted.includes(permission)||(permission==='member.self'&&roles.includes('MEMBER'));
+}
 function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
 function httpError(status,message){const e=new Error(message);e.status=status;return e;}
 function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,email:user.email||null,role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),permissions:[...permissions],createdAt:user.createdAt};}
@@ -506,6 +512,13 @@ function clearCookie(res,name){const secure=process.env.NODE_ENV==='production'?
 function sessionSignature(sessionId){return crypto.createHmac('sha256',SESSION_SECRET).update(sessionId).digest('hex');}
 function getSession(req){const cookies=parseCookies(req);const token=String(cookies.sp_session||'');const [sessionId,signature]=token.split('.');if(!sessionId||!signature||!SESSION_SECRET)return null;const expected=sessionSignature(sessionId);if(signature.length!==expected.length||!crypto.timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))return null;const s=sessions.get(sessionId);if(!s||s.expiresAt<Date.now()){if(sessionId)sessions.delete(sessionId);return null;}return s;}
 function currentUser(req){const session=getSession(req);return session?store.users.find(u=>u.id===session.userId&&!u.disabled)||null:null;}
+function revokeUserSessions(userId){
+  let revoked=0;
+  for(const [sessionId,session] of sessions.entries()){
+    if(session?.userId===userId){sessions.delete(sessionId);revoked++;}
+  }
+  return revoked;
+}
 function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);if(!s||!cookies.sp_csrf||req.headers['x-csrf-token']!==cookies.sp_csrf||cookies.sp_csrf!==s.csrf)throw httpError(403,'Verificação de segurança inválida. Atualize a página e tente novamente.');}
 function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
 async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio excede o tamanho permitido.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
@@ -717,6 +730,81 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&url.pathname==='/api/admin/announcements'){requirePermission(user,'announcements.write');return sendJSON(res,200,{items:store.announcements});}
       if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
       if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');return sendJSON(res,200,{items:store.users.map(publicUser)});}
+
+// STAR_PARK_OWNER_ACCOUNT_SECURITY_V1
+const manageUser=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(suspend|reactivate|role)$/);
+if(req.method==='POST'&&manageUser){
+  checkCsrf(req);
+  if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode alterar cargos ou bloquear contas.');
+  const targetId=manageUser[1];
+  const action=manageUser[2];
+  const body=await bodyJSON(req,3000);
+  const reason=safeText(body.reason,250);
+  if(reason.length<5)throw httpError(400,'Informe uma justificativa com pelo menos 5 caracteres.');
+  const target=store.users.find(item=>item.id===targetId);
+  if(!target)throw httpError(404,'Conta não encontrada.');
+  if(target.id===user.id)throw httpError(409,'Por segurança, o OWNER não pode alterar o próprio acesso por esta tela.');
+  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida e não pode ser alterada por este recurso.');
+  if(action==='role'&&!['ADMIN','REMOVE_ADMIN'].includes(body.role))throw httpError(400,'Ação de cargo inválida.');
+
+  await mutate(()=>{
+    const current=store.users.find(item=>item.id===targetId);
+    if(!current)throw httpError(404,'Conta não encontrada.');
+    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida.');
+    const changedAt=nowISO();
+
+    if(action==='suspend'){
+      if(current.disabled)throw httpError(409,'Esta conta já está bloqueada.');
+      current.disabled=true;
+      current.disabledAt=changedAt;
+      current.disabledBy=user.id;
+      current.disabledReason=reason;
+      audit(user,'Conta bloqueada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+    }else if(action==='reactivate'){
+      if(!current.disabled)throw httpError(409,'Esta conta já está ativa.');
+      current.disabled=false;
+      current.reactivatedAt=changedAt;
+      current.reactivatedBy=user.id;
+      current.reactivationReason=reason;
+      delete current.disabledAt;
+      delete current.disabledBy;
+      delete current.disabledReason;
+      audit(user,'Conta reativada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+    }else{
+      if(current.disabled)throw httpError(409,'Reative a conta antes de alterar seu cargo.');
+      if(body.role==='ADMIN'){
+        const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
+        const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
+        if(current.memberId&&!keepMember)throw httpError(409,'O vínculo de membro desta conta não está válido. Corrija o vínculo antes de promover.');
+        current.role='ADMIN';
+        current.roles=keepMember?['ADMIN','MEMBER']:['ADMIN'];
+        current.permissions=defaultPermissions('ADMIN');
+        current.roleUpdatedAt=changedAt;
+        current.roleUpdatedBy=user.id;
+        current.roleChangeReason=reason;
+        audit(user,'Conta promovida a ADMIN',`${current.name||current.username||current.email} • ${reason}`);
+      }else{
+        if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não possui o cargo ADMIN.');
+        const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
+        const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
+        current.role=keepMember?'MEMBER':null;
+        current.roles=keepMember?['MEMBER']:[];
+        current.permissions=keepMember?defaultPermissions('MEMBER'):[];
+        if(!keepMember)current.memberId=null;
+        current.roleUpdatedAt=changedAt;
+        current.roleUpdatedBy=user.id;
+        current.roleChangeReason=reason;
+        audit(user,'Cargo ADMIN removido',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
+      }
+    }
+  });
+
+  // O estado disabled é persistido e verificado em cada requisição.
+  // A remoção local das sessões também força um novo login neste processo.
+  const revokedSessions=revokeUserSessions(targetId);
+  const updated=store.users.find(item=>item.id===targetId);
+  return sendJSON(res,200,{ok:true,user:publicUser(updated),revokedSessions});
+}
       if(req.method==='GET'&&url.pathname==='/api/admin/account-requests'){
         requirePermission(user,'users.read');
         const items=store.accountRequests.slice().sort((a,b)=>(a.status==='PENDING'?-1:1)-(b.status==='PENDING'?-1:1)||String(b.createdAt).localeCompare(String(a.createdAt))).map(({salt,passwordHash,...r})=>r);

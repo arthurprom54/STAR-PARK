@@ -407,7 +407,52 @@ $('#adminEventList').addEventListener('click',async e=>{const edit=e.target.clos
 $('#adminAnnouncementForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body=Object.fromEntries(new FormData(f));const announcementId=body.announcementId;body.pinned=f.elements.pinned.checked;try{await api(announcementId?`/api/admin/announcements/${announcementId}`:'/api/admin/announcements',{method:announcementId?'PUT':'POST',body:JSON.stringify(body)});f.reset();f.querySelector('.kicker').textContent='NOVO COMUNICADO';f.querySelector('h3').textContent='Publicar notícia';f.querySelector('button[type=submit]').textContent='PUBLICAR COMUNICADO';setFeedback('#announcementAdminFeedback',announcementId?'Comunicado atualizado.':'Comunicado publicado.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#announcementAdminFeedback',err.message,true);}});
 function renderAdminAnnouncements(){$('#adminAnnouncementList').innerHTML=admin.announcements.length?admin.announcements.map(a=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(a.title)}</b><small>${esc(a.visibility)} · ${esc(a.category)} · ${dateTime(a.createdAt)} · ${esc(a.status)}</small></div><div class="admin-row-actions">${a.status==='PUBLISHED'?`<button class="mini-action" data-edit-announcement="${esc(a.id)}">EDITAR</button><button class="mini-action" data-archive-announcement="${esc(a.id)}">ARQUIVAR</button>`:''}<button class="mini-action danger" data-delete-announcement="${esc(a.id)}">REMOVER</button></div></article>`).join(''):'<div class="empty-box"><b>Nenhum comunicado criado.</b></div>'; }
 $('#adminAnnouncementList').addEventListener('click',async e=>{const edit=e.target.closest('[data-edit-announcement]');if(edit){const item=admin.announcements.find(x=>x.id===edit.dataset.editAnnouncement);if(!item)return;const f=$('#adminAnnouncementForm');f.elements.announcementId.value=item.id;f.elements.title.value=item.title;f.elements.visibility.value=item.visibility;f.elements.category.value=item.category;f.elements.content.value=item.content;f.elements.pinned.checked=item.pinned===true;f.querySelector('.kicker').textContent='EDITAR COMUNICADO';f.querySelector('h3').textContent='Atualizar notícia';f.querySelector('button[type=submit]').textContent='SALVAR ALTERAÇÕES';f.scrollIntoView({behavior:'smooth',block:'center'});return;}const archive=e.target.closest('[data-archive-announcement]');if(archive){if(!confirm('Arquivar este comunicado? Ele deixará de aparecer no mural público.'))return;try{await api(`/api/admin/announcements/${archive.dataset.archiveAnnouncement}/archive`,{method:'POST',body:'{}'});await loadAdminData();await loadPublic();}catch(err){toast(err.message);}return;}const b=e.target.closest('[data-delete-announcement]');if(!b||!confirm('Remover este comunicado permanentemente?'))return;try{await api(`/api/admin/announcements/${b.dataset.deleteAnnouncement}`,{method:'DELETE'});await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
-function renderStaff(){const select=$('#staffMemberSelect');if(select){const old=select.value;select.innerHTML='<option value="">Selecione um membro ativo</option>'+admin.members.filter(m=>m.status==='ACTIVE').map(m=>`<option value="${esc(m.id)}">${esc(m.displayName)} · ${esc(m.playerTag)}</option>`).join('');if(old)select.value=old;}$('#staffList').innerHTML=admin.users.length?admin.users.map(u=>`<article class="admin-row"><span class="player-avatar">${esc(initials(u.name))}</span><div class="admin-row-main"><b>${esc(u.name)}</b><small>${esc(u.email||u.username||'Sem e-mail')} · ${esc((u.roles||[u.role]).join(' + '))}${u.memberId?' · Membro vinculado':''}</small></div><span class="status-tag">${esc((u.roles||[u.role]).join(' + '))}</span></article>`).join(''):'<div class="empty-box"><b>Nenhuma conta adicional.</b></div>';}
+function renderStaff(){
+const select=$('#staffMemberSelect');
+if(select){const old=select.value;select.innerHTML='<option value="">Selecione um membro ativo</option>'+admin.members.filter(m=>m.status==='ACTIVE').map(m=>`<option value="${esc(m.id)}">${esc(m.displayName)} · ${esc(m.playerTag)}</option>`).join('');if(old)select.value=old;}
+const owner=userHasRole('OWNER');
+$('#staffList').innerHTML=admin.users.length?admin.users.map(u=>{
+ const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
+ const roleLabel=roles.join(' + ')||'SEM CARGO';
+ const ownerAccount=u.role==='OWNER'||roles.includes('OWNER');
+ const adminAccount=u.role==='ADMIN'||roles.includes('ADMIN');
+ const isSelf=u.id===auth.user?.id;
+ let actions='';
+ if(owner&&!ownerAccount&&!isSelf){
+  if(u.disabled){actions=`<button type="button" class="mini-action primary" data-user-action="reactivate" data-user-id="${esc(u.id)}">REATIVAR ACESSO</button>`;}
+  else{
+   actions=adminAccount?`<button type="button" class="mini-action danger" data-user-action="remove-admin" data-user-id="${esc(u.id)}">REMOVER ADMIN</button>`:`<button type="button" class="mini-action primary" data-user-action="make-admin" data-user-id="${esc(u.id)}">PROMOVER A ADMIN</button>`;
+   actions+=`<button type="button" class="mini-action danger" data-user-action="suspend" data-user-id="${esc(u.id)}">BLOQUEAR CONTA</button>`;
+  }
+ }
+ const statusClass=u.disabled?'warn':'good';
+ const statusText=u.disabled?'BLOQUEADA':'ATIVA';
+ return `<article class="admin-row"><span class="player-avatar">${esc(initials(u.name))}</span><div class="admin-row-main"><b>${esc(u.name||u.username||u.email||'Conta sem nome')}</b><small>${esc(u.email||u.username||'Sem e-mail')} · ${esc(roleLabel)}${u.memberId?' · Membro vinculado':''}</small><span class="status-tag ${statusClass}">${statusText}</span></div><div class="admin-row-actions">${actions}</div></article>`;
+}).join(''):'<div class="empty-box"><b>Nenhuma conta adicional.</b></div>';
+}
+
+// STAR_PARK_OWNER_ACCOUNT_CONTROLS_V1
+$('#staffList').addEventListener('click',async e=>{
+ const button=e.target.closest('[data-user-action]');
+ if(!button||!userHasRole('OWNER'))return;
+ const target=admin.users.find(item=>item.id===button.dataset.userId);
+ if(!target)return;
+ const action=button.dataset.userAction;
+ const reason=prompt('Informe a justificativa desta alteração (mínimo 5 caracteres):')||'';
+ if(reason.trim().length<5){toast('A justificativa precisa ter pelo menos 5 caracteres.');return;}
+ const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover o cargo ADMIN desta conta?', 'make-admin':'Conceder o cargo ADMIN a esta conta?'};
+ if(!confirm(`${labels[action]||'Confirmar alteração?'}\n\nConta: ${target.name||target.username||target.email}\nJustificativa: ${reason}`))return;
+ const endpoint=action==='remove-admin'||action==='make-admin'?'role':action;
+ const body={reason};
+ if(action==='remove-admin')body.role='REMOVE_ADMIN';
+ if(action==='make-admin')body.role='ADMIN';
+ button.disabled=true;
+ try{
+  await api(`/api/admin/users/${encodeURIComponent(target.id)}/${endpoint}`,{method:'POST',body:JSON.stringify(body)});
+  toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Cargo ADMIN removido.':'Cargo ADMIN concedido.');
+  await loadAdminData();
+ }catch(error){toast(error.message);button.disabled=false;}
+});
 
 function renderAccountRequests(){
  const list=admin.accountRequests||[];const pending=list.filter(r=>r.status==='PENDING');
