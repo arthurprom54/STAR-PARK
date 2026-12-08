@@ -1,4 +1,4 @@
-# STAR PARK 5.1.0 — A arena é nossa!
+# STAR PARK 6.0.0
 
 Plataforma comunitária independente para organizar a House STAR PARK de Brawl Stars. Não é produto oficial, não possui vínculo, patrocínio nem aprovação da Supercell.
 
@@ -101,7 +101,7 @@ npm run dev
 Não há senha padrão nem conta universal embutida. No `.env`, configure:
 
 ```env
-STAR_PARK_OWNER_EMAIL=seu-email@exemplo.com
+STAR_PARK_OWNER_USERNAME=seu-email@exemplo.com
 STAR_PARK_OWNER_PASSWORD=uma-senha-forte-com-14-caracteres-ou-mais
 STAR_PARK_SESSION_SECRET=segredo-aleatorio-longo
 ```
@@ -174,7 +174,7 @@ Para desenvolvimento local, `STAR_PARK_STORAGE_DRIVER=json` mantém o comportame
 |---|---|
 | `PORT` | Porta HTTP, padrão `4173` |
 | `BRAWL_STARS_API_TOKEN` | Token oficial da API, somente servidor |
-| `STAR_PARK_OWNER_EMAIL` | E-mail inicial do OWNER |
+| `STAR_PARK_OWNER_USERNAME` | Nome de usuário inicial do OWNER |
 | `STAR_PARK_OWNER_PASSWORD` | Senha inicial do OWNER, mínimo 14 caracteres |
 | `STAR_PARK_SESSION_SECRET` | Segredo HMAC para cookies de sessão |
 | `BRAWL_CATALOG_API_URL` | Fonte pública do catálogo visual (sem chave) |
@@ -225,3 +225,14 @@ Consulte [docs/alteracoes-v5-0-2.md](docs/alteracoes-v5-0-2.md) para as correç�
 - Indicadores administrativos usam dados atuais de candidaturas, troféus, sincronização e Brawlers; estados sem dados ficam vazios, sem valores fictícios.
 - Perfis de Brawlers preservam gadgets, poderes e equipamentos somente quando esses campos estão presentes na resposta oficial.
 - As áreas, eventos, anúncios, rankings, catálogo, sincronização, auditoria e recursos existentes são mantidos.
+
+## STAR PARK 6.0.0 — conclusão da atualização
+
+- Contas novas usam nome de usuário e senha; a senha mínima continua em 6 caracteres. Contas antigas sem usuário recebem uma etapa autenticada para definir um nome exclusivo, preservando hash, vínculo, cargo e histórico.
+- O nickname do Brawl Stars é obtido pela tag na API e não pode ser digitado ou alterado manualmente. Falha temporária da API não impede o envio de candidatura.
+- Candidaturas novas começam em `PENDING`; a entrada só é ativada após aprovação administrativa e confirmação de WhatsApp.
+- O monitoramento administrativo reúne faixa etária, contato privado, troféus, snapshots, Brawlers, partidas observadas, sincronização e alterações administrativas. Contato e idade não são publicados.
+- A evolução de troféus e a atividade de batalha representam somente os dados observados pelo Star Park; não são estatísticas vitalícias.
+- Saídas, membros ocultos e candidaturas arquivadas ficam em área separada; a ação padrão é ocultar/arquivar. Exclusão permanente exige confirmação e não apaga a trilha de auditoria.
+- O Brawler representante pode ser alterado pela administração com validação de disponibilidade e registro de auditoria.
+- A versão continua identificada como `6.0.0`. O baseline e sua história são preservados; a ação visual de correção manual de baseline foi removida.
