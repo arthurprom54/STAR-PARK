@@ -1,0 +1,765 @@
+name: STAR PARK 6.0.0 — Mega atualização completa (retomada segura)
+
+"on":
+  workflow_dispatch:
+    inputs:
+      confirm_install:
+        description: 'Digite INSTALAR para autorizar a instalação na branch main'
+        required: true
+        type: string
+        default: 'INSTALAR'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-6-0-0-completion
+  cancel-in-progress: false
+
+jobs:
+  install:
+    name: Retomar, completar, validar e instalar STAR PARK 6.0.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Baixar a branch principal
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configurar Node.js 22 e Python
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Conferir autorização, versão e estrutura da base existente
+        shell: bash
+        env:
+          CONFIRM_INSTALL: ${{ inputs.confirm_install }}
+        run: |
+          set -Eeuo pipefail
+          test "$CONFIRM_INSTALL" = "INSTALAR" || { echo "Execução cancelada: digite INSTALAR no campo de confirmação."; exit 1; }
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "Este workflow deve ser executado na branch main."; exit 1; }
+          node -e "const p=require('./package.json'); if(p.version!=='6.0.0') { console.error('A base precisa continuar identificada como 6.0.0. Encontrado:',p.version); process.exit(1) }"
+          for f in package.json server.mjs public/index.html public/app.js public/starpark-next.js public/styles.css public/starpark-next.css lib/firestore-store.mjs tests/auth.test.mjs; do
+            test -s "$f" || { echo "Arquivo essencial ausente ou vazio: $f"; exit 1; }
+          done
+          echo "Base 6.0.0 localizada. A instalação NÃO será ignorada só porque a versão já é 6.0.0."
+          echo "Commit de partida: $(git rev-parse HEAD)"
+
+      - name: Criar backup do código antes de qualquer alteração
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if git ls-files | grep -E '(^|/)(\.env|serviceAccountKey\.json|firebase-service-account[^/]*\.json|.*\.pem)$' > /tmp/starpark-sensitive.txt; then
+            echo "Há arquivo sensível versionado. O processo foi interrompido para não copiar segredos para o artefato."
+            cat /tmp/starpark-sensitive.txt
+            exit 1
+          fi
+          mkdir -p /tmp/starpark-backup
+          tar -czf /tmp/starpark-backup/star-park-source-before-completion-6.0.0.tar.gz package.json README.md server.mjs public lib tests .github/workflows .env.example 2>/dev/null || {
+            echo "Falha ao criar o backup do código. Nenhuma alteração foi aplicada."
+            exit 1
+          }
+          sha256sum /tmp/starpark-backup/star-park-source-before-completion-6.0.0.tar.gz
+
+      - name: Guardar backup por 30 dias
+        uses: actions/upload-artifact@v4
+        with:
+          name: star-park-backup-antes-da-conclusao-6.0.0-${{ github.run_number }}
+          path: /tmp/starpark-backup/star-park-source-before-completion-6.0.0.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Aplicar complementos 6.0.0 de forma transacional e idempotente
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > /tmp/starpark-complete-6.py <<'PY'
+          from pathlib import Path
+          import json, re, shutil, tempfile, os
+
+          ROOT = Path.cwd()
+          FILES = [
+              'server.mjs', 'public/index.html', 'public/app.js',
+              'public/starpark-next.js', 'public/starpark-next.css',
+              'README.md', '.env.example', 'tests/auth.test.mjs'
+          ]
+          MARKER = 'STAR_PARK_6_0_0_COMPLETION_V2'
+          tmp = Path(tempfile.mkdtemp(prefix='starpark-6-stage-'))
+          for name in FILES:
+              src = ROOT / name
+              if src.exists():
+                  dest = tmp / name
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dest)
+
+          def read(name):
+              p = tmp / name
+              if not p.exists():
+                  raise SystemExit(f'ABORTADO: arquivo não encontrado na preparação: {name}')
+              return p.read_text(encoding='utf-8')
+
+          def write(name, content):
+              p = tmp / name
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(content, encoding='utf-8', newline='\n')
+
+          def once(name, old, new, label, already=None):
+              s = read(name)
+              if new in s or (already and already(s)):
+                  print('OK já concluído:', label)
+                  return
+              count = s.count(old)
+              if count != 1:
+                  raise SystemExit(f'ABORTADO — {label}: esperado 1 marcador exato, encontrado {count} em {name}. Nenhum arquivo foi instalado.')
+              write(name, s.replace(old, new, 1))
+              print('OK preparado:', label)
+
+          def regex_once(name, pattern, replacement, label, flags=re.S, already=None):
+              s = read(name)
+              if replacement in s or (already and already(s)):
+                  print('OK já concluído:', label)
+                  return
+              updated, count = re.subn(pattern, lambda _m: replacement, s, count=1, flags=flags)
+              if count != 1:
+                  raise SystemExit(f'ABORTADO — {label}: padrão encontrado {count} vez(es) em {name}. Nenhum arquivo foi instalado.')
+              write(name, updated)
+              print('OK preparado:', label)
+
+          def line_once(name, prefix, replacement, label):
+              s = read(name)
+              if replacement.strip() in s:
+                  print('OK já concluído:', label)
+                  return
+              lines = s.splitlines()
+              matches = [i for i,x in enumerate(lines) if x.startswith(prefix)]
+              if len(matches) != 1:
+                  raise SystemExit(f'ABORTADO — {label}: marcador de linha encontrado {len(matches)} vez(es) em {name}.')
+              lines[matches[0]:matches[0]+1] = replacement.splitlines()
+              write(name, '\n'.join(lines) + '\n')
+              print('OK preparado:', label)
+
+          # --------------------------------------------------------------
+          # 1) Store, transição de contas antigas e proteção do OWNER
+          # --------------------------------------------------------------
+          once('server.mjs',
+               '  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [],\n',
+               '  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [],\n',
+               'criar arquivo persistente de saídas e ocultos')
+          once('server.mjs',
+               "const OWNER_EMAIL = (process.env.STAR_PARK_OWNER_EMAIL || '').trim().toLowerCase();\nconst OWNER_PASSWORD = process.env.STAR_PARK_OWNER_PASSWORD || '';",
+               "const OWNER_USERNAME = (process.env.STAR_PARK_OWNER_USERNAME || '').trim().toLowerCase();\nconst OWNER_EMAIL = (process.env.STAR_PARK_OWNER_EMAIL || '').trim().toLowerCase(); // compatibilidade temporária para o OWNER legado\nconst OWNER_PASSWORD = process.env.STAR_PARK_OWNER_PASSWORD || '';",
+               'adicionar bootstrap de OWNER por nome de usuário')
+          once('server.mjs',
+               "function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,email:user.email||null,role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),permissions:[...permissions],createdAt:user.createdAt};}",
+               "function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),permissions:[...permissions],createdAt:user.createdAt};}",
+               'remover e-mail da identidade pública e sinalizar migração de usuário')
+          once('server.mjs',
+               "  ADMIN:['applications.read','applications.write','members.read','members.write','events.write','announcements.write','messages.write','users.read','users.write','privacy.read','settings.write','api.sync','audit.read'],",
+               "  ADMIN:['applications.read','applications.write','applications.phone','members.read','members.write','events.write','announcements.write','messages.write','users.read','users.write','privacy.read','settings.write','api.sync','audit.read'],",
+               'conceder aos administradores permissão explícita e mínima para dados de contato no monitoramento')
+          once('server.mjs',
+               "function publicMember(m){const settings=m.publicProfileSettings||{};return {id:m.id,displayName:m.displayName,gameNickname:store.settings.showNickname&&settings.showNickname!==false?m.gameNickname:null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName,currentTrophies:m.currentTrophies,baselineTrophies:store.settings.showEvolution&&settings.showEvolution!==false?m.baselineTrophies:null,baselineStatus:m.baselineStatus,joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null};}",
+               "function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:m.displayName,gameNickname:store.settings.showNickname&&settings.showNickname!==false?m.gameNickname:null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null};}",
+               'expor histórico público de troféus somente quando a evolução estiver autorizada')
+
+          migration = r'''  const needsIdentityMigration=!Array.isArray(store.memberExitArchive)||store.users.some(account=>account.email||(!account.username&&account.legacyLoginEmail&&!account.usernameSetupRequired)||(accountRoles(account).includes('ADMIN')&&!(account.permissions||[]).includes('applications.phone')))||store.accountRequests.some(request=>request.email)||store.applications.some(application=>application.phoneType);
+            if(needsIdentityMigration){
+              await mutate(()=>{
+                store.memberExitArchive=Array.isArray(store.memberExitArchive)?store.memberExitArchive:[];
+                for(const account of store.users){
+                  if(account.email){
+                    if(!account.username){account.legacyLoginEmail=String(account.email).trim().toLowerCase();account.usernameSetupRequired=true;}
+                    delete account.email;
+                  }
+                  if(account.username){delete account.legacyLoginEmail;account.usernameSetupRequired=false;}
+                  else if(account.legacyLoginEmail){account.usernameSetupRequired=true;}
+                }
+                for(const request of store.accountRequests){
+                  if(request.email){delete request.email;if(!request.username&&request.status==='PENDING'){request.status='NEEDS_USERNAME';request.salt=null;request.passwordHash=null;request.reviewReason='A solicitação antiga precisa ser refeita com nome de usuário. Nenhum dado de acesso foi liberado.';}}
+                }
+                for(const application of store.applications){delete application.phoneType;}
+                for(const account of store.users){if(accountRoles(account).includes('ADMIN')){account.permissions=Array.isArray(account.permissions)?account.permissions:[...defaultPermissions(account.role)];if(!account.permissions.includes('applications.phone'))account.permissions.push('applications.phone');}}
+                for(const member of store.members){if(member.status==='LEFT'&&!member.hiddenAt)member.hiddenAt=member.statusUpdatedAt||member.updatedAt||member.joinedAt||nowISO();}
+                audit(null,'Migração de identidade e arquivo 6.0.0','Contas novas passam a usar nome de usuário; registros antigos foram preservados para migração segura.');
+              });
+            }
+          '''
+          once('server.mjs', '  const legacyModerators=store.users.filter(u=>u.role===\'MODERATOR\');', migration + "  const legacyModerators=store.users.filter(u=>u.role==='MODERATOR');", 'migrar contas antigas sem apagar credenciais ou histórico')
+
+          owner_block = r'''  if(OWNER_PASSWORD&&(OWNER_USERNAME||OWNER_EMAIL)){
+            if(OWNER_PASSWORD.length<14)console.warn('[STAR PARK] OWNER_PASSWORD deve ter pelo menos 14 caracteres. Conta OWNER não foi inicializada.');
+            else{
+              let existingOwner=store.users.find(account=>account.role==='OWNER');
+              if(existingOwner&&OWNER_USERNAME&&!existingOwner.username){
+                await mutate(()=>{const current=store.users.find(account=>account.id===existingOwner.id);if(current&&!current.username){if(store.users.some(account=>account.id!==current.id&&account.username===OWNER_USERNAME))throw new Error('STAR_PARK_OWNER_USERNAME já pertence a outra conta.');current.username=OWNER_USERNAME;delete current.legacyLoginEmail;current.usernameSetupRequired=false;audit(null,'Migração do usuário OWNER','Nome de usuário administrativo configurado por variável de ambiente.');}});
+              }else if(!existingOwner){
+                const salt=crypto.randomBytes(16).toString('hex');
+                const hash=await scrypt(OWNER_PASSWORD,salt,64);
+                const owner={id:id(),name:'Owner da Star Park',username:OWNER_USERNAME||null,legacyLoginEmail:OWNER_USERNAME?null:OWNER_EMAIL||null,usernameSetupRequired:!OWNER_USERNAME,role:'OWNER',permissions:['*'],salt,passwordHash:hash.toString('hex'),createdAt:nowISO(),disabled:false};
+                await mutate(()=>{if(!store.users.some(account=>account.role==='OWNER'&&(account.username===OWNER_USERNAME||(OWNER_EMAIL&&account.legacyLoginEmail===OWNER_EMAIL))))store.users.push(owner);});
+                console.log('[STAR PARK] Conta OWNER inicial verificada/criada sem expor e-mail no perfil público.');
+              }
+            }
+          }'''
+          regex_once('server.mjs', r"  if\(OWNER_EMAIL&&OWNER_PASSWORD\)\{.*?\n  \}", owner_block, 'migrar bootstrap do OWNER sem duplicar nem bloquear a conta')
+          once('server.mjs', 'ownerConfigured:Boolean(OWNER_EMAIL&&OWNER_PASSWORD&&SESSION_SECRET)', 'ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET)', 'reconhecer OWNER configurado por usuário no diagnóstico')
+          once('server.mjs', "if(!SESSION_SECRET||!OWNER_EMAIL||!OWNER_PASSWORD)console.log('Login administrativo desativado: configure STAR_PARK_OWNER_EMAIL, STAR_PARK_OWNER_PASSWORD e STAR_PARK_SESSION_SECRET.');", "if(!SESSION_SECRET||!(OWNER_USERNAME||OWNER_EMAIL)||!OWNER_PASSWORD)console.log('Login administrativo desativado: configure STAR_PARK_OWNER_USERNAME, STAR_PARK_OWNER_PASSWORD e STAR_PARK_SESSION_SECRET.');", 'atualizar diagnóstico de configuração do OWNER')
+
+          # --------------------------------------------------------------
+          # 2) Candidatura: tag + API, sem nickname manual ou phoneType
+          # --------------------------------------------------------------
+          application_route = r'''    if(req.method==='POST'&&url.pathname==='/api/applications'){
+            const body=await bodyJSON(req,12000);
+            if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');
+            const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone),brawler=rosterEntry(body.desiredBrawlerId),motivation=safeText(body.motivation,500);
+            if(body.privacyAcknowledged!==true)throw httpError(400,'É necessário confirmar a leitura do aviso de privacidade.');
+            if(!displayName||!tag||!ageRange||!phone||!brawler)throw httpError(400,'Preencha nome, tag, faixa etária, telefone e Brawler desejado.');
+            if(!tagIsValid(tag))throw httpError(400,'Tag inválida. Confira os caracteres permitidos.');
+            if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida.');
+            if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');
+            if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado ou representado. Escolha outro.');
+            let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];
+            try{const profile=await fetchPlayer(tag);apiLookupStatus='OK';verifiedNickname=safeText(profile.player?.name,40)||null;trophiesAtApplication=validNumber(profile.player?.trophies)?Number(profile.player.trophies):null;applicationTrophiesCapturedAt=profile.fetchedAt;playerStatsAtApplication=normalizePlayerStats(profile.player);clubAtApplication=safeText(profile.player?.club?.name,80)||null;brawlersAtApplication=normalizeOwnedBrawlers(profile.player?.brawlers).slice(0,12);}catch(error){apiLookupStatus='UNAVAILABLE';}
+            const application={id:id(),displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL};
+            await mutate(()=>{if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado durante o envio. Escolha outro.');if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');store.applications.unshift(application);audit(null,'Candidatura recebida',`${displayName} • ${tag} • ${brawler.name}`);});
+            return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:'Candidatura recebida e aguardando análise. Você já pode entrar na comunidade pelo link do WhatsApp.'});
+          }
+          if(req.method==='POST'&&url.pathname==='/api/login')'''
+          regex_once('server.mjs', r"    if\(req\.method==='POST'&&url\.pathname==='/api/applications'\)\{.*?\n    \}\n    if\(req\.method==='POST'&&url\.pathname==='/api/login'\)", application_route, 'substituir candidatura por fluxo PENDING sem apelido digitado', already=lambda s: application_route in s)
+
+          # Username-only account request route; old email-only requests are safely marked for resubmission.
+          account_route = r'''    if(req.method==='POST'&&url.pathname==='/api/member/account-requests'){
+            rateLimit(req,'member-account-request',3,60*60*1000);
+            const body=await bodyJSON(req,6000),username=safeText(body.username,24).toLowerCase(),tag=cleanTag(body.playerTag),password=String(body.password||'');
+            if(!/^[a-z0-9._-]{3,24}$/.test(username))throw httpError(400,'O nome de usuário deve ter de 3 a 24 caracteres: letras, números, ponto, hífen ou sublinhado.');
+            if(!tagIsValid(tag))throw httpError(400,'Tag de jogador inválida. Confira a tag no Brawl Stars.');
+            if(password.length<6||password.length>128)throw httpError(400,'A senha precisa ter entre 6 e 128 caracteres.');
+            const member=store.members.find(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'&&!m.hiddenAt);
+            if(!member)throw httpError(409,'Não encontramos um membro ativo com essa tag. A administração precisa confirmar sua entrada primeiro.');
+            if(!memberAccountEligible(member,store.applications))throw httpError(409,'A solicitação só está disponível após candidatura aprovada e entrada confirmada pela equipe.');
+            if(store.users.some(u=>u.username===username))throw httpError(409,'Este nome de usuário já possui uma conta.');
+            if(store.users.some(u=>u.memberId===member.id&&accountRoles(u).includes('MEMBER')))throw httpError(409,'Este membro já possui uma conta vinculada. Fale com a administração para recuperar o acesso.');
+            if(store.accountRequests.some(r=>r.status==='PENDING'&&(r.username===username||r.memberId===member.id)))throw httpError(409,'Já existe uma solicitação aguardando análise para este usuário ou membro.');
+            const salt=crypto.randomBytes(16).toString('hex'),passwordHash=(await scrypt(password,salt,64)).toString('hex');
+            const requestRecord={id:id(),memberId:member.id,displayName:member.displayName,playerTag:tag,username,salt,passwordHash,status:'PENDING',createdAt:nowISO(),reviewedAt:null,reviewedBy:null};
+            await mutate(()=>{const currentMember=store.members.find(m=>m.id===member.id&&m.status==='ACTIVE'&&!m.hiddenAt&&cleanTag(m.playerTag)===tag);if(!currentMember||!memberAccountEligible(currentMember,store.applications))throw httpError(409,'O vínculo ou a aprovação mudou. Peça à administração para conferir seu cadastro.');if(store.users.some(u=>u.username===username)||store.users.some(u=>u.memberId===currentMember.id&&accountRoles(u).includes('MEMBER'))||store.accountRequests.some(r=>r.status==='PENDING'&&(r.username===username||r.memberId===currentMember.id)))throw httpError(409,'Já existe uma conta ou solicitação para este usuário ou membro.');requestRecord.displayName=currentMember.displayName;store.accountRequests.unshift(requestRecord);audit(null,'Solicitação de conta recebida',`${currentMember.displayName} • ${tag} • @${username}`);});
+            return sendJSON(res,202,{ok:true,status:'PENDING',message:'Solicitação recebida. A administração precisa aprovar o primeiro acesso.'});
+          }
+          if(req.method==='GET'&&url.pathname==='/api/session')'''
+          regex_once('server.mjs', r"    if\(req\.method==='POST'&&url\.pathname==='/api/member/account-requests'\)\{.*?\n    \}\n    if\(req\.method==='GET'&&url\.pathname==='/api/session'\)", account_route, 'tornar solicitação de conta exclusivamente por usuário e senha', already=lambda s: account_route in s)
+
+          # Login retains a private one-time legacy identifier only for accounts that still need to choose a username.
+          login_line = r'''      rateLimit(req,'login',12,15*60*1000);const body=await bodyJSON(req,5000);const identifier=safeText(body.identifier||body.username,180).toLowerCase();const password=String(body.password||'');const user=store.users.find(u=>(String(u.username||'').toLowerCase()===identifier||(u.usernameSetupRequired&&String(u.legacyLoginEmail||'').toLowerCase()===identifier))&&!u.disabled);if(!user||!user.passwordHash)throw httpError(401,'Nome de usuário ou senha incorretos.');const hash=await scrypt(password,user.salt,64);if(!crypto.timingSafeEqual(hash,Buffer.from(user.passwordHash,'hex')))throw httpError(401,'Nome de usuário ou senha incorretos.');if(!SESSION_SECRET)throw httpError(503,'O login ainda não foi ativado. Configure STAR_PARK_SESSION_SECRET no servidor.');const sessionId=crypto.randomBytes(32).toString('hex');const csrf=crypto.randomBytes(24).toString('hex');sessions.set(sessionId,{userId:user.id,csrf,expiresAt:Date.now()+12*60*60*1000});setCookie(res,'sp_session',`${sessionId}.${sessionSignature(sessionId)}`,{httpOnly:true});setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user)});'''
+          line_once('server.mjs', "      rateLimit(req,'login',12,15*60*1000);", login_line, 'aceitar login por usuário e ponte privada para contas antigas')
+
+          username_route = r'''    if(req.method==='POST'&&url.pathname==='/api/account/username'){
+            checkCsrf(req);if(!user)throw httpError(401,'Faça login para continuar.');
+            const body=await bodyJSON(req,3000),username=safeText(body.username,24).toLowerCase();
+            if(!/^[a-z0-9._-]{3,24}$/.test(username))throw httpError(400,'Escolha um nome de usuário de 3 a 24 caracteres.');
+            await mutate(()=>{const current=store.users.find(item=>item.id===user.id&&!item.disabled);if(!current)throw httpError(401,'Conta não encontrada.');if(current.username&&current.username!==username)throw httpError(409,'Esta conta já possui um nome de usuário.');if(store.users.some(item=>item.id!==current.id&&item.username===username))throw httpError(409,'Este nome de usuário já está em uso.');current.username=username;delete current.legacyLoginEmail;delete current.email;current.usernameSetupRequired=false;audit(current,'Nome de usuário definido',`@${username}`);});
+            return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===user.id))});
+          }'''
+          once('server.mjs', "    const user=currentUser(req);", "    const user=currentUser(req);\n"+username_route, 'criar etapa autenticada para migração de usuário legado', already=lambda s: username_route in s)
+
+          # Existing member/profile nickname is sourced from the game API and cannot be manually overwritten.
+          once('server.mjs', "const displayName=safeText(body.displayName,40),gameNickname=safeText(body.gameNickname,40);if(!displayName||!gameNickname)throw httpError(400,'Nome de exibição e nickname são obrigatórios.');await mutate(()=>{member.displayName=displayName;member.gameNickname=gameNickname;", "const displayName=safeText(body.displayName,40);if(!displayName)throw httpError(400,'Informe o nome de exibição.');await mutate(()=>{member.displayName=displayName;", 'impedir edição manual do nickname de Brawl Stars')
+          once('server.mjs', "const displayName=safeText(body.displayName,40),gameNickname=safeText(body.gameNickname,40),tag=cleanTag(body.playerTag),brawler=rosterEntry(body.brawlerId);", "const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),brawler=rosterEntry(body.brawlerId);", 'retirar nickname manual do cadastro administrativo')
+          once('server.mjs', "if(!displayName||!gameNickname||!tag||!brawler)throw httpError(400,'Preencha nome, nickname, tag e Brawler.');", "if(!displayName||!tag||!brawler)throw httpError(400,'Preencha nome, tag e Brawler.');", 'validar cadastro de membro sem nickname digitado')
+          once('server.mjs', 'gameNickname:api?.player?.name||gameNickname,', 'gameNickname:api?.player?.name||null,', 'usar nickname apenas quando confirmado pela API')
+
+          # Account approval and administrative account creation no longer persist or compare e-mail addresses.
+          once('server.mjs', "if((current.email&&store.users.some(u=>u.email===current.email))||(current.username&&store.users.some(u=>u.username===current.username)))throw httpError(409,'Este usuario ou e-mail ja foi utilizado por outra conta.');", "if(current.username&&store.users.some(u=>u.username===current.username))throw httpError(409,'Este nome de usuário já foi utilizado por outra conta.');", 'aprovação de conta sem e-mail')
+          once('server.mjs', "created={id:id(),name:member.displayName,username:current.username||null,email:current.email||null,role:'MEMBER',roles:['MEMBER'],memberId:member.id,permissions:defaultPermissions('MEMBER'),salt:current.salt,passwordHash:current.passwordHash,createdAt:nowISO(),disabled:false};", "created={id:id(),name:member.displayName,username:current.username,role:'MEMBER',roles:['MEMBER'],memberId:member.id,permissions:defaultPermissions('MEMBER'),salt:current.salt,passwordHash:current.passwordHash,createdAt:nowISO(),disabled:false};", 'criar conta aprovada sem campo de e-mail')
+          once('server.mjs', "audit(user,'Conta de membro aprovada',`${member.displayName} • ${current.email}`);", "audit(user,'Conta de membro aprovada',`${member.displayName} • @${current.username}`);", 'auditar liberação de conta pelo usuário')
+
+          admin_user_route = r'''       if(req.method==='POST'&&url.pathname==='/api/admin/users'){
+                  checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode criar contas e convites.');
+                  const body=await bodyJSON(req),name=safeText(body.name,60),username=safeText(body.username,24).toLowerCase(),password=String(body.password||''),role=safeText(body.role,20),memberId=safeText(body.memberId,80)||null;
+                  if(!name||!/^[a-z0-9._-]{3,24}$/.test(username)||password.length<6||password.length>128||!['MEMBER','ADMIN'].includes(role))throw httpError(400,'Informe nome, usuário válido, senha de pelo menos 6 caracteres e papel permitido.');
+                  if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');
+                  if(role==='MEMBER'&&!memberId)throw httpError(400,'Associe a conta MEMBER a um membro ativo e aprovado.');
+                  let linkedMember=null;
+                  if(memberId){linkedMember=store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt);if(!linkedMember||!memberAccountEligible(linkedMember,store.applications))throw httpError(409,'Só é possível vincular uma conta a um membro ativo com candidatura aprovada.');if(store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER')))throw httpError(409,'Este membro já possui uma conta vinculada.');}
+                  const salt=crypto.randomBytes(16).toString('hex'),passwordHash=(await scrypt(password,salt,64)).toString('hex');
+                  const created={id:id(),name,username,role,roles:role==='ADMIN'&&memberId?['ADMIN','MEMBER']:[role],memberId,permissions:defaultPermissions(role),salt,passwordHash,createdAt:nowISO(),disabled:false};
+                  await mutate(()=>{if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');if(memberId&&(!memberAccountEligible(store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt),store.applications)||store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER'))))throw httpError(409,'O membro ou a conta vinculada mudou. Atualize a tela.');store.users.push(created);audit(user,'Conta criada',`@${username} • ${role}${memberId?' + MEMBER':''}`);});
+                  return sendJSON(res,201,{ok:true,user:publicUser(created)});
+                }
+                 const linkMember'''
+          regex_once('server.mjs', r"       if\(req\.method==='POST'&&url\.pathname==='/api/admin/users'\)\{.*?\n       const linkMember", admin_user_route, 'substituir criação de contas administrativas por usuário e senha', already=lambda s: admin_user_route in s)
+
+          # --------------------------------------------------------------
+          # 3) Monitoramento privado, representante e arquivo de membros
+          # --------------------------------------------------------------
+          monitor_routes = r'''       if(req.method==='GET'&&url.pathname==='/api/admin/monitoring'){
+                  requirePermission(user,'members.read');requirePermission(user,'applications.phone');
+                  const items=store.members.filter(member=>!member.hiddenAt).map(member=>{
+                    const application=store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>cleanTag(item.playerTag)===cleanTag(member.playerTag));
+                    const memberIdentity=cleanTag(member.playerTag),adminHistory=store.audit.filter(entry=>{const detail=String(entry.detail||'');return detail.includes(String(member.displayName||''))||detail.includes(memberIdentity);}).slice(0,12);
+                    return {...member,ageRange:application?.ageRange||null,contactPhone:application?.phone||null,gameNickname:member.gameNickname||null,trophyHistory:(member.trophyHistory||[]).slice(-180),battleHistory:(member.battleHistory||[]).slice(-150),brawlers:(member.brawlers||[]).slice(0,120),adminHistory};
+                  });
+                  const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-30*86400000).length;const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast30Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:knownTrophies.reduce((sum,value)=>sum+value,0),averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
+                }
+                if(req.method==='GET'&&url.pathname==='/api/admin/hidden'){
+                  requirePermission(user,'members.read');
+                  return sendJSON(res,200,{members:store.members.filter(member=>Boolean(member.hiddenAt)||member.status==='LEFT'),applications:store.applications.filter(item=>Boolean(item.archivedAt)),exits:store.memberExitArchive||[]});
+                }
+                const repChange=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/representative-brawler$/);
+                if(req.method==='POST'&&repChange){
+                  checkCsrf(req);requirePermission(user,'members.write');const body=await bodyJSON(req,3000),brawler=rosterEntry(body.brawlerId),member=store.members.find(item=>item.id===repChange[1]&&!item.hiddenAt);
+                  if(!member)throw httpError(404,'Membro ativo não encontrado.');if(!brawler)throw httpError(400,'Brawler não encontrado no catálogo atual.');
+                  if(store.members.some(item=>item.id!==member.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'Este Brawler já representa outro membro ativo.');
+                  if(store.applications.some(item=>activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'Este Brawler está reservado por uma candidatura.');
+                  await mutate(()=>{const current=store.members.find(item=>item.id===member.id&&!item.hiddenAt);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi atribuído a outra pessoa durante a operação.');const previous=current.representedBrawlerName;current.representedBrawlerId=brawler.id;current.representedBrawlerKey=brawler.key;current.representedBrawlerName=brawler.name;current.representativeUpdatedAt=nowISO();current.representativeUpdatedBy=user.id;audit(user,'Brawler representante alterado',`${current.displayName}: ${previous||'não informado'} → ${brawler.name}`);});
+                  return sendJSON(res,200,{ok:true,brawler:brawler.name});
+                }
+                const hideMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/(hide|restore)$/);
+                if(req.method==='POST'&&hideMember){
+                  checkCsrf(req);requirePermission(user,'members.write');const member=store.members.find(item=>item.id===hideMember[1]);if(!member)throw httpError(404,'Membro não encontrado.');
+                  await mutate(()=>{if(hideMember[2]==='hide'){member.hiddenAt=nowISO();member.hiddenBy=user.id;audit(user,'Membro ocultado',member.displayName);}else{delete member.hiddenAt;delete member.hiddenBy;if(member.status==='LEFT'){member.status='SUSPENDED';member.statusUpdatedAt=nowISO();member.statusReason='Restaurado do arquivo; reativação exige confirmação administrativa.';}audit(user,'Membro restaurado da área de ocultos',member.displayName);}});
+                  return sendJSON(res,200,{ok:true,hidden:Boolean(store.members.find(item=>item.id===member.id)?.hiddenAt)});
+                }
+                const archiveApplication=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/(archive|restore)$/);
+                if(req.method==='POST'&&archiveApplication){
+                  checkCsrf(req);requirePermission(user,'applications.write');const application=store.applications.find(item=>item.id===archiveApplication[1]);if(!application)throw httpError(404,'Candidatura não encontrada.');
+                  if(archiveApplication[2]==='archive'&&store.members.some(member=>(member.applicationId===application.id||cleanTag(member.playerTag)===cleanTag(application.playerTag))&&member.status==='ACTIVE'))throw httpError(409,'Esta candidatura pertence a um membro ativo e não pode ser arquivada agora.');
+                  await mutate(()=>{if(archiveApplication[2]==='archive'){application.archivedAt=nowISO();application.archivedBy=user.id;audit(user,'Candidatura arquivada',`${application.displayName} • ${application.playerTag}`);}else{delete application.archivedAt;delete application.archivedBy;audit(user,'Candidatura restaurada',`${application.displayName} • ${application.playerTag}`);}});
+                  return sendJSON(res,200,{ok:true});
+                }
+                const deleteHiddenMember=url.pathname.match(/^\/api\/admin\/hidden\/members\/([^/]+)$/);
+                if(req.method==='DELETE'&&deleteHiddenMember){
+                  checkCsrf(req);requirePermission(user,'members.write');const member=store.members.find(item=>item.id===deleteHiddenMember[1]);if(!member)throw httpError(404,'Registro não encontrado.');if(member.status==='ACTIVE')throw httpError(409,'Um membro ativo não pode ser excluído permanentemente. Oculte ou encerre primeiro.');if(store.users.some(account=>account.memberId===member.id&&!account.disabled))throw httpError(409,'A conta vinculada ainda está ativa. Preserve o vínculo ou desative a conta antes de excluir o registro.');
+                  await mutate(()=>{audit(user,'Registro de membro excluído permanentemente',`${member.displayName} • histórico associado removido a pedido administrativo`);store.members=store.members.filter(item=>item.id!==member.id);store.snapshots=store.snapshots.filter(item=>item.memberId!==member.id);store.memberExitArchive=(store.memberExitArchive||[]).filter(item=>item.memberId!==member.id);});return sendJSON(res,200,{ok:true});
+                }
+                const deleteExit=url.pathname.match(/^\/api\/admin\/hidden\/exit\/([^/]+)$/);
+                if(req.method==='DELETE'&&deleteExit){checkCsrf(req);requirePermission(user,'members.write');await mutate(()=>{const record=(store.memberExitArchive||[]).find(item=>item.id===deleteExit[1]);if(!record)throw httpError(404,'Registro de saída não encontrado.');store.memberExitArchive=store.memberExitArchive.filter(item=>item.id!==record.id);audit(user,'Registro de saída removido do arquivo',`${record.displayName||record.memberId} • trilha de auditoria preservada`);});return sendJSON(res,200,{ok:true});}
+                const deleteArchivedApplication=url.pathname.match(/^\/api\/admin\/hidden\/applications\/([^/]+)$/);
+                if(req.method==='DELETE'&&deleteArchivedApplication){checkCsrf(req);requirePermission(user,'applications.write');const item=store.applications.find(app=>app.id===deleteArchivedApplication[1]);if(!item||!item.archivedAt)throw httpError(404,'Candidatura arquivada não encontrada.');if(store.members.some(member=>member.applicationId===item.id&&member.status==='ACTIVE'))throw httpError(409,'Candidatura vinculada a membro ativo não pode ser apagada.');await mutate(()=>{audit(user,'Candidatura excluída permanentemente',`${item.displayName} • ${item.playerTag}`);store.applications=store.applications.filter(app=>app.id!==item.id);});return sendJSON(res,200,{ok:true});}
+                if(req.method==='GET'&&url.pathname==='/api/admin/overview')'''
+          once('server.mjs', "      if(req.method==='GET'&&url.pathname==='/api/admin/overview')", monitor_routes, 'adicionar monitoramento privado, Brawler representante e área de ocultos', already=lambda s: monitor_routes in s)
+
+          # Replace the one-line member status route so an exit creates a copyable archived notice and hides, never deletes, the member.
+          status_line = r'''      const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);
+                if(req.method==='POST'&&memberStatus){
+                  checkCsrf(req);requirePermission(user,'members.write');const body=await bodyJSON(req),target=safeText(body.status,20),member=store.members.find(item=>item.id===memberStatus[1]);
+                  if(!['ACTIVE','SUSPENDED','LEFT'].includes(target))throw httpError(400,'Status de membro inválido.');if(!member)throw httpError(404,'Membro não encontrado.');
+                  if(target==='ACTIVE'&&member.status!=='ACTIVE'&&brawlerState(member.representedBrawlerKey)!=='AVAILABLE')throw httpError(409,'O Brawler deste membro foi reservado ou representado por outra pessoa.');
+                  await mutate(()=>{const previous=member.status;member.status=target;member.statusUpdatedAt=nowISO();member.statusReason=safeText(body.reason,250);if(target==='LEFT'){member.hiddenAt=member.hiddenAt||nowISO();const linkedApplication=store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>cleanTag(item.playerTag)===cleanTag(member.playerTag));if(linkedApplication&&!linkedApplication.archivedAt){linkedApplication.archivedAt=nowISO();linkedApplication.archivedBy=user.id;}if(previous!=='LEFT'){const notice=`╭────── ⋆⋅☆⋅⋆ ──────╮\n👻 STAR PARK — 𝓡ᴇɢɪsᴛʀᴏ ᴅᴇ Sᴀɪ́ᴅᴀ\n╰────── ⋆⋅☆⋅⋆ ──────╯\n\n📢  *COMUNICADO DE SAÍDA*\n\n✦ . Brawler:  *${member.representedBrawlerName||'Não informado'}*\n\n✦ . Agradecemos pela participação e pelo tempo dedicado ao Star Park. Desejamos boa sorte em seus próximos caminhos! ⭐\n\n— **Fundação Starr Park**`;store.memberExitArchive=Array.isArray(store.memberExitArchive)?store.memberExitArchive:[];store.memberExitArchive.unshift({id:id(),memberId:member.id,displayName:member.displayName,playerTag:member.playerTag,representativeBrawlerName:member.representedBrawlerName,at:nowISO(),notice,reason:member.statusReason,createdBy:user.id});}}else if(target==='ACTIVE'){delete member.hiddenAt;}audit(user,`Status de membro: ${target}`,`${member.displayName} • ${previous} → ${target} • ${member.statusReason}`);});
+                  return sendJSON(res,200,{ok:true,status:target,hidden:Boolean(member.hiddenAt)});
+                }'''
+          line_once('server.mjs', "      const memberStatus=url.pathname.match(/^\\/api\\/admin\\/members\\/([^/]+)\\/status$/);", status_line, 'registrar saída com aviso e ocultar o membro em vez de apagar')
+
+          # Hide archived records from ordinary lists; hidden archive remains available to admins.
+          once('server.mjs', "if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const items=store.applications.map(a=>{const copy={...a};if(!hasPermission(user,'applications.phone'))delete copy.phone;return copy;});return sendJSON(res,200,{items});}", "if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{const copy={...a};if(!hasPermission(user,'applications.phone'))delete copy.phone;return copy;});return sendJSON(res,200,{items});}", 'retirar candidaturas arquivadas da fila normal')
+          once('server.mjs', "if(req.method==='GET'&&url.pathname==='/api/admin/members'){requirePermission(user,'members.read');return sendJSON(res,200,{items:store.members});}", "if(req.method==='GET'&&url.pathname==='/api/admin/members'){requirePermission(user,'members.read');return sendJSON(res,200,{items:store.members.filter(member=>!member.hiddenAt)});}", 'retirar membros ocultos da lista operacional')
+
+          # Make sure the app version remains exactly 6.0.0 and add no version bump.
+          server = read('server.mjs')
+          if "const APP_VERSION = '6.0.0';" not in server:
+              raise SystemExit('ABORTADO: APP_VERSION precisa permanecer 6.0.0.')
+
+          # --------------------------------------------------------------
+          # 4) Front-end forms, account migration prompt, admin navigation
+          # --------------------------------------------------------------
+          html = read('public/index.html')
+          old_recruit = re.search(r'<form id="applicationForm".*?</form>', html, flags=re.S)
+          if old_recruit:
+              form = old_recruit.group(0)
+              form = re.sub(r'<label>Nickname no Brawl Stars \*<input name="gameNickname"[^>]*></label>', '', form)
+              form = re.sub(r'<label>Este telefone é de \*<select name="phoneType".*?</select></label>', '', form)
+              if 'name="gameNickname"' in form or 'name="phoneType"' in form:
+                  raise SystemExit('ABORTADO: não foi possível retirar campos manuais da candidatura.')
+              html = html[:old_recruit.start()] + form + html[old_recruit.end():]
+          elif 'id="applicationForm"' not in html:
+              raise SystemExit('ABORTADO: formulário de candidatura não encontrado.')
+          html = html.replace('Nome de usuario ou e-mail', 'Nome de usuário')
+          html = html.replace('Seu usuario ou e-mail antigo', 'Seu usuário')
+          html = html.replace('Usuario administrativo ou e-mail antigo', 'Usuário administrativo')
+          html = re.sub(r'<label>E-mail \(opcional\)<input[^>]*name="email"[^>]*></label>', '', html)
+          html = re.sub(r'<label>Nickname no jogo<input name="gameNickname"[^>]*></label>', '<p class="form-caption">O nickname do Brawl Stars é consultado automaticamente pela tag e não pode ser editado manualmente.</p>', html)
+          html = re.sub(r'<label>Nickname do jogo \*<input name="gameNickname"[^>]*></label>', '', html)
+          html = re.sub(r'<label>E-mail \*<input name="email" type="email" required></label>', '<label>Nome de usuário *<input name="username" required minlength="3" maxlength="24" autocomplete="username"></label>', html)
+          html = html.replace('name="password" type="password" required minlength="12" maxlength="128"', 'name="password" type="password" required minlength="6" maxlength="128"')
+          html = html.replace('Senha temporária *', 'Senha *')
+          html = html.replace('Central WhatsApp', 'Mensagens individuais')
+          html = html.replace('Central de <em>WhatsApp.</em>', 'Mensagens <em>individuais.</em>')
+          if 'id="applicationForm"' not in html or 'name="phoneType"' in html or 'name="email"' in html:
+              raise SystemExit('ABORTADO: ainda há campo de e-mail ou phoneType em formulário visível; revisar manualmente.')
+          nav_anchor = '<button class="nav-item" data-page="admin-members"><span>♟</span>Gestão de membros</button>'
+          monitor_nav = nav_anchor + '\n      <button class="nav-item" data-page="admin-monitor"><span>▥</span>Monitoramento de membros</button>'
+          if 'data-page="admin-monitor"' not in html:
+              if html.count(nav_anchor)!=1: raise SystemExit('ABORTADO: âncora da navegação administrativa não é única.')
+              html=html.replace(nav_anchor,monitor_nav,1)
+          page_anchor = '<section class="page" id="page-admin-applications">'
+          monitor_page = '<section class="page" id="page-admin-monitor"><div class="page-intro"><div><span class="kicker">VISÃO COMPLETA DOS JOGADORES</span><h1>Monitoramento de <em>membros.</em></h1><p>Trofeus, evolução registrada, atividade, coleção, faixa etária, contatos e alertas. Informações privadas restritas à equipe.</p></div><button class="btn btn-outline" id="spMonitorRefresh" type="button">ATUALIZAR DADOS ↻</button></div><div id="spAdminMemberMonitoring" class="sp-member-monitoring"></div></section>\n      '
+          if 'id="page-admin-monitor"' not in html:
+              if html.count(page_anchor)!=1: raise SystemExit('ABORTADO: âncora para nova página de monitoramento não é única.')
+              html=html.replace(page_anchor,monitor_page+page_anchor,1)
+          hidden_anchor = '<div id="adminMemberList" class="admin-list compact-list"></div>'
+          hidden_details = hidden_anchor + '<details class="sp-hidden-archive" id="spHiddenArchive"><summary>Ocultos e arquivados <span>Ver registros, restaurar ou excluir permanentemente</span></summary><div id="spHiddenArchiveContent" class="admin-list compact-list"></div></details>'
+          if 'id="spHiddenArchive"' not in html:
+              if html.count(hidden_anchor)!=1: raise SystemExit('ABORTADO: âncora do arquivo de membros não é única.')
+              html=html.replace(hidden_anchor,hidden_details,1)
+          write('public/index.html',html)
+
+          # --------------------------------------------------------------
+          # 5) Main app JS: username migration, read-only game nick, cards
+          # --------------------------------------------------------------
+          app=read('public/app.js')
+          once('public/app.js', "   const evolution=m.currentTrophies!=null&&m.baselineTrophies!=null?m.currentTrophies-m.baselineTrophies:null;", "   const evolution=m.currentTrophies!=null&&m.baselineTrophies!=null?m.currentTrophies-m.baselineTrophies:null;const history=(m.trophyHistory||[]).filter(point=>point.trophies!==null&&point.trophies!==undefined&&Number.isFinite(Number(point.trophies))).slice(-24);const values=history.map(point=>Number(point.trophies)),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):0,span=Math.max(1,max-min),coords=values.map((value,index)=>`${(index/(values.length-1||1)*100).toFixed(2)},${(38-(value-min)/span*30).toFixed(2)}`).join(' '),trend=history.length>=2?`<svg viewBox=\"0 0 100 42\" role=\"img\" aria-label=\"Histórico público de troféus\"><polyline points=\"${coords}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" vector-effect=\"non-scaling-stroke\"/></svg><small>${history.length} registros públicos</small>`:'<small>Histórico público indisponível</small>';", 'adicionar linha pública de troféus respeitando a privacidade do perfil')
+          once('public/app.js', "<div class=\"player-card-stats\"><span><small>TROFÉUS</small><b>${fmt(m.currentTrophies)}</b></span><span><small>EVOLUÇÃO</small><b>${evolution==null?'—':`${evolution>0?'+':''}${fmt(evolution)}`}</b></span></div><div class=\"player-card-foot\">", "<div class=\"player-card-stats\"><span><small>TROFÉUS</small><b>${fmt(m.currentTrophies)}</b></span><span><small>EVOLUÇÃO</small><b>${evolution==null?'—':`${evolution>0?'+':''}${fmt(evolution)}`}</b></span></div><div class=\"player-card-trend\">${trend}</div><div class=\"player-card-foot\">", 'mostrar gráfico público no diretório de membros')
+          # Recarregar o JS preparado: as funções once() gravam direto na cópia temporária.
+          # Sem esta leitura, o buffer antigo sobrescreve o gráfico recém-adicionado.
+          app=read('public/app.js')
+          old_login = "auth.user=r.user;const s=await api('/api/session');auth.csrf=s.csrf;"
+          new_login = "auth.user=r.user;let s=await api('/api/session');auth.csrf=s.csrf;if(r.user?.usernameSetupRequired){const chosen=prompt('Sua conta antiga precisa de um nome de usuário para concluir a migração. Escolha de 3 a 24 caracteres (letras, números, ponto, hífen ou sublinhado):');if(chosen===null)throw new Error('Defina seu nome de usuário para continuar.');const migrated=await api('/api/account/username',{method:'POST',body:JSON.stringify({username:chosen})});auth.user=migrated.user;s=await api('/api/session');auth.csrf=s.csrf;}"
+          if old_login in app: app=app.replace(old_login,new_login,1)
+          elif new_login not in app: raise SystemExit('ABORTADO: integração de migração do login está ausente ou parcial.')
+          app=app.replace("const body={displayName:f.elements.displayName.value,gameNickname:f.elements.gameNickname.value,profileTitle:", "const body={displayName:f.elements.displayName.value,profileTitle:")
+          app=app.replace("pf.elements.gameNickname.value=m.gameNickname||'';", "")
+          app=app.replace("${userHasRole('OWNER')?`<button type=\"button\" class=\"mini-action\" data-correct-baseline=\"${esc(m.id)}\">CORRIGIR BASELINE</button>`:''}", "")
+          app=app.replace("<button class=\"mini-action\" data-member-status=\"LEFT\" data-id=\"${esc(m.id)}\">ENCERRAR</button>", "<button class=\"mini-action danger\" data-member-status=\"LEFT\" data-id=\"${esc(m.id)}\">REGISTRAR SAÍDA</button>")
+          app=app.replace("${esc(u.email||u.username||'Sem e-mail')}", "@${esc(u.username||'sem-usuario')}")
+          app=app.replace("${esc(u.name||u.username||u.email||'Conta sem nome')}", "${esc(u.name||u.username||'Conta sem nome')}")
+          app=app.replace("${esc(target.name||target.username||target.email)}", "${esc(target.name||target.username)}")
+          app=app.replace("${esc(r.displayName)} · ${esc(r.email)}", "${esc(r.displayName)} · @${esc(r.username||'usuário pendente')}")
+          app=app.replace("r.status==='APPROVED'?'APROVADA':r.status==='PENDING'?'AGUARDANDO':'REJEITADA'", "r.status==='APPROVED'?'APROVADA':r.status==='PENDING'?'AGUARDANDO':r.status==='NEEDS_USERNAME'?'PRECISA REFAZER COM USUÁRIO':'REJEITADA'")
+          # Remove the obsolete click handler branch. Baseline history/capture itself remains intact.
+          app=app.replace("else if(b.hasAttribute('data-correct-baseline')){const value=prompt('Novo valor de baseline (troféus):');if(value===null)return;const reason=prompt('Justificativa obrigatória (mínimo 10 caracteres):')||'';await api(`/api/admin/members/${b.dataset.correctBaseline}/baseline-correction`,{method:'POST',body:JSON.stringify({value:Number(value),reason})});toast('Correção registrada na auditoria.');}", "")
+          archive_row_anchor='return `<article class=\"admin-row application-row\"'
+          if archive_row_anchor in app and 'data-archive-app' not in app:
+              app=app.replace(archive_row_anchor, "if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type=\"button\" class=\"mini-action\" data-archive-app=\"'+esc(a.id)+'\">OCULTAR CANDIDATURA</button>';return `<article class=\"admin-row application-row\"",1)
+          elif 'data-archive-app' not in app:
+              raise SystemExit('ABORTADO: não localizei a linha da candidatura para incluir arquivamento.')
+          archive_click_old="if(!btn)return;try{if(btn.hasAttribute('data-confirm-whatsapp'))"
+          archive_click_new="if(!btn)return;try{if(btn.hasAttribute('data-archive-app')){if(!confirm('Ocultar e arquivar esta candidatura? O registro poderá ser restaurado na área de ocultos.'))return;await api(`/api/admin/applications/${row.dataset.id}/archive`,{method:'POST',body:'{}'});}else if(btn.hasAttribute('data-confirm-whatsapp'))"
+          if archive_click_old in app: app=app.replace(archive_click_old,archive_click_new,1)
+          elif archive_click_new not in app: raise SystemExit('ABORTADO: manipulador de arquivamento de candidatura está ausente ou parcial.')
+          # Expand Brawler cards with the actual equipment names returned by the API.
+          old_equipment = "  return `<article class=\"member-brawler-card\" style=\"--member-card-a:${c1};--member-card-b:${c2}\">"
+          if old_equipment in app and 'member-brawler-equipment-detail' not in app:
+              app=app.replace(old_equipment, "  const equipmentDetails=[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))];\n"+old_equipment,1)
+              app=app.replace("<div class=\"member-brawler-foot\"><span>${equipment ? `✦ ${equipment} melhoria(s) informada(s)` : 'Coleção oficial'}</span><span>${catalog?.class ? esc(catalog.class) : 'Brawl Stars'}</span></div>", "<div class=\"member-brawler-foot\"><span>${equipment ? `✦ ${equipment} melhoria(s) informada(s)` : 'Coleção oficial'}</span><span>${catalog?.class ? esc(catalog.class) : 'Brawl Stars'}</span></div>${equipmentDetails.length?`<small class=\"member-brawler-equipment-detail\">${equipmentDetails.map(esc).join(' · ')}</small>`:''}")
+          if 'name="gameNickname"' in read('public/index.html') or 'name="phoneType"' in read('public/index.html') or 'name="email"' in read('public/index.html'):
+              raise SystemExit('ABORTADO: formulário ainda possui campo proibido.')
+          write('public/app.js',app)
+
+          # --------------------------------------------------------------
+          # 6) Admin monitoring UI: trend lines, filters, private details
+          # --------------------------------------------------------------
+          nextjs=read('public/starpark-next.js')
+          admin_features = r'''  function spCopy(text) {
+              const value=String(text||'');
+              if(navigator.clipboard?.writeText)return navigator.clipboard.writeText(value);
+              const area=document.createElement('textarea');area.value=value;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();try{document.execCommand('copy');}finally{area.remove();}return Promise.resolve();
+            }
+            function spTrophyLine(history) {
+              const data=(Array.isArray(history)?history:[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))&&item.capturedAt).slice(-180);
+              if(data.length<2)return '<div class="sp-monitor-empty">Ainda não há dois registros de troféus para desenhar uma linha de evolução.</div>';
+              const values=data.map(item=>Number(item.trophies)),min=Math.min(...values),max=Math.max(...values),span=Math.max(1,max-min);
+              const coords=values.map((v,i)=>`${(i/(values.length-1)*100).toFixed(2)},${(44-(v-min)/span*36).toFixed(2)}`).join(' ');
+              const first=values[0],last=values.at(-1),delta=last-first;
+              return `<div class="sp-monitor-line-wrap"><svg viewBox="0 0 100 50" role="img" aria-label="Evolução de troféus registrada"><polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/><line x1="0" y1="45" x2="100" y2="45" stroke="currentColor" opacity=".18" vector-effect="non-scaling-stroke"/></svg><div><small>${fmt(first)} → ${fmt(last)} troféus</small><strong>${delta>0?'+':''}${fmt(delta)}</strong></div><small>${date(data[0].capturedAt)} — ${date(data.at(-1).capturedAt)} · ${data.length} observações</small></div>`;
+            }
+            function spMemberCard(member, periodDays) {
+              const history=(member.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))&&item.capturedAt&&(!periodDays||Date.parse(item.capturedAt)>=Date.now()-periodDays*86400000));
+              const trophies=history.filter(item=>Number.isFinite(Number(item.trophies)));
+              const deltas=trophies.slice(1).map((item,index)=>Number(item.trophies)-Number(trophies[index].trophies));const gained=deltas.filter(value=>value>0).reduce((sum,value)=>sum+value,0),lost=deltas.filter(value=>value<0).reduce((sum,value)=>sum+Math.abs(value),0);const delta=trophies.length>=2?Number(trophies.at(-1).trophies)-Number(trophies[0].trophies):null;const comparison=[7,30,90].map(days=>{const points=(member.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&item.capturedAt&&Number.isFinite(Number(item.trophies))&&Date.parse(item.capturedAt)>=Date.now()-days*86400000);return {days,value:points.length>=2?Number(points.at(-1).trophies)-Number(points[0].trophies):null};});
+              const lastSync=member.currentTrophiesCapturedAt||member.lastSyncAttemptAt||null;
+              const stale=!lastSync||Date.now()-Date.parse(lastSync)>10*60*1000||(member.apiSyncStatus&&member.apiSyncStatus!=='OK');
+              const battles=(member.battleHistory||[]).filter(item=>!periodDays||Date.parse(item.battleTime||item.observedAt||0)>=Date.now()-periodDays*86400000);
+              const wins=battles.filter(item=>String(item.result||'').toLowerCase()==='victory').length;
+              const losses=battles.filter(item=>String(item.result||'').toLowerCase()==='defeat').length;
+              const owned=Array.isArray(member.brawlers)?member.brawlers:[];
+              const representativeOptions=(typeof roster!=='undefined'?roster:[]).map(item=>`<option value="${esc(item.id)}" ${String(item.id)===String(member.representedBrawlerId)?'selected':''}>${esc(item.name)}</option>`).join('');
+              const status=member.status==='ACTIVE'?'Ativo':member.status==='SUSPENDED'?'Suspenso':member.status==='LEFT'?'Saiu':member.status||'Indisponível';
+              const lastPair=(member.trophyHistory||[]).filter(item=>Number.isFinite(Number(item.trophies))).slice(-2),suddenDrop=lastPair.length===2?Number(lastPair[1].trophies)-Number(lastPair[0].trophies)<-500:false;const alertText=[stale?`Sincronização desatualizada ou indisponível · ${esc(member.apiSyncStatus||'SEM REGISTRO')}`:'',suddenDrop?'Queda superior a 500 troféus entre os dois últimos snapshots.':''].filter(Boolean).map(message=>`<span class="sp-monitor-alert">${message}</span>`).join('');
+              const contact=member.contactPhone||'Não informado';
+              const age=member.ageRange||'Não informado';
+              const card=`# ︴📋୧˙∘˚. 𖥔 𝓕ɪᴄʜᴀ ᴅᴇ Iɴsᴄʀɪçãᴏ — Sᴛᴀʀ Pᴀʀᴋ!\n✦﹒Nome:\n↳ *${member.displayName||''}*\n\n✦﹒Nick no Brawl Stars:\n↳ *${member.gameNickname||'Não disponível na API'}*\n\n✦﹒Brawler Representante:\n↳ *${member.representedBrawlerName||'Não informado'}*\n\n✦﹒Troféus:\n↳ *${member.currentTrophies==null?'Não disponível':fmt(member.currentTrophies)}*\n\n✦﹒Cargo:\n↳ * *\n\n⭐ **Bem-vindo ao Star Park! Sua jornada começa aqui.**`;
+              const exit=`╭────── ⋆⋅☆⋅⋆ ──────╮\n👻 STAR PARK — 𝓡ᴇɢɪsᴛʀᴏ ᴅᴇ Sᴀɪ́ᴅᴀ\n╰────── ⋆⋅☆⋅⋆ ──────╯\n\n📢  *COMUNICADO DE SAÍDA*\n\n✦ . Brawler:  *${member.representedBrawlerName||'Não informado'}*\n\n✦ . Agradecemos pela participação e pelo tempo dedicado ao Star Park. Desejamos boa sorte em seus próximos caminhos! ⭐\n\n— **Fundação Starr Park**`;
+              return `<article class="sp-monitor-member" data-member-id="${esc(member.id)}"><div class="sp-monitor-member-head"><div><b>${esc(member.displayName)}</b><small>${esc(member.gameNickname||'Nickname não disponível na API')} · #${esc(member.playerTag||'—')} · ${esc(status)}</small></div><span class="status-tag ${stale?'warn':'good'}">${stale?'ATENÇÃO À SINCRONIZAÇÃO':'SINCRONIZADO'}</span></div><div class="sp-monitor-facts"><span><small>CONTATO PRIVADO</small><b>${esc(contact)}</b></span><span><small>FAIXA ETÁRIA</small><b>${esc(age)}</b></span><span><small>ENTRADA</small><b>${esc(date(member.joinedAt))}</b></span><span><small>TROFÉUS ATUAIS</small><b>${member.currentTrophies==null?'Sem dado':fmt(member.currentTrophies)}</b></span><span><small>SALDO DE TROFÉUS</small><b>${delta===null?'Histórico insuficiente':`${delta>0?'+':''}${fmt(delta)}`}</b></span><span><small>TROFÉUS GANHOS / PERDIDOS</small><b>${trophies.length<2?'Sem histórico':`+${fmt(gained)} / -${fmt(lost)}`}</b></span><span><small>PARTIDAS OBSERVADAS</small><b>${battles.length||'Sem registros'}</b></span><span><small>VITÓRIAS / DERROTAS</small><b>${battles.length?`${wins} / ${losses}`:'Sem registros'}</b></span><span><small>BRAWLERS NA COLEÇÃO</small><b>${member.playerStats?.brawlerCount==null?'Sem dado':fmt(member.playerStats.brawlerCount)}</b></span></div>${alertText}<div class="sp-monitor-chart"><div><b>Evolução de troféus</b><small>Registros armazenados; não é histórico vitalício.</small></div>${spTrophyLine(history)}</div><details class="sp-monitor-details"><summary>Ver atividade, coleção e estatísticas</summary><p><b>Clube:</b> ${esc(member.playerStats?.club?.name||'Não informado')} · <b>Nível:</b> ${fmt(member.playerStats?.experienceLevel)} · <b>Vitórias 3x3:</b> ${fmt(member.playerStats?.victories3v3)}</p><p><b>Modos observados:</b> ${Object.entries(member.battleUsage?.modes||{}).map(([name,count])=>`${esc(name)} (${fmt(count)})`).join(' · ')||'Sem dados observados'}</p><p><b>Brawlers usados no período coletado:</b> ${Object.entries(member.battleUsage?.brawlers||{}).map(([name,count])=>`${esc(name)} (${fmt(count)})`).join(' · ')||'Sem dados observados'}</p><div class="sp-monitor-owned">${owned.map(b=>`<span><b>${esc(b.name)}</b> · ${b.trophies==null?'—':fmt(b.trophies)} troféus · Poder ${b.power==null?'—':esc(b.power)}<small>${[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))].map(esc).join(' · ')}</small></span>`).join('')||'<small>O perfil não forneceu coleção detalhada nesta consulta.</small>'}</div><p><b>Comparação de troféus:</b> ${comparison.map(x=>`${x.days} dias: ${x.value===null?'histórico insuficiente':`${x.value>0?'+':''}${fmt(x.value)}`}`).join(' · ')}</p><p><b>Comparação com a média dos membros ativos:</b> ${member.currentTrophies==null||summary.averageTrophies==null?'Sem dados suficientes':`${Number(member.currentTrophies)-Number(summary.averageTrophies)>0?'+':''}${fmt(Number(member.currentTrophies)-Number(summary.averageTrophies))} troféus em relação à média de ${fmt(summary.averageTrophies)}`}</p><p><b>Últimas ações administrativas relacionadas:</b> ${(member.adminHistory||[]).length?(member.adminHistory||[]).map(entry=>`${esc(entry.action)} · ${esc(entry.detail||'')} · ${esc(entry.actorName||'Sistema')} · ${esc(date(entry.at))}`).join(' | '):'Nenhuma ação vinculada encontrada no registro recente de auditoria.'}</p><p><b>Cosméticos, pins, sprays e ícones:</b> ${Array.isArray(member.cosmetics)&&member.cosmetics.length?member.cosmetics.map(x=>esc(x.name||x)).join(' · '):'Inventário completo não disponibilizado pela API nesta consulta; nenhum item é presumido.'}</p><p><b>Última sincronização:</b> ${esc(lastSync?date(lastSync):'Nunca sincronizado')} · <b>Estado:</b> ${esc(member.apiSyncStatus||'PENDING')} · ${esc(member.apiSyncError||'Sem erro informado')}</p><p><b>Batalhas:</b> são somente registros recentes observados pelo Star Park; o Battle Log oficial pode atrasar e não representa o histórico completo da conta.</p></details><div class="sp-monitor-actions"><label>Alterar Brawler representante<select data-representative-select>${representativeOptions}</select></label><button type="button" class="mini-action primary" data-set-representative>ATUALIZAR BRAWLER</button><button type="button" class="mini-action" data-member-sync>ATUALIZAR API</button><button type="button" class="mini-action" data-copy-registration>COPIAR FICHA</button><button type="button" class="mini-action" data-copy-exit>COPIAR AVISO DE SAÍDA</button><button type="button" class="mini-action danger" data-register-exit>REGISTRAR SAÍDA</button><button type="button" class="mini-action" data-hide-member>OCULTAR</button></div></article>`;
+              return {html:card,registration:card,cardText:card,copyText:card,exitText:exit};
+            }
+            function setupAdminMemberMonitoring() {
+              const host=$('#spAdminMemberMonitoring');if(!host||host.dataset.ready==='1')return;host.dataset.ready='1';
+              let members=[],summary={},period=30;
+              const load=async()=>{if(!window.starParkHasRole?.('ADMIN')){host.innerHTML='<div class="empty-box">Acesso restrito à administração.</div>';return;}try{const result=await safeApi('/api/admin/monitoring');members=result.items||[];summary=result.summary||{};render();}catch(error){host.innerHTML=`<div class="empty-box">${esc(error.message||'Não foi possível carregar o monitoramento.')}</div>`;}};
+              const render=()=>{
+                const term=($('#spMonitorSearch',host)?.value||'').toLowerCase(),ageFilter=$('#spMonitorAge',host)?.value||'all',statusFilter=$('#spMonitorStatus',host)?.value||'all',brawlerFilter=$('#spMonitorBrawler',host)?.value||'all';
+                const active=members.filter(m=>m.status==='ACTIVE'),ageValues=['12-14','15-17','18-24','25+'].map(age=>({age,count:members.filter(m=>m.ageRange===age).length}));
+                const knownAges=ageValues.reduce((sum,x)=>sum+x.count,0),stale=members.filter(m=>!m.currentTrophiesCapturedAt||Date.now()-Date.parse(m.currentTrophiesCapturedAt)>600000||(m.apiSyncStatus&&m.apiSyncStatus!=='OK')).length;
+                const ageChart=ageValues.map(x=>`<div class="sp-monitor-age-row"><span>${x.age}</span><div><i style="width:${knownAges?x.count/knownAges*100:0}%"></i></div><b>${x.count}</b></div>`).join('');
+                const trophyBands=[{label:'0–4.999',min:0,max:4999,count:0},{label:'5.000–9.999',min:5000,max:9999,count:0},{label:'10.000–19.999',min:10000,max:19999,count:0},{label:'20.000–29.999',min:20000,max:29999,count:0},{label:'30.000+',min:30000,max:Infinity,count:0}];
+                for(const member of active){if(member.currentTrophies===null||member.currentTrophies===undefined||!Number.isFinite(Number(member.currentTrophies)))continue;const band=trophyBands.find(item=>Number(member.currentTrophies)>=item.min&&Number(member.currentTrophies)<=item.max);if(band)band.count++;}
+                const knownTrophyMembers=trophyBands.reduce((sum,item)=>sum+item.count,0),trophyChart=trophyBands.map(item=>`<div class="sp-monitor-age-row"><span>${item.label}</span><div><i style="width:${knownTrophyMembers?item.count/knownTrophyMembers*100:0}%"></i></div><b>${item.count}</b></div>`).join('');
+                const brawlers=[...new Set(members.map(m=>m.representedBrawlerName).filter(Boolean))].sort();
+                const repCounts=new Map();for(const member of active){const name=member.representedBrawlerName||'Não informado';repCounts.set(name,(repCounts.get(name)||0)+1);}
+                const repRows=[...repCounts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count).slice(0,6),repMax=Math.max(1,...repRows.map(item=>item.count));
+                const repChart=repRows.map(item=>`<div class="sp-monitor-age-row"><span>${esc(item.name)}</span><div><i style="width:${item.count/repMax*100}%"></i></div><b>${item.count}</b></div>`).join('')||'<small>Sem Brawlers representantes cadastrados.</small>';
+                const list=members.filter(m=>(statusFilter==='all'||m.status===statusFilter)&&(ageFilter==='all'||m.ageRange===ageFilter)&&(brawlerFilter==='all'||m.representedBrawlerName===brawlerFilter)&&`${m.displayName||''} ${m.gameNickname||''} ${m.playerTag||''}`.toLowerCase().includes(term));
+                host.innerHTML=`<div class="sp-monitor-overview"><article><small>MEMBROS ATIVOS</small><b>${summary.active??active.length}</b></article><article><small>NOVOS (30 DIAS)</small><b>${summary.newLast30Days??'—'}</b></article><article><small>SUSPENSOS</small><b>${summary.suspended??'—'}</b></article><article><small>SAÍDAS REGISTRADAS</small><b>${summary.exitRecords??'—'}</b></article><article><small>TROFÉUS DOS ATIVOS</small><b>${summary.totalTrophies==null?'Sem dado':fmt(summary.totalTrophies)}</b></article><article><small>MÉDIA POR MEMBRO</small><b>${summary.averageTrophies==null?'Sem dado':fmt(summary.averageTrophies)}</b></article></div><div class="sp-monitor-analytics"><section><h3>Distribuição por faixa etária</h3><p>Somente candidaturas com faixa preenchida (${knownAges} registro(s)).</p>${ageChart||'<small>Sem dados de faixa etária.</small>'}</section><section><h3>Distribuição de troféus</h3><p>${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.</p>${trophyChart}</section><section><h3>Brawlers representantes</h3><p>Representação atual entre membros ativos.</p>${repChart}</section><section><h3>Saúde da coleta</h3><p>O gráfico usa o último estado conhecido da API.</p><div class="sp-monitor-age-row"><span>Atualizados</span><div><i style="width:${members.length?(members.length-stale)/members.length*100:0}%"></i></div><b>${members.length-stale}</b></div><div class="sp-monitor-age-row"><span>Desatualizados</span><div><i style="width:${members.length?stale/members.length*100:0}%"></i></div><b>${stale}</b></div></section></div><div class="toolbar sp-monitor-filters"><label class="search-control"><span>⌕</span><input id="spMonitorSearch" type="search" placeholder="Buscar membro, nickname ou tag..." value="${esc(term)}"></label><select id="spMonitorAge"><option value="all">Todas as faixas</option>${ageValues.map(x=>`<option value="${x.age}" ${ageFilter===x.age?'selected':''}>${x.age}</option>`).join('')}</select><select id="spMonitorStatus"><option value="all">Todos os status</option><option value="ACTIVE" ${statusFilter==='ACTIVE'?'selected':''}>Ativos</option><option value="SUSPENDED" ${statusFilter==='SUSPENDED'?'selected':''}>Suspensos</option><option value="LEFT" ${statusFilter==='LEFT'?'selected':''}>Saídas</option></select><select id="spMonitorBrawler"><option value="all">Todos os representantes</option>${brawlers.map(x=>`<option ${brawlerFilter===x?'selected':''}>${esc(x)}</option>`).join('')}</select><select id="spMonitorPeriod"><option value="7" ${period===7?'selected':''}>7 dias</option><option value="30" ${period===30?'selected':''}>30 dias</option><option value="90" ${period===90?'selected':''}>90 dias</option><option value="0" ${period===0?'selected':''}>Todo o período coletado</option></select></div><p class="sp-monitor-note">Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p><div class="sp-monitor-results"><b>${list.length} membro(s) exibido(s)</b>${list.map(member=>spMemberCard(member,period||null).html).join('')||'<div class="empty-box">Nenhum membro corresponde aos filtros.</div>'}</div>`;
+                $('#spMonitorSearch',host)?.addEventListener('input',e=>{const value=e.target.value,position=value.length;render();const field=$('#spMonitorSearch',host);if(field){field.focus();field.setSelectionRange(position,position);}});['spMonitorAge','spMonitorStatus','spMonitorBrawler'].forEach(id=>$('#'+id,host)?.addEventListener('change',render));$('#spMonitorPeriod',host)?.addEventListener('change',e=>{period=Number(e.target.value);render();});
+              };
+              host.addEventListener('click',async event=>{const card=event.target.closest('[data-member-id]');if(!card)return;const member=members.find(item=>item.id===card.dataset.memberId);if(!member)return;const button=event.target.closest('button');if(!button)return;button.disabled=true;try{
+                  if(button.hasAttribute('data-copy-registration')){const text=`# ︴📋୧˙∘˚. 𖥔 𝓕ɪᴄʜᴀ ᴅᴇ Iɴsᴄʀɪçãᴏ — Sᴛᴀʀ Pᴀʀᴋ!\n✦﹒Nome:\n↳ *${member.displayName||''}*\n\n✦﹒Nick no Brawl Stars:\n↳ *${member.gameNickname||'Não disponível na API'}*\n\n✦﹒Brawler Representante:\n↳ *${member.representedBrawlerName||'Não informado'}*\n\n✦﹒Troféus:\n↳ *${member.currentTrophies==null?'Não disponível':fmt(member.currentTrophies)}*\n\n✦﹒Cargo:\n↳ * *\n\n⭐ **Bem-vindo ao Star Park! Sua jornada começa aqui.**`;await spCopy(text);}
+                  else if(button.hasAttribute('data-copy-exit')){const text=`╭────── ⋆⋅☆⋅⋆ ──────╮\n👻 STAR PARK — 𝓡ᴇɢɪsᴛʀᴏ ᴅᴇ Sᴀɪ́ᴅᴀ\n╰────── ⋆⋅☆⋅⋆ ──────╯\n\n📢  *COMUNICADO DE SAÍDA*\n\n✦ . Brawler:  *${member.representedBrawlerName||'Não informado'}*\n\n✦ . Agradecemos pela participação e pelo tempo dedicado ao Star Park. Desejamos boa sorte em seus próximos caminhos! ⭐\n\n— **Fundação Starr Park**`;await spCopy(text);}
+                  else if(button.hasAttribute('data-set-representative')){const select=card.querySelector('[data-representative-select]');await safeApi(`/api/admin/members/${encodeURIComponent(member.id)}/representative-brawler`,{method:'POST',body:JSON.stringify({brawlerId:select.value})});await load();}
+                  else if(button.hasAttribute('data-member-sync')){await safeApi(`/api/admin/members/${encodeURIComponent(member.id)}/sync`,{method:'POST',body:'{}'});await load();}
+                  else if(button.hasAttribute('data-register-exit')){const reason=prompt('Justificativa interna para registrar a saída:')||'';if(reason.trim().length<5)throw new Error('Informe uma justificativa com pelo menos 5 caracteres.');if(!confirm('Registrar a saída? O membro será ocultado das listas normais e o aviso ficará no arquivo.'))return;await safeApi(`/api/admin/members/${encodeURIComponent(member.id)}/status`,{method:'POST',body:JSON.stringify({status:'LEFT',reason})});await load();await setupHiddenArchiveRefresh();}
+                  else if(button.hasAttribute('data-hide-member')){if(!confirm('Ocultar este membro das listas normais? O registro e o histórico serão preservados.'))return;await safeApi(`/api/admin/members/${encodeURIComponent(member.id)}/hide`,{method:'POST',body:'{}'});await load();await setupHiddenArchiveRefresh();}
+                }catch(error){alert(error.message||'Não foi possível concluir a ação.');}finally{button.disabled=false;}
+              });
+              $('#spMonitorRefresh')?.addEventListener('click',load);window.addEventListener('starpark:auth-change',load);load();
+            }
+            async function setupHiddenArchiveRefresh(){
+              const host=$('#spHiddenArchiveContent');if(!host)return;
+              try{const data=await safeApi('/api/admin/hidden');const rows=[];
+                for(const item of data.members||[])rows.push(`<article class="admin-row"><div class="admin-row-main"><b>${esc(item.displayName)} · ${esc(item.representedBrawlerName||'Brawler não informado')}</b><small>${esc(item.status)} · oculto em ${esc(date(item.hiddenAt||item.statusUpdatedAt||item.joinedAt))} · #${esc(item.playerTag||'—')}</small></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-restore-member="${esc(item.id)}">RESTAURAR</button><button type="button" class="mini-action danger" data-delete-member="${esc(item.id)}">EXCLUIR PERMANENTEMENTE</button></div></article>`);
+                for(const item of data.applications||[])rows.push(`<article class="admin-row"><div class="admin-row-main"><b>Candidatura · ${esc(item.displayName)}</b><small>${esc(item.status)} · arquivada em ${esc(date(item.archivedAt))} · #${esc(item.playerTag)}</small></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-restore-application="${esc(item.id)}">RESTAURAR</button><button type="button" class="mini-action danger" data-delete-application="${esc(item.id)}">EXCLUIR PERMANENTEMENTE</button></div></article>`);
+                for(const item of data.exits||[])rows.push(`<article class="admin-row"><div class="admin-row-main"><b>Saída · ${esc(item.displayName||'Membro')}</b><small>${esc(item.representativeBrawlerName||'Brawler não informado')} · ${esc(date(item.at))}</small></div><div class="admin-row-actions"><button type="button" class="mini-action" data-copy-exit-archive="${esc(item.id)}">COPIAR AVISO</button><button type="button" class="mini-action danger" data-delete-exit="${esc(item.id)}">REMOVER REGISTRO</button></div></article>`);
+                host.innerHTML=rows.join('')||'<div class="empty-box">A área de ocultos está vazia.</div>';
+              }catch(error){host.textContent=error.message||'Não foi possível carregar os registros ocultos.';}
+            }
+            function setupHiddenArchive(){const host=$('#spHiddenArchiveContent');if(!host||host.dataset.ready==='1')return;host.dataset.ready='1';window.addEventListener('starpark:auth-change',setupHiddenArchiveRefresh);host.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b)return;try{
+                if(b.hasAttribute('data-restore-member')){await safeApi(`/api/admin/members/${b.dataset.restoreMember}/restore`,{method:'POST',body:'{}'});}
+                else if(b.hasAttribute('data-delete-member')){if(!confirm('Excluir permanentemente este registro e os snapshots associados? Esta ação não pode ser desfeita.'))return;await safeApi(`/api/admin/hidden/members/${b.dataset.deleteMember}`,{method:'DELETE'});}
+                else if(b.hasAttribute('data-restore-application')){await safeApi(`/api/admin/applications/${b.dataset.restoreApplication}/restore`,{method:'POST',body:'{}'});}
+                else if(b.hasAttribute('data-delete-application')){if(!confirm('Excluir permanentemente esta candidatura arquivada? A ação não pode ser desfeita.'))return;await safeApi(`/api/admin/hidden/applications/${b.dataset.deleteApplication}`,{method:'DELETE'});}
+                else if(b.hasAttribute('data-delete-exit')){if(!confirm('Remover somente este aviso do arquivo? O registro de auditoria será mantido.'))return;await safeApi(`/api/admin/hidden/exit/${b.dataset.deleteExit}`,{method:'DELETE'});}
+                else if(b.hasAttribute('data-copy-exit-archive')){const data=await safeApi('/api/admin/hidden');const item=(data.exits||[]).find(x=>x.id===b.dataset.copyExitArchive);if(item)await spCopy(item.notice||'Aviso de saída não disponível.');}
+                await setupHiddenArchiveRefresh();if(typeof loadAdminData==='function')await loadAdminData();
+              }catch(error){alert(error.message||'Não foi possível concluir a ação.');}});setupHiddenArchiveRefresh();}
+            function setupMemberTrophyChart(){
+              const host=$('#page-member-trophies #memberTrophyContent');if(!host||host.dataset.spLineReady==='1')return;host.dataset.spLineReady='1';
+              const render=async()=>{if(!window.starParkHasRole?.('MEMBER'))return;try{const data=await safeApi('/api/member/me'),history=data.member?.trophyHistory||[];let panel=$('#spMemberTrophyHistory');if(!panel){panel=document.createElement('section');panel.id='spMemberTrophyHistory';panel.className='game-panel sp-member-trophy-history';host.append(panel);}panel.innerHTML=`<div class="panel-head"><div><span class="kicker">HISTÓRICO COLETADO</span><h3>Evolução dos troféus</h3></div></div>${spTrophyLine(history)}<p class="sp-monitor-note">A linha mostra apenas snapshots registrados pelo Star Park desde o início da coleta. Não é histórico vitalício; ausência de pontos não significa zero de troféus.</p>`;}catch(error){let panel=$('#spMemberTrophyHistory');if(!panel){panel=document.createElement('section');panel.id='spMemberTrophyHistory';host.append(panel);}panel.textContent=error.message||'Histórico indisponível.';}};
+              window.addEventListener('starpark:auth-change',render);render();setTimeout(render,3000);setInterval(()=>{if(document.visibilityState==='visible')render();},60000);
+            }
+            '''
+          if MARKER not in nextjs:
+              anchor='  function init() {'
+              if nextjs.count(anchor)!=1: raise SystemExit('ABORTADO: ponto de entrada do JavaScript complementar não é único.')
+              nextjs=nextjs.replace(anchor, '  // '+MARKER+'\n'+admin_features+'\n'+anchor,1)
+              nextjs=nextjs.replace('    setupWorkspaceSwitch();', '    setupAdminMemberMonitoring();\n    setupHiddenArchive();\n    setupMemberTrophyChart();\n    setupWorkspaceSwitch();',1)
+              write('public/starpark-next.js',nextjs)
+          elif 'setupAdminMemberMonitoring();' not in nextjs:
+              raise SystemExit('ABORTADO: marcador de monitoramento parcial encontrado sem inicialização correspondente.')
+
+          # --------------------------------------------------------------
+          # 7) Design responsivo para monitoramento e área de ocultos
+          # --------------------------------------------------------------
+          css = r'''
+          /* STAR PARK 6.0.0 — monitoramento individual, gráficos e arquivo discreto */
+          .sp-member-monitoring{display:grid;gap:16px;color:#18334e}
+          .sp-monitor-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+          .sp-monitor-overview article{padding:16px;border:1px solid #d9e5ef;border-radius:14px;background:#fff;min-width:0}
+          .sp-monitor-overview small,.sp-monitor-facts small{display:block;color:#71869a;font-size:10px;font-weight:900;letter-spacing:.45px}
+          .sp-monitor-overview b{display:block;margin-top:7px;font-size:clamp(22px,3vw,32px);font-variant-numeric:tabular-nums}
+          .sp-monitor-analytics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+          .sp-monitor-analytics>section{padding:17px;border:1px solid #d9e5ef;border-radius:14px;background:#fff;min-width:0}
+          .sp-monitor-analytics h3{margin:0 0 5px;font-size:16px}.sp-monitor-analytics p{margin:0 0 13px;color:#71869a;font-size:11px}
+          .sp-monitor-age-row{display:grid;grid-template-columns:90px minmax(40px,1fr) 28px;align-items:center;gap:8px;margin:11px 0;font-size:11px}
+          .sp-monitor-age-row>span{color:#536c83}.sp-monitor-age-row>div{height:10px;overflow:hidden;border-radius:20px;background:#eaf0f5}.sp-monitor-age-row i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#208bd3,#34b88b)}.sp-monitor-age-row b{text-align:right}
+          .sp-monitor-filters{display:grid;grid-template-columns:minmax(180px,2fr) repeat(4,minmax(120px,1fr));gap:8px}
+          .sp-monitor-note{margin:0;padding:12px 14px;border:1px solid #e1eaf1;border-radius:10px;background:#f5f9fc;color:#61788e;font-size:12px;line-height:1.5}
+          .sp-monitor-results{display:grid;gap:12px}.sp-monitor-results> b{font-size:13px}
+          .sp-monitor-member{padding:16px;border:1px solid #d6e4ef;border-radius:16px;background:#fff;box-shadow:0 4px 16px #16375208;min-width:0}
+          .sp-monitor-member-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:13px}.sp-monitor-member-head b{display:block;font-size:17px}.sp-monitor-member-head small{display:block;margin-top:4px;color:#71869a;overflow-wrap:anywhere}
+          .sp-monitor-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px;border-radius:12px;background:#f5f9fc}
+          .sp-monitor-facts>span{min-width:0}.sp-monitor-facts b{display:block;margin-top:5px;font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+          .sp-monitor-chart{margin-top:14px;padding:14px;border:1px solid #e0e9f1;border-radius:12px}.sp-monitor-chart>div:first-child b{display:block}.sp-monitor-chart>div:first-child small{display:block;color:#71869a;font-size:11px;margin-top:3px}
+          .sp-monitor-line-wrap{margin-top:8px;color:#1887c8}.sp-monitor-line-wrap svg{display:block;width:100%;height:120px;overflow:visible}.sp-monitor-line-wrap>div{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#173752}.sp-monitor-line-wrap>div small{color:#71869a}.sp-monitor-line-wrap>div strong{font-size:19px;font-variant-numeric:tabular-nums}.sp-monitor-line-wrap>small{display:block;margin-top:4px;color:#7b8fa1;font-size:10px}
+          .sp-monitor-empty{padding:15px;border:1px dashed #cad9e5;border-radius:10px;color:#71869a;font-size:12px}
+          .sp-monitor-alert{display:block;margin:12px 0;padding:8px 10px;border-radius:8px;background:#fff4e8;color:#8a4c10;font-size:11px;font-weight:800}
+          .sp-monitor-details{margin-top:12px;padding:11px 12px;border-radius:10px;background:#f7fafc}.sp-monitor-details summary{font-size:12px;font-weight:900;cursor:pointer}.sp-monitor-details p{font-size:12px;color:#536b80;line-height:1.55;overflow-wrap:anywhere}.sp-monitor-owned{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.sp-monitor-owned>span{padding:8px;border:1px solid #e1e9f0;border-radius:8px;background:#fff;font-size:11px}.sp-monitor-owned small{display:block;margin-top:5px;color:#72879a;line-height:1.45}
+          .sp-monitor-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:7px;margin-top:14px}.sp-monitor-actions label{display:grid;gap:5px;min-width:190px;flex:1;color:#536b80;font-size:11px;font-weight:800}.sp-monitor-actions select{width:100%;min-height:38px}.sp-hidden-archive{margin-top:18px;border:1px solid #dce6ee;border-radius:12px;background:#f7fafc;padding:12px 14px}.sp-hidden-archive>summary{cursor:pointer;font-size:13px;font-weight:900;color:#344f68}.sp-hidden-archive>summary span{display:block;margin-top:3px;color:#8294a4;font-size:10px;font-weight:500}.sp-hidden-archive[open]>summary{margin-bottom:12px}.sp-hidden-archive .admin-list{max-height:520px;overflow:auto}.member-brawler-equipment-detail{display:block;margin-top:8px;color:#627a90;font-size:10px;line-height:1.5}.player-card-trend{display:flex;align-items:center;gap:8px;min-height:34px;margin:6px 0;color:#1689b9}.player-card-trend svg{width:100%;height:32px;overflow:visible}.player-card-trend small{flex:0 0 auto;color:#7890a4;font-size:9px}
+          @media(max-width:900px){.sp-monitor-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-monitor-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-monitor-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          @media(max-width:620px){.sp-monitor-analytics{grid-template-columns:1fr}.sp-monitor-filters{grid-template-columns:1fr}.sp-monitor-member-head{flex-direction:column}.sp-monitor-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sp-monitor-actions label{grid-column:1/-1}.sp-monitor-actions button{min-width:0}.sp-monitor-owned{grid-template-columns:1fr}.sp-monitor-overview article{padding:12px}.sp-monitor-facts{gap:12px 8px;padding:10px}.sp-monitor-facts b{font-size:12px}}
+          '''
+          current_css=read('public/starpark-next.css')
+          if MARKER not in current_css:
+              write('public/starpark-next.css',current_css+'\n/* '+MARKER+' */\n'+css)
+
+          # --------------------------------------------------------------
+          # 8) Test suite updated for username-only, no manual nickname
+          # --------------------------------------------------------------
+          test=read('tests/auth.test.mjs')
+          test=test.replace("const ownerEmail='owner@example.test',ownerPassword='VeryStrong!OwnerPass2026';", "const ownerUsername='owner',ownerPassword='VeryStrong!OwnerPass2026';")
+          test=test.replace('STAR_PARK_OWNER_EMAIL:ownerEmail,', 'STAR_PARK_OWNER_USERNAME:ownerUsername,')
+          test=test.replace("JSON.stringify({email:ownerEmail,password:ownerPassword})", "JSON.stringify({username:ownerUsername,password:ownerPassword})")
+          test=test.replace("{displayName:'Membro de Teste',gameNickname:'Tester',playerTag:'PYLQG',ageRange:'18-24',phone:'+5511999999999',phoneType:'self',desiredBrawlerId:'shelly',privacyAcknowledged:true}", "{displayName:'Membro de Teste',playerTag:'PYLQG',ageRange:'18-24',phone:'+5511999999999',desiredBrawlerId:'shelly',privacyAcknowledged:true}")
+          test=test.replace("{playerTag:'#PYLQG',email:'early@example.test',password:'StrongEarlyPass!2026'}", "{playerTag:'#PYLQG',username:'early_user',password:'StrongEarlyPass!2026'}")
+          test=test.replace("{playerTag:'#PYLQG',email:'member@example.test',password:'StrongMemberPass!2026'}", "{playerTag:'#PYLQG',username:'member_user',password:'StrongMemberPass!2026'}")
+          test=test.replace("{playerTag:'PYLQG',email:'other@example.test',password:'StrongOtherPass!2026'}", "{playerTag:'PYLQG',username:'other_user',password:'StrongOtherPass!2026'}")
+          test=test.replace("JSON.stringify({email:'member@example.test',password:'StrongMemberPass!2026'})", "JSON.stringify({username:'member_user',password:'StrongMemberPass!2026'})")
+          test=test.replace("{displayName:'Membro Atualizado',gameNickname:'Tester',public:false", "{displayName:'Membro Atualizado',public:false")
+          if 'ownerEmail' in test or 'email:' in test or 'gameNickname:' in test or 'phoneType:' in test:
+              raise SystemExit('ABORTADO: testes de autenticação ainda dependem de e-mail, nickname manual ou phoneType.')
+          write('tests/auth.test.mjs',test)
+
+          # --------------------------------------------------------------
+          # 9) Docs / env template without changing the version number
+          # --------------------------------------------------------------
+          readme=read('README.md')
+          readme=re.sub(r'^# STAR PARK.*$', '# STAR PARK 6.0.0', readme, count=1, flags=re.M)
+          readme=readme.replace('STAR_PARK_OWNER_EMAIL','STAR_PARK_OWNER_USERNAME')
+          readme=readme.replace('E-mail inicial do OWNER','Nome de usuário inicial do OWNER')
+          section='''\n## STAR PARK 6.0.0 — conclusão da atualização\n\n- Contas novas usam nome de usuário e senha; a senha mínima continua em 6 caracteres. Contas antigas sem usuário recebem uma etapa autenticada para definir um nome exclusivo, preservando hash, vínculo, cargo e histórico.\n- O nickname do Brawl Stars é obtido pela tag na API e não pode ser digitado ou alterado manualmente. Falha temporária da API não impede o envio de candidatura.\n- Candidaturas novas começam em `PENDING`; a entrada só é ativada após aprovação administrativa e confirmação de WhatsApp.\n- O monitoramento administrativo reúne faixa etária, contato privado, troféus, snapshots, Brawlers, partidas observadas, sincronização e alterações administrativas. Contato e idade não são publicados.\n- A evolução de troféus e a atividade de batalha representam somente os dados observados pelo Star Park; não são estatísticas vitalícias.\n- Saídas, membros ocultos e candidaturas arquivadas ficam em área separada; a ação padrão é ocultar/arquivar. Exclusão permanente exige confirmação e não apaga a trilha de auditoria.\n- O Brawler representante pode ser alterado pela administração com validação de disponibilidade e registro de auditoria.\n- A versão continua identificada como `6.0.0`. O baseline e sua história são preservados; a ação visual de correção manual de baseline foi removida.\n'''
+          if '## STAR PARK 6.0.0 — conclusão da atualização' not in readme: readme=readme.rstrip()+'\n'+section
+          write('README.md',readme)
+          env_path=tmp/'.env.example'
+          if env_path.exists():
+              env=env_path.read_text(encoding='utf-8')
+              env=env.replace('STAR_PARK_OWNER_EMAIL=', 'STAR_PARK_OWNER_USERNAME=')
+              env=env.replace('OWNER_EMAIL', 'OWNER_USERNAME')
+              env_path.write_text(env,encoding='utf-8',newline='\n')
+
+          # --------------------------------------------------------------
+          # 10) Pre-install invariants. A single mismatch aborts before files are copied back.
+          # --------------------------------------------------------------
+          server=read('server.mjs'); html=read('public/index.html'); app=read('public/app.js'); js=read('public/starpark-next.js'); css=read('public/starpark-next.css')
+          checks={
+            'versão do servidor continua 6.0.0': "const APP_VERSION = '6.0.0';" in server,
+            'monitoramento administrativo protegido': "url.pathname==='/api/admin/monitoring'" in server and "requirePermission(user,'members.read')" in server and "requirePermission(user,'applications.phone')" in server,
+            'permissão mínima para administradores novos': "ADMIN:['applications.read','applications.write','applications.phone','members.read'" in server,
+            'contatos privados não entram no perfil público': 'contactPhone:application?.phone' in server and 'function publicUser(user)' in server and 'email:user.email' not in server,
+            'arquivo de saídas criado': 'memberExitArchive' in server and 'linkedApplication.archivedAt' in server,
+            'histórico administrativo por membro': 'adminHistory=store.audit.filter' in server and 'Últimas ações administrativas relacionadas' in js,
+            'restauração segura de saída': "member.status='SUSPENDED';member.statusUpdatedAt=nowISO()" in server,
+            'mudança de Brawler com validação': 'representative-brawler' in server and 'Brawler já representa outro membro ativo' in server,
+            'candidatura sem apelido manual': "const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag)" in server,
+            'telefone único sem phoneType': server.count('phoneType')==2 and 'store.applications.some(application=>application.phoneType)' in server and 'for(const application of store.applications){delete application.phoneType;}' in server and 'phoneType:' not in server and 'body.phoneType' not in server,
+            'cadastro de conta username-only': 'usernameSetupRequired' in server and "url.pathname==='/api/account/username'" in server,
+            'versão de admin com pedido de conta sem e-mail': 'const body=await bodyJSON(req,6000),username=' in server,
+            'tela de monitoramento criada': 'id="page-admin-monitor"' in html and 'data-page="admin-monitor"' in html,
+            'área discreta de ocultos criada': 'id="spHiddenArchive"' in html,
+            'formulários não exibem e-mail': 'name="email"' not in html,
+            'formulários sem nickname de jogo manual': 'name="gameNickname"' not in html,
+            'troca de workspace mantida': 'setupWorkspaceSwitch();' in js,
+            'gráfico histórico do membro': 'function setupMemberTrophyChart()' in js and 'setupMemberTrophyChart();' in js,
+            'monitoramento completo inicializado': 'function setupAdminMemberMonitoring()' in js and 'setupAdminMemberMonitoring();' in js and "window.addEventListener('starpark:auth-change',load)" in js,
+            'gráficos de faixa, troféus e representantes': 'Distribuição de troféus' in js and 'Brawlers representantes' in js,
+            'arquivo oculto inicializado': 'function setupHiddenArchive()' in js and 'setupHiddenArchive();' in js and "window.addEventListener('starpark:auth-change',setupHiddenArchiveRefresh)" in js,
+            'botão corrigir baseline removido': 'data-correct-baseline' not in app,
+            'ficha de registro permanece copiável': 'data-copy-registration' in js and 'Bem-vindo ao Star Park!' in js,
+            'gráfico público respeita privacidade': 'const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;' in server and 'trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(' in server and 'baselineTrophies:publicEvolution?m.baselineTrophies:null' in server and 'player-card-trend' in app and 'const history=(m.trophyHistory||[])' in app,
+            'candidaturas recusadas/canceladas podem ser arquivadas': 'data-archive-app' in app,
+            'aviso de saída implementado': 'COMUNICADO DE SAÍDA' in server and 'data-copy-exit' in js,
+            'layout responsivo de monitoramento': MARKER in css,
+            'contas antigas preservadas sem e-mail público': 'legacyLoginEmail' in server and 'usernameSetupRequired' in server,
+            'diagnóstico OWNER aceita nome de usuário': '(OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD' in server,
+          }
+          failed=[label for label,ok in checks.items() if not ok]
+          for label,ok in checks.items(): print(('OK ' if ok else 'FALHOU ')+label)
+          if failed: raise SystemExit('ABORTADO — verificações de consistência falharam: '+', '.join(failed))
+
+          # All edits passed their exact-marker checks. Copy only the staged files back atomically.
+          for name in FILES:
+              staged=tmp/name
+              if staged.exists():
+                  target=ROOT/name;target.parent.mkdir(parents=True,exist_ok=True)
+                  replacement=target.with_name(target.name+'.starpark-tmp')
+                  shutil.copy2(staged,replacement);os.replace(replacement,target)
+          shutil.rmtree(tmp,ignore_errors=True)
+          print('Preparação 6.0.0 concluída. Alterações staged aplicadas somente após todos os marcadores e invariantes passarem.')
+          PY
+          python3 /tmp/starpark-complete-6.py
+
+      - name: Validar sintaxe, HTML, CSS, formulários e integridade da versão
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --check server.mjs
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check tests/auth.test.mjs
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import json, re
+          class Parser(HTMLParser):
+              def error(self,message): raise RuntimeError(message)
+          parser=Parser();parser.feed(Path('public/index.html').read_text(encoding='utf-8'));parser.close()
+          for name in ['public/styles.css','public/starpark-next.css']:
+              css=Path(name).read_text(encoding='utf-8')
+              if css.count('{')!=css.count('}'): raise SystemExit(f'CSS desbalanceado: {name}')
+          p=json.loads(Path('package.json').read_text(encoding='utf-8'))
+          if p.get('version')!='6.0.0': raise SystemExit('package.json deve continuar em 6.0.0')
+          s=Path('server.mjs').read_text(encoding='utf-8');h=Path('public/index.html').read_text(encoding='utf-8');j=Path('public/starpark-next.js').read_text(encoding='utf-8')
+          for phrase in ["url.pathname==='/api/admin/monitoring'", "url.pathname==='/api/admin/hidden'", "url.pathname==='/api/account/username'", 'memberExitArchive', 'representative-brawler', 'adminHistory=store.audit.filter']:
+              if phrase not in s: raise SystemExit('Rota/migração ausente: '+phrase)
+          for phrase in ['id="page-admin-monitor"','id="spHiddenArchive"','id="spAdminMemberMonitoring"']:
+              if phrase not in h: raise SystemExit('Elemento HTML ausente: '+phrase)
+          if 'name="email"' in h or 'name="phoneType"' in h or 'name="gameNickname"' in h: raise SystemExit('Campo antigo ainda visível em formulário.')
+          for phrase in ['setupAdminMemberMonitoring();','setupHiddenArchive();','setupMemberTrophyChart();']:
+              if phrase not in j: raise SystemExit('Inicialização ausente: '+phrase)
+          print('HTML, CSS, estruturas e contratos da versão 6.0.0 validados.')
+          PY
+
+      - name: Instalar dependências e executar todos os testes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+          npm test
+
+      - name: Conferir diff e impedir publicação parcial
+        id: diff_check
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git diff --check
+          node -e "const p=require('./package.json');if(p.version!=='6.0.0')process.exit(1)"
+          git status --short
+          git diff --stat
+          python3 - <<'PY'
+          import subprocess
+          changed=subprocess.check_output(['git','status','--porcelain'],text=True).splitlines()
+          if not changed:
+              with open(__import__('os').environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output: output.write('commit_required=false\n')
+              print('Nenhuma alteração pendente: os invariantes confirmam que a conclusão 6.0.0 já está instalada.')
+              raise SystemExit(0)
+          allowed=(' M README.md',' M server.mjs',' M public/',' M .env.example',' M tests/auth.test.mjs')
+          unexpected=[line for line in changed if not line.startswith(allowed)]
+          if unexpected: raise SystemExit('Arquivos inesperados alterados: '+repr(unexpected))
+          required=['server.mjs','public/index.html','public/app.js','public/starpark-next.js','public/starpark-next.css','README.md','tests/auth.test.mjs']
+          actual={line[3:] for line in changed}
+          missing=[name for name in required if name not in actual]
+          if missing: raise SystemExit('Mudanças essenciais ausentes: '+repr(missing))
+          with open(__import__('os').environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as output: output.write('commit_required=true\n')
+          print('Diff íntegro. Nenhuma alteração será enviada se qualquer etapa anterior falhar.')
+          PY
+
+      - name: Instalar na main somente após TODAS as validações
+        if: steps.diff_check.outputs.commit_required == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git add server.mjs public/index.html public/app.js public/starpark-next.js public/starpark-next.css README.md tests/auth.test.mjs .env.example
+          git diff --cached --check
+          if git diff --cached --quiet; then echo "Nenhuma alteração nova foi preparada."; exit 1; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "feat(star-park): concluir mega atualização 6.0.0"
+          git push origin HEAD:main
+          echo "STAR PARK 6.0.0 concluída e enviada à main após validação integral."
+
+      - name: Relatório da execução
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## STAR PARK 6.0.0 — conclusão da mega atualização"
+            echo "- Status do job: ${{ job.status }}"
+            echo "- A versão permanece 6.0.0; a execução não é ignorada por já estar nessa versão."
+            echo "- Backup do código anexado ao workflow por 30 dias. Esse backup NÃO inclui os dados Firestore."
+            echo "- Incluídos: monitoramento privado de membros, gráficos de faixa etária e troféus, representante editável, ficha copiável, aviso de saída, arquivo de ocultos, username-only para novas contas e migração guiada de contas antigas."
+            echo "- Dados de batalha e troféus representam somente o histórico efetivamente coletado; não são estatísticas vitalícias."
+            echo "- O deploy no Render ocorre após o push, conforme a integração de auto-deploy já configurada no serviço."
+          } >> "$GITHUB_STEP_SUMMARY"
