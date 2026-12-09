@@ -9,7 +9,7 @@ import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from '
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '6.0.0';
+const APP_VERSION = '6.1.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -640,6 +640,53 @@ function publicSummary(){
     playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
   };
 }
+function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,ageRange,phone,brawler,motivation=''},user){
+  const createdAt=nowISO();
+  const actor=safeText(user?.name,80)||'Administração STAR PARK';
+  const stages=[
+    ['PENDING','Candidatura registrada pela administração com os dados fornecidos pelo jogador.'],
+    ['IN_REVIEW','Dados conferidos pela administração.'],
+    ['APPROVED','Candidatura aprovada pela administração no cadastro administrativo.'],
+    ['AWAITING_WHATSAPP','A administração confirmou que a entrada no WhatsApp já ocorreu.'],
+    ['ACTIVE','Membro ativado pela administração e vinculado à candidatura.'],
+  ];
+  return {
+    id:id(),displayName,gameNickname:safeText(gameNickname,40)||null,playerTag,ageRange,phone,
+    desiredBrawlerId:brawler?.id??null,desiredBrawlerKey:brawler?.key??null,desiredBrawlerName:brawler?.name??null,
+    motivation:safeText(motivation,500),status:'ACTIVE',apiLookupStatus:'PENDING',
+    trophiesAtApplication:null,applicationTrophiesCapturedAt:null,playerStatsAtApplication:null,clubAtApplication:null,brawlersAtApplication:[],
+    submittedAt:createdAt,createdAt,updatedAt:createdAt,privateNotes:[],
+    history:stages.map(([status,reason])=>({status,at:createdAt,by:actor,reason})),
+    reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,
+    createdByAdmin:true,createdBy:user?.id||null,privacyAcknowledgedAt:createdAt,privacyAcknowledgedBy:user?.id||null,
+  };
+}
+
+async function enrichApplicationApiData(applicationId,playerTag){
+  let profile;
+  try{profile=await fetchPlayer(playerTag);}
+  catch(error){
+    await mutate(()=>{
+      const application=store.applications.find(item=>item.id===applicationId&&cleanTag(item.playerTag)===cleanTag(playerTag));
+      if(!application)return;
+      application.apiLookupStatus='UNAVAILABLE';application.apiLookupError=safeText(fmtError(error),220);application.apiLookupCheckedAt=nowISO();
+    });
+    return;
+  }
+  await mutate(()=>{
+    const application=store.applications.find(item=>item.id===applicationId&&cleanTag(item.playerTag)===cleanTag(playerTag));
+    if(!application)return;
+    application.apiLookupStatus='OK';application.apiLookupError=null;application.apiLookupCheckedAt=profile.fetchedAt;
+    application.gameNickname=safeText(profile.player?.name,40)||application.gameNickname||null;
+    application.trophiesAtApplication=validNumber(profile.player?.trophies)?Number(profile.player.trophies):null;
+    application.applicationTrophiesCapturedAt=profile.fetchedAt;
+    application.playerStatsAtApplication=normalizePlayerStats(profile.player);
+    application.clubAtApplication=safeText(profile.player?.club?.name,80)||null;
+    application.brawlersAtApplication=normalizeOwnedBrawlers(profile.player?.brawlers).slice(0,12);
+    application.updatedAt=nowISO();
+  });
+}
+
 async function captureBaseline(member){
   try{
     const api=await fetchPlayer(member.playerTag,true);
@@ -693,13 +740,13 @@ const server=http.createServer(async(req,res)=>{
   if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');
   if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado ou representado. Escolha outro.');
   let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];
-  try{const profile=await fetchPlayer(tag);apiLookupStatus='OK';verifiedNickname=safeText(profile.player?.name,40)||null;trophiesAtApplication=validNumber(profile.player?.trophies)?Number(profile.player.trophies):null;applicationTrophiesCapturedAt=profile.fetchedAt;playerStatsAtApplication=normalizePlayerStats(profile.player);clubAtApplication=safeText(profile.player?.club?.name,80)||null;brawlersAtApplication=normalizeOwnedBrawlers(profile.player?.brawlers).slice(0,12);}catch(error){apiLookupStatus='UNAVAILABLE';}
   const application={id:id(),displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL};
   await mutate(()=>{if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado durante o envio. Escolha outro.');if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');store.applications.unshift(application);audit(null,'Candidatura recebida',`${displayName} • ${tag} • ${brawler.name}`);});
+  setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura:',fmtError(error))));
   return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:'Candidatura recebida e aguardando análise. Você já pode entrar na comunidade pelo link do WhatsApp.'});
 }
 if(req.method==='POST'&&url.pathname==='/api/login'){
-      rateLimit(req,'login',12,15*60*1000);const body=await bodyJSON(req,5000);const identifier=safeText(body.identifier||body.username,180).toLowerCase();const password=String(body.password||'');const user=store.users.find(u=>(String(u.username||'').toLowerCase()===identifier||(u.usernameSetupRequired&&String(u.legacyLoginEmail||'').toLowerCase()===identifier))&&!u.disabled);if(!user||!user.passwordHash)throw httpError(401,'Nome de usuário ou senha incorretos.');const hash=await scrypt(password,user.salt,64);if(!crypto.timingSafeEqual(hash,Buffer.from(user.passwordHash,'hex')))throw httpError(401,'Nome de usuário ou senha incorretos.');if(!SESSION_SECRET)throw httpError(503,'O login ainda não foi ativado. Configure STAR_PARK_SESSION_SECRET no servidor.');const sessionId=crypto.randomBytes(32).toString('hex');const csrf=crypto.randomBytes(24).toString('hex');sessions.set(sessionId,{userId:user.id,csrf,expiresAt:Date.now()+12*60*60*1000});setCookie(res,'sp_session',`${sessionId}.${sessionSignature(sessionId)}`,{httpOnly:true});setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user)});
+      rateLimit(req,'login',12,15*60*1000);const body=await bodyJSON(req,5000);const identifier=safeText(body.identifier||body.username,180).toLowerCase();const password=String(body.password||'');const user=store.users.find(u=>(String(u.username||'').toLowerCase()===identifier||(u.usernameSetupRequired&&String(u.legacyLoginEmail||'').toLowerCase()===identifier))&&!u.disabled);if(!user||!user.passwordHash)throw httpError(401,'Nome de usuário ou senha incorretos.');const hash=await scrypt(password,user.salt,64);if(!crypto.timingSafeEqual(hash,Buffer.from(user.passwordHash,'hex')))throw httpError(401,'Nome de usuário ou senha incorretos.');if(!SESSION_SECRET)throw httpError(503,'O login ainda não foi ativado. Configure STAR_PARK_SESSION_SECRET no servidor.');const sessionId=crypto.randomBytes(32).toString('hex');const csrf=crypto.randomBytes(24).toString('hex');sessions.set(sessionId,{userId:user.id,csrf,expiresAt:Date.now()+12*60*60*1000});setCookie(res,'sp_session',`${sessionId}.${sessionSignature(sessionId)}`,{httpOnly:true});setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user),csrf});
     }
     if(req.method==='POST'&&url.pathname==='/api/member/account-requests'){
   rateLimit(req,'member-account-request',3,60*60*1000);
@@ -908,27 +955,76 @@ if(req.method==='POST'&&manageUser){
 
       if(req.method==='GET'&&url.pathname==='/api/admin/privacy'){requirePermission(user,'privacy.read');return sendJSON(res,200,{items:store.privacyRequests});}
       if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');return sendJSON(res,200,{settings:store.settings});}
-      if(req.method==='POST'&&url.pathname==='/api/admin/members'){
-        checkCsrf(req);requirePermission(user,'members.write');
-        const body=await bodyJSON(req,10000);
-        const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),brawler=rosterEntry(body.brawlerId);
-        if(!displayName||!tag||!brawler)throw httpError(400,'Preencha nome, tag e Brawler.');
-        if(!tagIsValid(tag))throw httpError(400,'Tag inválida.');
-        if(body.whatsappConfirmed!==true)throw httpError(400,'Confirme a entrada manual no WhatsApp antes de ativar.');
-        if(store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Esta tag já está cadastrada como membro ativo.');
-        if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler já está reservado ou representado.');
-        let api=null;try{api=await fetchPlayer(tag,true);}catch{}
-        const memberId=id();
-        const battleRecords=api?extractBattleRecords(api.battlelog,tag,memberId):[];
-        const member={id:memberId,displayName,gameNickname:api?.player?.name||null,playerTag:tag,representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},currentTrophies:api&&validNumber(api.player.trophies)?Number(api.player.trophies):null,currentTrophiesCapturedAt:api?.fetchedAt||null,baselineTrophies:api&&validNumber(api.player.trophies)?Number(api.player.trophies):null,baselineCapturedAt:api?.fetchedAt||null,baselineStatus:api&&validNumber(api.player.trophies)?'CAPTURED':'PENDING_CAPTURE',apiSyncStatus:api?(api.battlelogAvailable?'OK':'PARTIAL'):'PENDING',apiSyncError:api?.battlelogError||null,playerStats:api?normalizePlayerStats(api.player):null,brawlers:api&&Array.isArray(api.player.brawlers)?api.player.brawlers.map(b=>({id:b.id??null,name:b.name,trophies:Number(b.trophies)||0,highestTrophies:validNumber(b.highestTrophies)?Number(b.highestTrophies):null,power:Number(b.power)||null,rank:Number(b.rank)||null})):[],recentBattles:api?(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName):[],applicationId:null};
+      const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
+      if(req.method==='POST'&&regularizeMember){
+        checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
+        const body=await bodyJSON(req,4000),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
+        if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que os dados foram fornecidos pelo jogador e que ele foi informado sobre o uso dessas informações.');
+        if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Informe uma faixa etária válida: 12-14, 15-17, 18-24 ou 25+.');
+        if(!phone)throw httpError(400,'Informe um telefone válido com DDD e código do país ou um número brasileiro de 10 ou 11 dígitos.');
+        const member=store.members.find(item=>item.id===regularizeMember[1]&&item.status==='ACTIVE'&&!item.hiddenAt);
+        if(!member)throw httpError(404,'Membro ativo não encontrado.');
+        if(memberAccountEligible(member,store.applications))throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
+        const tag=cleanTag(member.playerTag),brawler=rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
+        if(!tagIsValid(tag))throw httpError(400,'A tag atual do membro é inválida. Corrija a tag antes de regularizar a candidatura.');
+        if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
+        if(store.applications.some(item=>item.id!==member.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+          throw httpError(409,'Já existe uma candidatura ativa para esta tag. Confira a fila de candidaturas antes de criar outra.');
+        }
+        const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,phone,brawler},user);
         await mutate(()=>{
-          if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado ou representado durante o cadastro.');
-          if(store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Esta tag foi cadastrada por outra operação.');
-          member.battleHistory=[];member.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};applyBattleRecords(member,battleRecords);store.members.unshift(member);
-          if(member.baselineTrophies!==null)store.snapshots.push({id:id(),memberId:member.id,trophies:member.baselineTrophies,capturedAt:member.baselineCapturedAt,source:'brawl-stars-api',syncStatus:'CAPTURED'});
-          audit(user,'Membro cadastrado',`${displayName} • ${tag} • ${brawler.name}`);
+          const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
+          if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
+          if(cleanTag(current.playerTag)!==tag||String(current.representedBrawlerKey||current.representedBrawlerId)!==String(member.representedBrawlerKey||member.representedBrawlerId))throw httpError(409,'A tag ou o Brawler representante mudou durante a regularização. Atualize a tela.');
+          if(memberAccountEligible(current,store.applications))throw httpError(409,'A candidatura já foi regularizada por outra operação.');
+          if(store.applications.some(item=>item.id!==current.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+            throw httpError(409,'Já existe uma candidatura ativa para esta tag. Atualize a lista.');
+          }
+          store.applications.unshift(application);
+          current.applicationId=application.id;
+          current.applicationLinkedAt=nowISO();
+          current.applicationLinkedBy=user.id;
+          audit(user,'Candidatura administrativa vinculada a membro existente',`${current.displayName} • ${tag} • ${ageRange}`);
         });
-        return sendJSON(res,201,{ok:true,member:{id:member.id,displayName:member.displayName,baselineStatus:member.baselineStatus}});
+        setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura regularizada:',fmtError(error))));
+        return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
+      }
+
+      if(req.method==='POST'&&url.pathname==='/api/admin/members'){
+        checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
+        const body=await bodyJSON(req,10000);
+        const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone),brawler=rosterEntry(body.brawlerId),motivation=safeText(body.motivation,500);
+        if(!displayName||!tag||!ageRange||!phone||!brawler)throw httpError(400,'Preencha nome, tag, faixa etária, telefone e Brawler representante.');
+        if(!tagIsValid(tag))throw httpError(400,'Tag inválida. Confira os caracteres permitidos.');
+        if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida.');
+        if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que o jogador forneceu os dados e foi informado sobre o uso dessas informações.');
+        if(body.whatsappConfirmed!==true)throw httpError(400,'Confirme a entrada manual no WhatsApp antes de ativar.');
+        const duplicateApplication=()=>store.applications.some(item=>!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'));
+        if(duplicateApplication()||store.members.some(item=>cleanTag(item.playerTag)===tag&&item.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou um membro cadastrado para esta tag. Confira os registros antes de continuar.');
+        if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler já está reservado ou representado. Escolha outro.');
+
+        // O cadastro administrativo gera uma candidatura aprovada e ativa, com trilha completa.
+        // A consulta externa da API fica fora do envio; o baseline será capturado pela sincronização normal.
+        const application=makeAdminApprovedApplication({displayName,playerTag:tag,ageRange,phone,brawler,motivation},user);
+        const memberId=id();
+        const member={
+          id:memberId,applicationId:application.id,displayName,gameNickname:null,playerTag:tag,
+          representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,
+          status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),
+          publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},
+          currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,
+          baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',apiSyncError:null,playerStats:null,brawlers:[],recentBattles:[],
+          trophyHistory:[],battleHistory:[],battleUsage:{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}}
+        };
+        await mutate(()=>{
+          if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'O Brawler foi reservado ou representado durante o cadastro. Atualize a tela.');
+          if(duplicateApplication()||store.members.some(item=>cleanTag(item.playerTag)===tag&&item.status==='ACTIVE'))throw httpError(409,'A tag foi cadastrada por outra operação. Atualize a lista.');
+          store.applications.unshift(application);
+          store.members.unshift(member);
+          audit(user,'Membro e candidatura cadastrados pela administração',`${displayName} • ${tag} • ${brawler.name} • ${ageRange}`);
+        });
+        setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura administrativa:',fmtError(error))));
+        return sendJSON(res,201,{ok:true,member:{id:member.id,displayName:member.displayName,baselineStatus:member.baselineStatus,applicationId:application.id},application:{id:application.id,status:application.status}});
       }
       const transition=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/transition$/);if(req.method==='POST'&&transition){checkCsrf(req);requirePermission(user,'applications.write');const body=await bodyJSON(req);const target=safeText(body.status,30);const app=store.applications.find(a=>a.id===transition[1]);if(!app)throw httpError(404,'Candidatura não encontrada.');const allowed={PENDING:['IN_REVIEW','CANCELLED'],IN_REVIEW:['NEEDS_INFORMATION','APPROVED','REJECTED','CANCELLED'],NEEDS_INFORMATION:['IN_REVIEW','REJECTED','CANCELLED'],APPROVED:['AWAITING_WHATSAPP','REJECTED','CANCELLED'],AWAITING_WHATSAPP:['REJECTED','CANCELLED']};if(!allowed[app.status]?.includes(target))throw httpError(409,`Transição não permitida: ${app.status} → ${target}.`);const originalStatus=app.status;await mutate(()=>{if(app.status!==originalStatus||!allowed[app.status]?.includes(target))throw httpError(409,'A candidatura foi atualizada por outra ação. Recarregue a lista.');app.status=target;app.updatedAt=nowISO();app.history.push({status:target,at:nowISO(),by:user.name,reason:safeText(body.reason,250)});if(['REJECTED','CANCELLED'].includes(target))app.reservationExpiresAt=null;audit(user,`Candidatura: ${target}`,`${app.displayName} • ${app.playerTag}`);});return sendJSON(res,200,{ok:true,status:target});}
       const activate=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/confirm-whatsapp$/);
