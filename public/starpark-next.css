@@ -248,3 +248,191 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(prefers-reduced-motion:reduce){
   #page-rankings .rank-tab,#page-rankings .sp-rank-top-card,#page-rankings .sp-rank-row{transition:none}
 }
+
+/* STAR_PARK_ELITE_PODIUM_6_1_4 */
+#page-rankings .sp-rank-featured{
+  position:relative;isolation:isolate;overflow:hidden;
+  padding:clamp(17px,2.5vw,27px);
+  border:1px solid #315c79;border-radius:22px;
+  background:
+    radial-gradient(ellipse at 50% 0%,#ffd66b25 0,transparent 38%),
+    radial-gradient(ellipse at 0% 100%,#29a5df24 0,transparent 42%),
+    linear-gradient(145deg,#0b2944 0%,#123e60 52%,#0b2d4b 100%);
+  box-shadow:0 16px 36px #08243b2b,inset 0 1px #ffffff18;
+}
+#page-rankings .sp-rank-featured:before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  opacity:.22;background-image:
+    radial-gradient(circle at 12% 20%,#fff 0 1px,transparent 1.8px),
+    radial-gradient(circle at 83% 16%,#fbd36e 0 1.2px,transparent 2px),
+    radial-gradient(circle at 72% 78%,#fff 0 1px,transparent 1.8px);
+  background-size:73px 61px,101px 89px,127px 107px;
+}
+#page-rankings .sp-rank-featured:after{
+  content:"";position:absolute;z-index:-1;left:50%;top:42px;
+  width:min(520px,80%);height:260px;transform:translateX(-50%);
+  border-radius:50%;pointer-events:none;
+  background:radial-gradient(ellipse,#f5c95b16 0,transparent 68%);
+}
+#page-rankings .sp-rank-featured-head{
+  position:relative;z-index:1;display:flex;align-items:center;
+  justify-content:space-between;gap:12px;margin:0 0 20px;padding:0 2px;
+}
+#page-rankings .sp-rank-featured-head b{
+  display:flex;align-items:center;gap:10px;color:#fff;
+  font:400 clamp(17px,2vw,21px) 'Lilita One',sans-serif;
+  letter-spacing:.4px;text-shadow:0 2px 12px #0005;
+}
+#page-rankings .sp-rank-featured-head b:before{
+  content:"★";display:grid;place-items:center;width:29px;height:29px;
+  border:1px solid #f5d47b77;border-radius:10px;
+  background:linear-gradient(145deg,#f8d978,#b9832e);
+  color:#553c12;font:14px Arial,sans-serif;
+  box-shadow:0 4px 14px #eabf5438;
+}
+#page-rankings .sp-rank-featured-head span{
+  padding:6px 10px;border:1px solid #ffffff22;border-radius:20px;
+  background:#ffffff0c;color:#c2d8e8;font-size:8px;
+  font-weight:1000;letter-spacing:1.4px;
+}
+#page-rankings .sp-rank-featured-grid{
+  position:relative;z-index:1;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,1fr);
+  grid-template-areas:"silver gold bronze";
+  align-items:end;gap:clamp(9px,1.8vw,22px);
+  max-width:900px;margin:0 auto;padding:12px 0 0;
+}
+#page-rankings .sp-rank-top-card,
+#page-rankings .sp-rank-top-card[data-place="1"],
+#page-rankings .sp-rank-top-card[data-place="2"],
+#page-rankings .sp-rank-top-card[data-place="3"]{
+  --podium-accent:#b8c9d7;position:relative;isolation:isolate;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  min-width:0;min-height:245px;height:auto;padding:17px 12px 16px;
+  overflow:hidden;border:1px solid #ffffff28;border-radius:18px 18px 13px 13px;
+  background:linear-gradient(155deg,#ffffff19,#ffffff08 58%,#071f371c);
+  box-shadow:0 12px 26px #03182a40,inset 0 1px #ffffff35;
+  transform:none;transition:filter .18s ease,border-color .18s ease;
+}
+#page-rankings .sp-rank-top-card[data-place="1"]{
+  --podium-accent:#ffda78;grid-area:gold;min-height:300px;
+  padding-top:21px;border-color:#f7d77b99;
+  background:
+    radial-gradient(ellipse at 50% 20%,#ffe49a38,transparent 55%),
+    linear-gradient(155deg,#f6d77b30,#c38d3420 60%,#ffffff0b);
+  box-shadow:0 17px 34px #020f1e55,0 0 0 1px #f5d47b20,inset 0 1px #fff7cf70;
+}
+#page-rankings .sp-rank-top-card[data-place="2"]{--podium-accent:#d6e4ee;grid-area:silver}
+#page-rankings .sp-rank-top-card[data-place="3"]{--podium-accent:#e7a879;grid-area:bronze}
+#page-rankings .sp-rank-top-card:before{
+  content:"";position:absolute;z-index:-1;left:50%;top:-66px;
+  width:190px;height:190px;transform:translateX(-50%);
+  border-radius:50%;background:radial-gradient(circle,var(--podium-accent)22,transparent 68%);
+  pointer-events:none;
+}
+#page-rankings .sp-rank-top-card:after{
+  content:"";position:absolute;z-index:-1;left:12%;right:12%;bottom:0;height:3px;
+  border-radius:8px 8px 0 0;background:linear-gradient(90deg,transparent,var(--podium-accent),transparent);
+  opacity:.9;
+}
+#page-rankings .sp-rank-top-card:hover{filter:brightness(1.06);transform:none}
+#page-rankings .sp-rank-top-number{
+  position:relative;display:grid;place-items:center;order:0;
+  width:42px;height:42px;min-width:42px;min-height:42px;margin:0 0 13px;
+  border:1px solid color-mix(in srgb,var(--podium-accent) 80%,white);
+  border-radius:50%;background:linear-gradient(145deg,#ffffff2b,#ffffff0b);
+  color:var(--podium-accent);font:900 14px 'Space Grotesk',sans-serif;
+  box-shadow:0 4px 14px #0003,inset 0 1px #ffffff35;
+}
+#page-rankings .sp-rank-top-number:before{content:"";display:none}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{
+  width:50px;height:50px;margin-bottom:15px;
+  border-color:#ffe59c;background:linear-gradient(145deg,#fff0b7,#d99f3e);
+  color:#66450f;font-size:17px;box-shadow:0 5px 20px #f2c65b50,inset 0 1px #fff9d8;
+}
+#page-rankings .sp-rank-top-art,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{
+  display:grid;place-items:center;flex:0 0 auto;
+  width:clamp(78px,9vw,104px);height:clamp(78px,9vw,104px);
+  margin:0 0 13px;padding:5px;border:2px solid color-mix(in srgb,var(--podium-accent) 78%,white);
+  border-radius:50%;background:radial-gradient(circle,#ffffff22,#061f361c);
+  box-shadow:0 0 0 5px #ffffff0a,0 9px 22px #0004,inset 0 1px #ffffff55;
+}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{
+  width:clamp(104px,12vw,132px);height:clamp(104px,12vw,132px);
+  margin-bottom:16px;border-width:3px;
+  box-shadow:0 0 0 7px #f9d77915,0 0 30px #f2c75b30,0 12px 25px #0005,inset 0 1px #fff;
+}
+#page-rankings .sp-rank-top-art .sp-rank-image{
+  display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 5px 5px #0005);
+}
+#page-rankings .sp-rank-top-copy,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{
+  display:grid;justify-items:center;gap:5px;width:100%;min-width:0;
+  margin:0 0 12px;text-align:center;
+}
+#page-rankings .sp-rank-top-copy b,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy b{
+  max-width:100%;overflow-wrap:anywhere;color:#fff;
+  font:400 clamp(15px,1.6vw,18px)/1.12 'Lilita One',sans-serif;
+  text-shadow:0 2px 8px #0007;
+}
+#page-rankings .sp-rank-top-copy small,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy small{
+  max-width:100%;overflow:hidden;color:#d0e0ec;font-size:9px;
+  font-weight:700;text-overflow:ellipsis;white-space:nowrap;
+}
+#page-rankings .sp-rank-top-score,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  max-width:100%;margin:auto 0 0;padding:8px 11px;
+  border:1px solid color-mix(in srgb,var(--podium-accent) 48%,transparent);
+  border-radius:20px;background:#061f365e;color:#fff;
+  font:800 10px 'Space Grotesk',sans-serif;text-align:center;
+  box-shadow:inset 0 1px #ffffff16;white-space:normal;
+}
+#page-rankings .sp-rank-top-score:before{
+  content:"★";color:var(--podium-accent);font-size:10px;
+}
+#page-rankings .sp-rank-standings{
+  border:1px solid #d7e4ed;border-radius:16px;
+  box-shadow:0 8px 24px #173b5512;
+}
+#page-rankings .sp-rank-standings-head{
+  background:linear-gradient(100deg,#f3f8fb,#fff);
+}
+#page-rankings .sp-rank-row:hover{transform:none}
+@media(max-width:560px){
+  #page-rankings .sp-rank-featured{padding:13px 10px;border-radius:16px}
+  #page-rankings .sp-rank-featured-head{margin-bottom:13px}
+  #page-rankings .sp-rank-featured-head span{font-size:7px;letter-spacing:.7px}
+  #page-rankings .sp-rank-featured-grid{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.08fr) minmax(0,1fr);
+    gap:5px;padding-top:8px;
+  }
+  #page-rankings .sp-rank-top-card,
+  #page-rankings .sp-rank-top-card[data-place="1"],
+  #page-rankings .sp-rank-top-card[data-place="2"],
+  #page-rankings .sp-rank-top-card[data-place="3"]{
+    min-height:180px;padding:10px 5px 11px;border-radius:12px 12px 9px 9px;
+  }
+  #page-rankings .sp-rank-top-card[data-place="1"]{min-height:218px;padding-top:13px}
+  #page-rankings .sp-rank-top-number{width:31px;height:31px;min-width:31px;min-height:31px;margin-bottom:9px;font-size:11px}
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{width:37px;height:37px;min-width:37px;min-height:37px;margin-bottom:10px;font-size:13px}
+  #page-rankings .sp-rank-top-art,
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{
+    width:clamp(49px,15vw,70px);height:clamp(49px,15vw,70px);
+    margin-bottom:10px;padding:3px;border-width:1px;
+  }
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{
+    width:clamp(62px,18vw,84px);height:clamp(62px,18vw,84px);margin-bottom:11px;
+  }
+  #page-rankings .sp-rank-top-copy,
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{gap:3px;margin-bottom:9px}
+  #page-rankings .sp-rank-top-copy b{font-size:12px}
+  #page-rankings .sp-rank-top-copy small{font-size:7px}
+  #page-rankings .sp-rank-top-score{padding:6px 6px;font-size:7px}
+}
+@media(prefers-reduced-motion:reduce){
+  #page-rankings .sp-rank-top-card{transition:none}
+}
