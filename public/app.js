@@ -247,46 +247,134 @@ function applyBrawlerCatalogFilters(){renderBrawlers();}
 $('#publicCatalogRefresh').addEventListener('click',async()=>{const b=$('#publicCatalogRefresh');b.disabled=true;const old=b.textContent;b.textContent='ATUALIZANDO…';try{const server=await api('/api/brawlers').catch(()=>null);roster=[];await loadBrawlerCatalog(server);renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();toast(`Catálogo carregado: ${roster.length} personagens.`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=old;}});
 function populateBrawlerSelects(){const opts=roster.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(b=>`<option value="${esc(b.key)}" ${b.status!=='AVAILABLE'?'disabled':''}>${esc(b.name)}${b.status==='RESERVED'?' — reservado':b.status==='UNAVAILABLE'?' — representado':''}</option>`).join('');['#recruitBrawler','#adminBrawlerSelect'].forEach(sel=>{const el=$(sel);if(el){const old=el.value;el.innerHTML='<option value="">Selecione um Brawler</option>'+opts;if(old)el.value=old;}});}
 
+function normalizeRankingName(value){
+ return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]/g,'');
+}
+function findRosterBrawler(value){
+ const needle=normalizeRankingName(value);
+ if(!needle)return null;
+ return roster.find(item=>normalizeRankingName(item.name)===needle||normalizeRankingName(item.key)===needle)||null;
+}
+
 function renderRankings(){
  const query=($('#rankSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
  const pageSize=Math.max(20,Math.min(100,Number($('#rankPageSize')?.value)||20));
  let rows=[],title='',method='',kind='members';
  if(currentRank==='trophies'){
-  title='Ranking de troféus';method='Todos os membros com perfil público aparecem. Perfis sem sincronização ficam identificados como pendentes, sem receber zero artificial.';
+  title='Ranking de troféus';
+  method='Todos os membros com perfil público aparecem. Quem ainda não tem sincronização permanece visível, sem receber zero artificial.';
   rows=members.map(member=>({...member,score:member.currentTrophies!==null&&member.currentTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))?Number(member.currentTrophies):null}));
  }else if(currentRank==='evolution'){
-  title='Evolução desde a entrada';method='Troféus atuais menos o baseline capturado na entrada. Membros sem os dois valores continuam visíveis como dados pendentes.';
-  rows=members.map(member=>{const valid=member.currentTrophies!==null&&member.currentTrophies!==undefined&&member.baselineTrophies!==null&&member.baselineTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))&&Number.isFinite(Number(member.baselineTrophies));return {...member,score:valid?Number(member.currentTrophies)-Number(member.baselineTrophies):null};});
+  title='Evolução desde a entrada';
+  method='Diferença entre os troféus atuais e o baseline capturado na entrada. Dados incompletos ficam identificados como pendentes.';
+  rows=members.map(member=>{
+   const valid=member.currentTrophies!==null&&member.currentTrophies!==undefined&&member.baselineTrophies!==null&&member.baselineTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))&&Number.isFinite(Number(member.baselineTrophies));
+   return {...member,score:valid?Number(member.currentTrophies)-Number(member.baselineTrophies):null};
+  });
  }else{
-  kind='brawlers';title='Brawlers mais utilizados';method='Ocorrências observadas nos battlelogs coletados pelo Star Park. Não representa um histórico vitalício de partidas.';
+  kind='brawlers';
+  title='Brawlers mais utilizados';
+  method='Contagem de participações encontradas nos Battle Logs coletados pela STAR PARK. Não representa o histórico vitalício de partidas.';
   rows=(summary.usage||[]).map(item=>({...item,score:Number(item.count)||0}));
  }
- const searchable=item=>kind==='brawlers'?`${item.name||''}`:`${item.displayName||''} ${item.gameNickname||''} ${item.representedBrawlerName||''}`;
+
+ const searchable=item=>kind==='brawlers'?String(item.name||''):`${item.displayName||''} ${item.gameNickname||''} ${item.representedBrawlerName||''}`;
  rows=rows.filter(item=>!query||searchable(item).toLocaleLowerCase('pt-BR').includes(query));
- rows.sort((a,b)=>{if(a.score===null&&b.score===null)return String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');if(a.score===null)return 1;if(b.score===null)return -1;return b.score-a.score||String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');});
- $('#rankTitle').textContent=title;$('#rankMethod').textContent=method;$('#rankKicker').textContent=currentRank==='usage'?'PARTIDAS OBSERVADAS':currentRank==='evolution'?'PROGRESSO INDIVIDUAL':'PONTUAÇÃO ATUAL';
- $('#rankCount').textContent=fmt(rows.length);$('#rankPopulation').textContent=kind==='members'?`${fmt(members.length)} membros com perfil público`:`${fmt(rows.length)} Brawlers observados`;
+ rows.sort((a,b)=>{
+  if(a.score===null&&b.score===null)return String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
+  if(a.score===null)return 1;
+  if(b.score===null)return -1;
+  return b.score-a.score||String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
+ });
+
+ $('#rankTitle').textContent=title;
+ $('#rankMethod').textContent=method;
+ $('#rankKicker').textContent=currentRank==='usage'?'PARTIDAS OBSERVADAS':currentRank==='evolution'?'PROGRESSO INDIVIDUAL':'PONTUAÇÃO ATUAL';
+ $('#rankCount').textContent=fmt(rows.length);
+ $('#rankPopulation').textContent=kind==='members'?`${fmt(members.length)} membros com perfil público`:`${fmt(rows.length)} Brawlers observados`;
+
  const hasScore=item=>item.score!==null&&item.score!==undefined&&Number.isFinite(Number(item.score));
- const ranked=rows.filter(hasScore),pending=rows.filter(item=>!hasScore(item));
- const podium=ranked.slice(0,3),rest=[...ranked.slice(3),...pending];
- const pageCount=Math.max(1,Math.ceil(rest.length/pageSize));rankingPage=Math.max(0,Math.min(rankingPage,pageCount-1));
+ const ranked=rows.filter(hasScore);
+ const pending=rows.filter(item=>!hasScore(item));
+ const podium=ranked.slice(0,3);
+ const rest=[...ranked.slice(3),...pending];
+ const pageCount=Math.max(1,Math.ceil(rest.length/pageSize));
+ rankingPage=Math.max(0,Math.min(rankingPage,pageCount-1));
  const pageRows=rest.slice(rankingPage*pageSize,(rankingPage+1)*pageSize);
- const artFor=item=>{const b=kind==='brawlers'?roster.find(candidate=>candidate.name===item.name):roster.find(candidate=>candidate.name===item.representedBrawlerName);return b?brawlerImageMarkup(b,'rank-art-image'):`<span class="rank-art-fallback">${esc(initials(item.displayName||item.name))}</span>`;};
- const scoreFor=item=>!hasScore(item)?(currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas'):currentRank==='usage'?`${fmt(item.score)} partidas`:currentRank==='evolution'?`${item.score>=0?'+':''}${fmt(item.score)} troféus`:`${fmt(item.score)} troféus`;
- if(!rows.length){$('#rankingContent').innerHTML='<div class="rank-empty"><span>♛</span><b>Nenhum resultado encontrado.</b><p>Altere a busca ou aguarde os primeiros dados válidos da comunidade.</p></div>';$('#rankPagination').innerHTML='';return;}
- const displayPodium=[podium[1]?{item:podium[1],place:2}:null,podium[0]?{item:podium[0],place:1}:null,podium[2]?{item:podium[2],place:3}:null].filter(Boolean);
- const podiumHtml=displayPodium.length?`<div class="rank-podium">${displayPodium.map(({item,place})=>`<article class="rank-podium-card" data-place="${place}"><div class="rank-podium-top"><span>${place===1?'CAMPEÃO':place===2?'2º LUGAR':'3º LUGAR'}</span><b>${place===1?'♛':place===2?'✦':'★'}</b></div><div class="rank-podium-art">${artFor(item)}</div><div class="rank-podium-name">${esc(item.displayName||item.name)}</div><div class="rank-podium-sub">${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</div><strong class="rank-podium-score">${scoreFor(item)}</strong></article>`).join('')}</div>`:'';
- const standingsHtml=pageRows.length?`<section class="rank-standings"><div class="rank-standings-head"><div><span>CLASSIFICAÇÃO COMPLETA</span><small>${fmt(rows.length)} entradas nesta consulta</small></div><b>${currentRank==='usage'?'BRAWLERS':'MEMBROS'}</b></div><div class="rank-standings-list">${pageRows.map(item=>{const position=hasScore(item)?ranked.indexOf(item)+1:null;return `<article class="rank-entry"><span class="rank-entry-position">${position?String(position).padStart(2,'0'):'—'}</span><span class="rank-entry-art">${artFor(item)}</span><span class="rank-entry-person"><b>${esc(item.displayName||item.name)}</b><small>${esc(kind==='brawlers'?'Brawler observado':item.gameNickname||'Perfil da comunidade')}</small></span><span class="rank-entry-representative">${esc(kind==='brawlers'?'USO':item.representedBrawlerName||'Sem representante')}</span><strong class="rank-entry-score ${hasScore(item)?'':'is-pending'}">${scoreFor(item)}</strong></article>`;}).join('')}</div></section>`:'';
- const pendingNote=pending.length?`<p class="rank-pending-note">${fmt(pending.length)} membro(s) permanecem visíveis, mas ainda não têm dados suficientes para receber uma posição numérica.</p>`:'';
+
+ const artFor=item=>{
+  const b=findRosterBrawler(kind==='brawlers'?item.name:item.representedBrawlerName);
+  return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class="sp-rank-no-image">${esc(initials(item.displayName||item.name))}</span>`;
+ };
+ const scoreFor=item=>{
+  if(!hasScore(item))return currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas';
+  if(currentRank==='usage')return `${fmt(item.score)} partidas`;
+  if(currentRank==='evolution')return `${item.score>=0?'+':''}${fmt(item.score)} troféus`;
+  return `${fmt(item.score)} troféus`;
+ };
+ const displayName=item=>item.displayName||item.name||'Sem nome';
+ const detailName=item=>kind==='brawlers'?'Brawler observado':item.gameNickname||'Membro STAR PARK';
+
+ if(!rows.length){
+  $('#rankingContent').innerHTML='<div class="rank-empty"><b>Nenhum resultado encontrado.</b><p>Altere a busca ou aguarde novos dados da comunidade.</p></div>';
+  $('#rankPagination').innerHTML='';
+  return;
+ }
+
+ const podiumHtml=podium.length?`<section class="sp-rank-featured">
+   <div class="sp-rank-featured-head"><b>TOP 3</b><span>DESTAQUES DA HOUSE</span></div>
+   <div class="sp-rank-featured-grid">${podium.map((item,index)=>{
+    const place=index+1;
+    return `<article class="sp-rank-top-card" data-place="${place}">
+     <span class="sp-rank-top-number">#${String(place).padStart(2,'0')}</span>
+     <span class="sp-rank-top-art">${artFor(item)}</span>
+     <span class="sp-rank-top-copy"><b>${esc(displayName(item))}</b><small>${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</small></span>
+     <strong class="sp-rank-top-score">${scoreFor(item)}</strong>
+    </article>`;
+   }).join('')}</div>
+  </section>`:'';
+
+ const standingsHtml=pageRows.length?`<section class="sp-rank-standings">
+   <div class="sp-rank-standings-head"><div><b>CLASSIFICAÇÃO</b><small>${fmt(rows.length)} resultados nesta consulta</small></div><span>${kind==='brawlers'?'BRAWLERS':'MEMBROS'}</span></div>
+   <div class="sp-rank-standings-list">${pageRows.map(item=>{
+    const position=hasScore(item)?ranked.indexOf(item)+1:null;
+    return `<article class="sp-rank-row">
+     <span class="sp-rank-row-position">${position?'#'+String(position).padStart(2,'0'):'—'}</span>
+     <span class="sp-rank-row-art">${artFor(item)}</span>
+     <span class="sp-rank-row-person"><b>${esc(displayName(item))}</b><small>${esc(detailName(item))}</small></span>
+     <strong class="sp-rank-row-score ${hasScore(item)?'':'is-pending'}">${scoreFor(item)}</strong>
+    </article>`;
+   }).join('')}</div>
+  </section>`:'';
+
+ const pendingNote=pending.length?`<p class="rank-pending-note">${fmt(pending.length)} membro(s) continuam na lista, mas ainda não têm dados suficientes para receber uma posição numérica.</p>`:'';
  $('#rankingContent').innerHTML=podiumHtml+standingsHtml+pendingNote;
- $('#rankPagination').innerHTML=rest.length?`<span>Exibindo ${fmt(Math.min(rest.length,rankingPage*pageSize+1))}–${fmt(Math.min(rest.length,(rankingPage+1)*pageSize))} de ${fmt(rest.length)} fora do pódio</span><div><button type="button" data-rank-page="${Math.max(0,rankingPage-1)}" ${rankingPage===0?'disabled':''}>ANTERIOR</button><b>PÁGINA ${rankingPage+1} / ${pageCount}</b><button type="button" data-rank-page="${Math.min(pageCount-1,rankingPage+1)}" ${rankingPage>=pageCount-1?'disabled':''}>PRÓXIMA</button></div>`:'';
+ $('#rankPagination').innerHTML=rest.length?`<span>Exibindo ${fmt(Math.min(rest.length,rankingPage*pageSize+1))}–${fmt(Math.min(rest.length,(rankingPage+1)*pageSize))} de ${fmt(rest.length)} fora do Top 3</span><div><button type="button" data-rank-page="${Math.max(0,rankingPage-1)}" ${rankingPage===0?'disabled':''}>ANTERIOR</button><b>PÁGINA ${rankingPage+1} / ${pageCount}</b><button type="button" data-rank-page="${Math.min(pageCount-1,rankingPage+1)}" ${rankingPage>=pageCount-1?'disabled':''}>PRÓXIMA</button></div>`:'';
 }
+
 
 $$('.rank-tab').forEach(b=>b.addEventListener('click',()=>{$$('.rank-tab').forEach(x=>x.classList.toggle('active',x===b));currentRank=b.dataset.rank;rankingPage=0;$('#rankSearch').value='';renderRankings();}));
 $('#rankSearch').addEventListener('input',()=>{rankingPage=0;renderRankings();});
 $('#rankPageSize').addEventListener('change',()=>{rankingPage=0;renderRankings();});
 $('#rankPagination').addEventListener('click',event=>{const button=event.target.closest('[data-rank-page]');if(!button||button.disabled)return;rankingPage=Number(button.dataset.rankPage)||0;renderRankings();});
-function renderBars(selector,rows,key){const el=$(selector);if(!el)return;if(!rows?.length){el.innerHTML='<div class="empty-box small-empty"><b>Sem dados agregados ainda.</b><p>Os gráficos aparecem quando houver perfis sincronizados.</p></div>';return;}const top=rows.slice(0,7),max=Math.max(...top.map(x=>x[key]||0),1);el.innerHTML=top.map(x=>`<div class="bar-row"><span>${esc(x.name)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(x[key]/max)*100)}%"></div></div><strong>${fmt(x[key])}</strong></div>`).join('');}
+function renderBars(selector,rows,key){
+ const el=$(selector);
+ if(!el)return;
+ if(!rows?.length){
+  el.innerHTML='<div class="empty-box small-empty"><b>Sem dados agregados ainda.</b><p>Os gráficos aparecem quando houver perfis sincronizados.</p></div>';
+  return;
+ }
+ const top=rows.slice(0,7);
+ const max=Math.max(...top.map(x=>x[key]||0),1);
+ const showBrawlerArt=selector==='#usageChart'||selector==='#trophyBrawlerChart';
+ el.innerHTML=top.map(item=>{
+  const value=Number(item[key])||0;
+  const brawler=showBrawlerArt?findRosterBrawler(item.name):null;
+  const portrait=brawler?`<span class="bar-brawler-art">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:'';
+  return `<div class="bar-row"><span class="bar-label">${portrait}<span class="bar-label-name">${esc(item.name)}</span></span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(value/max)*100)}%"></div></div><strong>${fmt(value)}</strong></div>`;
+ }).join('');
+}
+
 function renderStatistics(){const battle=summary.battleStats||{};const active=Number(summary.activeMembers)||0;const covered=Number(summary.profileStatsCoverage)||0;const winsCovered=Number(summary.officialVictoryProfiles)||0;$('#analyticsCoverageNote').textContent=`Perfis com dados oficiais: ${covered}/${active}. Contadores de vitórias completos: ${winsCovered}/${active}. Dados que ainda não chegaram da API são exibidos como indisponíveis, não como zero.`;$('#analyticsTotal').textContent=summary.totalTrophies==null?'—':fmt(summary.totalTrophies);$('#analyticsUsed').textContent=summary.mostUsedBrawler?.name||'—';$('#analyticsUsedDetail').textContent=summary.mostUsedBrawler?`${fmt(summary.mostUsedBrawler.count)} partidas observadas`:'Nenhuma partida capturada';$('#analyticsTrophyBrawler').textContent=summary.mostTrophyBrawler?.name||'—';$('#analyticsWins').textContent=fmt(summary.totalOfficialVictories);$('#analytics3v3').textContent=fmt(summary.total3v3Victories);$('#analyticsSoloDuo').textContent=`${fmt(summary.totalSoloVictories)} / ${fmt(summary.totalDuoVictories)}`;$('#analyticsAverage').textContent=fmt(summary.averageTrophies);$('#analyticsBrawlers').textContent=fmt(summary.totalBrawlersOwned);$('#analyticsBattles').textContent=fmt(battle.totalObserved??0);$('#analyticsHighest').textContent=fmt(summary.highestProfileTrophies);$('#analyticsXpLevel').textContent=fmt(summary.averageExperienceLevel);$('#analyticsObservedWins').textContent=fmt(battle.wins);$('#analyticsObservedLosses').textContent=fmt(battle.losses);$('#analyticsObservedDraws').textContent=fmt(battle.draws);$('#analyticsProfileCoverage').textContent=`${covered}/${active}`;renderBars('#trophyBrawlerChart',summary.trophyTotals||[],'trophies');renderBars('#usageChart',summary.usage||[],'count');renderBars('#modeChart',battle.modes||[],'count');}
 function eventMarkup(e){return `<article class="event-card"><div class="event-date"><strong>${esc(String(e.date||'').slice(8,10)||'—')}</strong><small>${esc(dateLabel(e.date).split(' ')[1]||'')}</small></div><div class="event-main"><b>${esc(e.title)}</b><small>${esc(e.type||'Evento')} · ${esc(e.time||'Horário a definir')}</small><p>${esc(e.description||'Sem descrição adicional.')}</p><span class="event-status">${e.limit?`${e.registrations?.length||0}/${e.limit} participantes`:'Inscrições abertas'}</span></div></article>`;}
 function renderEvents(){$('#publicEventList').innerHTML=events.length?events.map(eventMarkup).join(''):'<div class="empty-box"><span>◷</span><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div>';}
@@ -441,6 +529,76 @@ function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEED
 function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>#${esc(a.playerTag)} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(a.apiLookupStatus)} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(a.clubAtApplication||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
 $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
 $('#applicationList').addEventListener('click',async e=>{const row=e.target.closest('.application-row');if(!row)return;const btn=e.target.closest('button');if(!btn)return;try{if(btn.hasAttribute('data-archive-app')){if(!confirm('Ocultar e arquivar esta candidatura? O registro poderá ser restaurado na área de ocultos.'))return;await api(`/api/admin/applications/${row.dataset.id}/archive`,{method:'POST',body:'{}'});}else if(btn.hasAttribute('data-confirm-whatsapp')){if(!confirm('Confirma que este candidato entrou manualmente no grupo de WhatsApp? A ativação captura o baseline agora.'))return;await api(`/api/admin/applications/${row.dataset.id}/confirm-whatsapp`,{method:'POST',body:'{}'});}else{const reason=btn.dataset.appStatus==='REJECTED'?prompt('Informe o motivo da rejeição (interno):')||'Decisão administrativa':'Ação administrativa';await api(`/api/admin/applications/${row.dataset.id}/transition`,{method:'POST',body:JSON.stringify({status:btn.dataset.appStatus,reason})});}toast('Candidatura atualizada.');await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+function buildMemberRosterText(items,generatedAt){
+ const date=new Date(generatedAt);
+ const stamp=Number.isNaN(date.getTime())?'Data não informada':new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(date);
+ const groups=[
+  {status:'ACTIVE',title:'MEMBROS ATIVOS'},
+  {status:'SUSPENDED',title:'MEMBROS SUSPENSOS'},
+  {status:'LEFT',title:'PARTICIPAÇÃO ENCERRADA'}
+ ];
+ const lines=['STAR PARK','RELAÇÃO OFICIAL DE MEMBROS',`Gerada em: ${stamp}`,''];
+ for(const group of groups){
+  const selected=items.filter(item=>item.status===group.status).slice().sort((a,b)=>String(a.displayName||'').localeCompare(String(b.displayName||''),'pt-BR'));
+  lines.push(`${group.title} (${selected.length})`);
+  if(!selected.length)lines.push('Nenhum membro nesta situação.');
+  selected.forEach((item,index)=>{
+   lines.push(`${String(index+1).padStart(2,'0')}. ${item.displayName||'Nome não informado'}`);
+   lines.push(`    Brawler: ${item.brawlerName||'Não informado'}`);
+   lines.push(`    Telefone: ${item.phone||'Telefone não cadastrado'}`);
+  });
+  lines.push('');
+ }
+ lines.push('STAR PARK • DOCUMENTO INTERNO • CONFERÊNCIA DE MEMBROS');
+ return lines.join('\n');
+}
+
+async function copyMemberRosterText(value){
+ if(navigator.clipboard?.writeText){
+  await navigator.clipboard.writeText(value);
+  return;
+ }
+ const field=document.createElement('textarea');
+ field.value=value;
+ field.setAttribute('readonly','');
+ field.style.position='fixed';
+ field.style.left='-9999px';
+ field.style.top='0';
+ document.body.appendChild(field);
+ field.select();
+ const copied=document.execCommand('copy');
+ field.remove();
+ if(!copied)throw new Error('O navegador não permitiu copiar automaticamente. Tente novamente pelo navegador.');
+}
+
+$('#copyMemberRoster')?.addEventListener('click',async event=>{
+ const button=event.currentTarget;
+ const summaryNode=$('#memberRosterExportSummary');
+ const feedback='#memberRosterExportFeedback';
+ const original=button.textContent;
+ button.disabled=true;
+ button.textContent='MONTANDO RELAÇÃO...';
+ try{
+  const result=await api('/api/admin/member-roster-export');
+  const items=Array.isArray(result.items)?result.items:[];
+  const counts={
+   ACTIVE:items.filter(item=>item.status==='ACTIVE').length,
+   SUSPENDED:items.filter(item=>item.status==='SUSPENDED').length,
+   LEFT:items.filter(item=>item.status==='LEFT').length
+  };
+  const text=buildMemberRosterText(items,result.generatedAt);
+  await copyMemberRosterText(text);
+  if(summaryNode)summaryNode.textContent=`${items.length} registros • ${counts.ACTIVE} ativos • ${counts.SUSPENDED} suspensos • ${counts.LEFT} com participação encerrada`;
+  setFeedback(feedback,'Relação completa copiada. A lista inclui somente membros ativos, suspensos e com participação encerrada.');
+  toast('Relação de membros copiada.');
+ }catch(error){
+  setFeedback(feedback,error.message||'Não foi possível gerar a relação.',true);
+ }finally{
+  button.disabled=false;
+  button.textContent=original;
+ }
+});
+
 $('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;button.disabled=true;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Candidatura registrada e aprovada pela administração. Membro ativo e vinculado à candidatura. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Candidatura e membro registrados.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}finally{button.disabled=false;}});
 function renderAdminMembers(){const list=admin.members;$('#adminMemberList').innerHTML=list.length?list.map(m=>{const app=admin.applications.find(item=>item.id===m.applicationId);const decision=Array.isArray(app?.history)?app.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status)):null;const tagA=String(app?.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase(),tagM=String(m.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const linked=app?.status==='ACTIVE'&&decision?.status==='APPROVED'&&tagA===tagM;return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>#${esc(m.playerTag)} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(m.baselineStatus)} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(m.status)}</span>${linked?'':'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
 $('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const ageRange=prompt('Faixa etária do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;await api(`/api/admin/members/${b.dataset.registerApplication}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast('Candidatura aprovada e vinculada ao membro.');}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason})});toast('Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});

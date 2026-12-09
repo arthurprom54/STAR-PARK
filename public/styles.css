@@ -195,3 +195,97 @@ body.modal-open{overflow:hidden}
 .rank-standings{border:1px solid #e0e9f0;border-radius:17px;background:#fff;box-shadow:0 6px 18px #173a5609;overflow:hidden}.rank-standings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 17px;border-bottom:1px solid #e7eef3;background:#f7fafc}.rank-standings-head div{display:grid;gap:3px}.rank-standings-head div>span{color:#284967;font-size:9px;font-weight:1000;letter-spacing:1px}.rank-standings-head small{color:#91a2b1;font-size:8px}.rank-standings-head>b{color:#8ca0b1;font-size:8px;letter-spacing:1px}.rank-standings-list{display:grid}.rank-entry{display:grid;grid-template-columns:42px 42px minmax(110px,1fr) minmax(100px,180px) minmax(92px,140px);align-items:center;gap:11px;min-width:0;padding:10px 16px;border-bottom:1px solid #edf2f6;transition:background .15s ease}.rank-entry:last-child{border-bottom:0}.rank-entry:hover{background:#f5faff}.rank-entry-position{color:#55738d;font:400 17px 'Lilita One',sans-serif;text-align:center}.rank-entry-art{display:grid;place-items:center;width:40px;height:40px;border:1px solid #dce8ef;border-radius:12px;background:#edf6fb;overflow:hidden}.rank-entry-art .rank-art-image{padding:2px}.rank-entry-art .brawler-character-fallback{font-size:15px}.rank-entry-person{display:grid;gap:3px;min-width:0}.rank-entry-person b{color:#173451;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-person small{color:#8a9dad;font-size:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-representative{color:#657f96;font-size:8px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-score{justify-self:end;padding:7px 9px;border-radius:9px;background:#eff7fc;color:#1f5278;font:800 9px 'Space Grotesk',sans-serif;text-align:right;white-space:nowrap}.rank-entry-score.is-pending{background:#f1f3f5;color:#8b99a5;font:800 8px 'DM Sans',sans-serif}.rank-pending-note{margin:0;padding:10px 13px;border:1px dashed #d8e3eb;border-radius:11px;background:#f7fafc;color:#71879a;font-size:9px;line-height:1.5}.rank-empty{display:grid;justify-items:center;padding:35px 16px;border:1px dashed #cbdbe7;border-radius:16px;background:#f8fbfd;text-align:center}.rank-empty>span{color:#c08b34;font-size:34px}.rank-empty>b{margin-top:7px;color:#173451;font-size:13px}.rank-empty>p{margin:5px 0 0;color:#8297a9;font-size:9px}.rank-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 2px;color:#8a9eae;font-size:8px;font-weight:800}.rank-pagination>div{display:flex;align-items:center;gap:9px}.rank-pagination button{min-height:34px;padding:0 11px;border:1px solid #d6e3ec;border-radius:9px;background:#fff;color:#315570;font-size:8px;font-weight:1000}.rank-pagination button:disabled{opacity:.4;cursor:not-allowed}.rank-pagination b{color:#58758d;font-size:8px;letter-spacing:.4px}
 @media(max-width:680px){.rank-stage-head{align-items:flex-start;padding:17px;gap:8px}.rank-stage-count{min-width:76px;min-height:78px;padding:8px;border-radius:14px}.rank-stage-count strong{font-size:25px}.rank-stage-count small{font-size:7px}.rank-stage-copy p{font-size:9px}.rank-podium{gap:7px}.rank-podium-card{min-height:196px;padding:10px 7px 12px;border-radius:14px}.rank-podium-card[data-place="1"]{min-height:215px}.rank-podium-art{width:70px;height:70px;margin:9px 0 6px;border-radius:18px}.rank-podium-card[data-place="1"] .rank-podium-art{width:84px;height:84px}.rank-podium-name{font-size:15px}.rank-podium-sub{font-size:7px}.rank-podium-score{padding:6px 7px;font-size:8px}.rank-controls{align-items:stretch;flex-direction:column}.rank-search{max-width:none}.rank-page-size{justify-content:flex-end}.rank-entry{grid-template-columns:28px 36px minmax(0,1fr) minmax(72px,auto);gap:7px;padding:9px}.rank-entry-art{width:34px;height:34px;border-radius:10px}.rank-entry-representative{display:none}.rank-entry-score{font-size:8px;padding:6px 7px}.rank-standings-head{padding:12px}.rank-pagination{align-items:flex-start;flex-direction:column}.rank-pagination>div{width:100%;justify-content:space-between}}
 @media(max-width:390px){.rank-podium-card{min-height:180px;padding:9px 5px}.rank-podium-card[data-place="1"]{min-height:196px}.rank-podium-art{width:60px;height:60px}.rank-podium-card[data-place="1"] .rank-podium-art{width:72px;height:72px}.rank-podium-name{font-size:13px}.rank-podium-score{font-size:7px}.rank-entry-person b{font-size:9px}}
+/* STAR PARK 6.1.1 — ROSTER EXPORT + COMPETITIVE SCOREBOARD */
+.sp-roster-export-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 18px;margin:0 0 16px;padding:17px 18px;border:1px solid #d9e4eb;border-left:4px solid #e5b63e;border-radius:13px;background:#fff;box-shadow:0 3px 10px #173a5608}
+.sp-roster-export-copy{min-width:0}
+.sp-roster-export-copy .kicker{color:#a4771f}
+.sp-roster-export-copy h3{margin:4px 0 5px;color:#173451;font:700 17px 'Fredoka',sans-serif}
+.sp-roster-export-copy p{max-width:720px;margin:0;color:#71879a;font-size:9px;line-height:1.55}
+.sp-roster-export-button{grid-column:2;grid-row:1/3;min-height:44px;white-space:nowrap}
+.sp-roster-export-button:disabled{opacity:.65;cursor:wait}
+.sp-roster-export-summary{grid-column:1;color:#71879a;font-size:8px;font-weight:800;letter-spacing:.2px}
+.sp-roster-export-panel .form-feedback{grid-column:1/-1;margin:0}
+.rank-hub{gap:15px}
+.rank-stage-head{border:0;border-radius:13px;background:linear-gradient(105deg,#173451 0%,#214d70 100%);color:#fff;box-shadow:none}
+.rank-stage-copy .kicker{color:#f0c75e}
+.rank-stage-copy h2{font-family:'Fredoka',sans-serif;font-weight:700;letter-spacing:-.5px}
+.rank-stage-copy p{color:#d3e2ec}
+.rank-stage-count{border:1px solid #ffffff35;border-radius:12px;background:#ffffff0d;backdrop-filter:none}
+.rank-stage-count strong{font-family:'Fredoka',sans-serif;font-weight:700}
+.rank-hub .rank-tabs{gap:0;padding:0;border:0;border-bottom:1px solid #dbe5ec;border-radius:0;background:transparent}
+.rank-hub .rank-tab{min-height:42px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:#6c8294;box-shadow:none;font-size:9px}
+.rank-hub .rank-tab:hover{transform:none;background:#f2f6f8;color:#173451}
+.rank-hub .rank-tab.active{border:0;border-bottom:3px solid #e4b53e;border-radius:0;background:transparent;color:#173451;box-shadow:none}
+.sp-rank-featured{overflow:hidden;border:1px solid #dce6ed;border-radius:13px;background:#f5f8fa}
+.sp-rank-featured-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 15px;border-bottom:1px solid #dfe7ed;color:#173451}
+.sp-rank-featured-head b{font:700 11px 'Fredoka',sans-serif;letter-spacing:.6px}
+.sp-rank-featured-head span{color:#8a9dac;font-size:7px;font-weight:1000;letter-spacing:1px}
+.sp-rank-featured-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#e3eaf0}
+.sp-rank-top-card{display:grid;grid-template-columns:42px 58px minmax(0,1fr) auto;align-items:center;gap:11px;min-width:0;min-height:91px;padding:13px;background:#fff}
+.sp-rank-top-card[data-place="1"]{grid-column:1/-1;grid-template-columns:52px 76px minmax(0,1fr) auto;background:#fff8e4}
+.sp-rank-top-number{color:#71879a;font:700 20px 'Fredoka',sans-serif;text-align:center}
+.sp-rank-top-card[data-place="1"] .sp-rank-top-number{color:#b27c19;font-size:28px}
+.sp-rank-top-art,.sp-rank-row-art{display:grid;place-items:center;overflow:hidden;border:1px solid #dce5eb;border-radius:11px;background:#edf3f6}
+.sp-rank-top-art{width:58px;height:58px}
+.sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:76px;height:76px;border-color:#ead59b;background:#fff0bd}
+.sp-rank-image{width:100%;height:100%;max-height:100%;object-fit:contain;object-position:center bottom;padding:3px;filter:none}
+.sp-rank-top-art .brawler-character-fallback,.sp-rank-row-art .brawler-character-fallback{width:100%;height:100%;margin:0;border:0;border-radius:0;background:transparent;font:700 15px 'Fredoka',sans-serif;text-shadow:none}
+.sp-rank-no-image{display:grid;place-items:center;width:100%;height:100%;color:#547087;font:700 15px 'Fredoka',sans-serif}
+.sp-rank-top-copy{display:grid;gap:4px;min-width:0}
+.sp-rank-top-copy b{overflow:hidden;color:#173451;font:700 15px 'Fredoka',sans-serif;text-overflow:ellipsis;white-space:nowrap}
+.sp-rank-top-card[data-place="1"] .sp-rank-top-copy b{font-size:19px}
+.sp-rank-top-copy small{overflow:hidden;color:#8194a4;font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+.sp-rank-top-score{justify-self:end;color:#173451;font:700 11px 'Space Grotesk',sans-serif;text-align:right;white-space:nowrap}
+.sp-rank-top-card[data-place="1"] .sp-rank-top-score{color:#9a6a13;font-size:13px}
+.sp-rank-standings{overflow:hidden;border:1px solid #dce6ed;border-radius:13px;background:#fff}
+.sp-rank-standings-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 15px;border-bottom:1px solid #e4ebf0;background:#f8fafb}
+.sp-rank-standings-head div{display:grid;gap:3px}
+.sp-rank-standings-head b{color:#173451;font:700 11px 'Fredoka',sans-serif;letter-spacing:.4px}
+.sp-rank-standings-head small{color:#91a0ad;font-size:8px}
+.sp-rank-standings-head>span{color:#899baa;font-size:7px;font-weight:1000;letter-spacing:1px}
+.sp-rank-standings-list{display:grid}
+.sp-rank-row{display:grid;grid-template-columns:48px 42px minmax(0,1fr) minmax(105px,auto);align-items:center;gap:11px;min-width:0;padding:9px 14px;border-bottom:1px solid #edf1f4;background:#fff;transition:background .12s ease}
+.sp-rank-row:last-child{border-bottom:0}
+.sp-rank-row:hover{background:#f7fafc}
+.sp-rank-row-position{color:#6e8496;font:700 14px 'Space Grotesk',sans-serif;text-align:center}
+.sp-rank-row-art{width:42px;height:42px}
+.sp-rank-row-person{display:grid;gap:3px;min-width:0}
+.sp-rank-row-person b{overflow:hidden;color:#1a3853;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.sp-rank-row-person small{overflow:hidden;color:#8c9ba8;font-size:8px;text-overflow:ellipsis;white-space:nowrap}
+.sp-rank-row-score{justify-self:end;color:#183954;font:700 10px 'Space Grotesk',sans-serif;text-align:right;white-space:nowrap}
+.sp-rank-row-score.is-pending{color:#9ba8b2;font:700 8px 'DM Sans',sans-serif}
+.bar-row .bar-label{display:flex;align-items:center;gap:7px;min-width:0}
+.bar-label-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-brawler-art{display:grid;place-items:center;flex:none;width:29px;height:29px;overflow:hidden;border:1px solid #dce6ec;border-radius:8px;background:#f0f5f7}
+.bar-brawler-art .brawler-character{width:100%;height:100%;max-height:100%;object-fit:contain;filter:none}
+.bar-brawler-art .brawler-character-fallback{width:100%;height:100%;margin:0;border:0;border-radius:0;background:transparent;font-size:10px;text-shadow:none}
+@media(max-width:680px){
+  .sp-roster-export-panel{grid-template-columns:1fr;padding:14px}
+  .sp-roster-export-button{grid-column:1;grid-row:auto;justify-self:stretch;width:100%;white-space:normal}
+  .sp-roster-export-summary{grid-column:1}
+  .sp-rank-top-card{grid-template-columns:32px 46px minmax(0,1fr) auto;gap:7px;min-height:76px;padding:9px}
+  .sp-rank-top-art{width:46px;height:46px}
+  .sp-rank-top-card[data-place="1"]{grid-template-columns:36px 58px minmax(0,1fr) auto}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:58px;height:58px}
+  .sp-rank-top-number{font-size:16px}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-number{font-size:21px}
+  .sp-rank-top-copy b{font-size:11px}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-copy b{font-size:14px}
+  .sp-rank-top-score{font-size:8px}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-score{font-size:9px}
+  .sp-rank-row{grid-template-columns:31px 36px minmax(0,1fr) auto;gap:7px;padding:8px}
+  .sp-rank-row-art{width:36px;height:36px}
+  .sp-rank-row-score{font-size:8px}
+  .rank-stage-head{padding:16px}
+}
+@media(max-width:390px){
+  .sp-rank-top-card{grid-template-columns:26px 39px minmax(0,1fr);gap:6px;padding:8px}
+  .sp-rank-top-card[data-place="1"]{grid-template-columns:30px 48px minmax(0,1fr)}
+  .sp-rank-top-art{width:39px;height:39px}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:48px;height:48px}
+  .sp-rank-top-score{grid-column:3;justify-self:start;margin-top:-3px}
+  .sp-rank-top-card[data-place="1"] .sp-rank-top-score{grid-column:3;justify-self:start}
+  .sp-rank-row{grid-template-columns:25px 32px minmax(0,1fr);gap:6px}
+  .sp-rank-row-art{width:32px;height:32px}
+  .sp-rank-row-score{grid-column:3;justify-self:start;margin-top:-2px}
+}

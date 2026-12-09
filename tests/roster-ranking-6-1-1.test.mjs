@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+
+const read=path=>fs.readFile(new URL(path,import.meta.url),'utf8');
+
+test('exportação contém apenas estados solicitados e protege os telefones',async()=>{
+  const server=await read('../server.mjs');
+  const route=server.slice(server.indexOf("url.pathname==='/api/admin/member-roster-export'"),server.indexOf("url.pathname==='/api/admin/members'"));
+  assert.match(route,/requirePermission\(user,'members\.read'\)/);
+  assert.match(route,/requirePermission\(user,'applications\.phone'\)/);
+  assert.match(route,/\['ACTIVE','SUSPENDED','LEFT'\]/);
+  assert.match(route,/!member\.hiddenAt/);
+  assert.match(route,/application\?\.phone/);
+});
+
+test('lista de conferência possui botão e separa os três grupos',async()=>{
+  const html=await read('../public/index.html');
+  const app=await read('../public/app.js');
+  assert.match(html,/id="copyMemberRoster"/);
+  assert.match(app,/MEMBROS ATIVOS/);
+  assert.match(app,/MEMBROS SUSPENSOS/);
+  assert.match(app,/PARTICIPAÇÃO ENCERRADA/);
+  assert.match(app,/Telefone não cadastrado/);
+  assert.match(app,/member-roster-export/);
+});
+
+test('rankings usam nomes normalizados e mantêm todos os membros, sem alterar o Top 5 inicial',async()=>{
+  const app=await read('../public/app.js');
+  const html=await read('../public/index.html');
+  assert.match(app,/function normalizeRankingName/);
+  assert.match(app,/function findRosterBrawler/);
+  assert.match(app,/rows=members\.map\(member=>/);
+  assert.match(app,/top\.slice\(0,5\)/);
+  assert.match(html,/id="rankPagination"/);
+});
+
+test('gráficos e ranking de Brawlers utilizam a rotina real de retratos do catálogo',async()=>{
+  const app=await read('../public/app.js');
+  assert.match(app,/findRosterBrawler\(kind==='brawlers'\?item\.name:item\.representedBrawlerName\)/);
+  assert.match(app,/findRosterBrawler\(item\.name\)/);
+  assert.match(app,/brawlerImageMarkup\(brawler,'bar-brawler-image'\)/);
+});
