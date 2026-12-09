@@ -681,3 +681,121 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(prefers-reduced-motion:reduce){
   #page-rankings .sp-rank-top-card{transition:none}
 }
+
+
+/* STAR PARK 6.1.6 — RANKING ARENA INTEGRADO AO TEMA ORIGINAL */
+#page-rankings{color:var(--ink)}
+#page-rankings .page-intro h1{font-family:'Fredoka','DM Sans',sans-serif;font-weight:700;letter-spacing:-.7px;color:#172b50}
+#page-rankings .page-intro h1 em{color:#8662e8}
+#page-rankings .page-intro .kicker{color:#8662e8}
+#page-rankings .rank-hub{gap:14px}
+#page-rankings .rank-stage-head{align-items:center;padding:clamp(18px,2.8vw,27px);border:1px solid #e5ddfa;border-radius:17px;background:linear-gradient(110deg,#fff 0%,#fbfaff 70%,#f3efff 100%);color:#172b50;box-shadow:0 4px 16px #4430780a}
+#page-rankings .rank-stage-copy .kicker{color:#8662e8}
+#page-rankings .rank-stage-copy h2{margin:5px 0 6px;color:#172b50;font:700 clamp(23px,3vw,31px)/1.1 'Fredoka','DM Sans',sans-serif;letter-spacing:-.5px}
+#page-rankings .rank-stage-copy p{max-width:680px;color:#71809a;font:500 10px/1.55 'DM Sans',sans-serif}
+#page-rankings .rank-stage-count{min-width:76px;min-height:78px;padding:10px;border:1px solid #ded4fb;border-radius:15px;background:#f3efff;color:#5425ad;box-shadow:none}
+#page-rankings .rank-stage-count strong{font:700 27px/1 'Fredoka','DM Sans',sans-serif;color:#672ed1}
+#page-rankings .rank-stage-count span{color:#76669a;font-size:7px}
+#page-rankings .rank-stage-count small{color:#9387ad}
+#page-rankings .rank-search{min-height:46px;border:1px solid #e0d9f2;border-radius:12px;background:#fff;box-shadow:0 2px 8px #38265c08}
+#page-rankings .rank-search>span{color:#8662e8}
+#page-rankings .rank-search input{font:600 11px 'DM Sans',sans-serif}
+#page-rankings .rank-page-size{color:#7c7392;font:800 8px 'DM Sans',sans-serif}
+#page-rankings .rank-page-size select{border:1px solid #ded6f1;border-radius:10px;background:#fff;color:#30204f}
+#page-rankings .rank-hub .rank-tabs{gap:7px;padding:5px;border:1px solid #e7e0f4;border-radius:13px;background:#fff}
+#page-rankings .rank-hub .rank-tab{min-height:40px;border:1px solid transparent;border-radius:9px;background:transparent;color:#746b89;font:700 9px 'DM Sans',sans-serif;box-shadow:none}
+#page-rankings .rank-hub .rank-tab:hover{background:#f7f4ff;color:#5425ad;transform:none}
+#page-rankings .rank-hub .rank-tab.active{border-color:#e4d9ff;background:#f0eaff;color:#5a28b7;box-shadow:inset 0 -2px #8662e8}
+
+/* A arena é a única área escura; todo o restante continua no tema claro da plataforma. */
+#page-rankings .sp-rank-featured{
+  --sp-purple:#8662e8;--sp-violet:#5929b6;--sp-navy:#172b50;
+  position:relative;isolation:isolate;overflow:hidden;
+  min-height:420px;padding:clamp(17px,2.3vw,25px) clamp(12px,2vw,22px) 34px;
+  border:1px solid #5540a8;border-radius:17px;
+  background:#17114e url('/assets/starpark-ranking-arena.webp') center 43%/cover no-repeat;
+  box-shadow:0 7px 18px #35256c1c;
+}
+#page-rankings .sp-rank-featured:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,#110c3c2e 0%,#110c3c08 38%,#100b3ccc 100%)}
+#page-rankings .sp-rank-featured:after{content:"";position:absolute;inset:auto 0 0;height:45%;z-index:-1;pointer-events:none;background:linear-gradient(180deg,transparent,#100b3c88)}
+#page-rankings .sp-rank-featured-head{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 15px;padding:0 2px}
+#page-rankings .sp-rank-featured-head b{display:flex;align-items:center;gap:9px;color:#fff;font:700 clamp(16px,2vw,21px) 'Fredoka','DM Sans',sans-serif;letter-spacing:.1px;text-shadow:0 2px 8px #10083c}
+#page-rankings .sp-rank-featured-head b:before{content:'★';display:grid;place-items:center;width:31px;height:31px;border:1px solid #e4d5ff;border-radius:10px;background:linear-gradient(145deg,#fff,#dcd0ff);color:#6535c1;font:700 17px 'DM Sans',sans-serif;box-shadow:0 3px 9px #10083c66}
+#page-rankings .sp-rank-featured-head span{padding:7px 10px;border:1px solid #d7c7ff88;border-radius:9px;background:#21145fbb;color:#f3edff;font:800 8px 'DM Sans',sans-serif;letter-spacing:.45px;backdrop-filter:blur(6px)}
+#page-rankings .sp-rank-featured-grid{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:'silver gold bronze';align-items:end;gap:clamp(9px,1.7vw,19px);max-width:900px;margin:0 auto;padding:16px 7px 0}
+#page-rankings .sp-rank-top-card,#page-rankings .sp-rank-top-card[data-place="1"],#page-rankings .sp-rank-top-card[data-place="2"],#page-rankings .sp-rank-top-card[data-place="3"]{
+  --podium-line:#9e8bea;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;min-height:250px;padding:13px 10px 29px;overflow:visible;border:1px solid #c9b8ff;border-bottom:0;border-radius:14px 14px 0 0;background:linear-gradient(160deg,#211858e8,#151044f2);box-shadow:inset 0 1px #ffffff35,0 8px 18px #09052b88;backdrop-filter:blur(5px);transform:none;transition:filter .16s ease
+}
+#page-rankings .sp-rank-top-card:before{content:"";position:absolute;z-index:-1;left:50%;bottom:-22px;width:calc(100% + 2px);height:24px;transform:translateX(-50%);border:1px solid #9e8bea;border-top:0;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#33236f,#7657c7 48%,#35216e);box-shadow:0 3px 0 #100a3b}
+#page-rankings .sp-rank-top-card:after{content:"";position:absolute;z-index:-1;left:50%;bottom:-43px;width:calc(100% + 12px);height:21px;transform:translateX(-50%);border:1px solid #b5a3ed;border-radius:5px;background:repeating-linear-gradient(90deg,#25185c 0 15px,#4d368f 16px 19px,#25185c 20px 31px);box-shadow:0 3px 0 #100a3b}
+#page-rankings .sp-rank-top-card[data-place="1"]{grid-area:gold;min-height:292px;padding-top:16px;border-color:#e1c8ff;background:linear-gradient(160deg,#39217feF,#1b1159f5);box-shadow:inset 0 1px #fff7,0 0 0 1px #c9a9ff55,0 12px 24px #08042c99}
+#page-rankings .sp-rank-top-card[data-place="1"]:before{background:linear-gradient(90deg,#52339d,#a68ae9 48%,#56349e);border-color:#d5c3ff}
+#page-rankings .sp-rank-top-card[data-place="1"]:after{background:repeating-linear-gradient(90deg,#382278 0 15px,#8060c8 16px 19px,#382278 20px 31px);border-color:#d0baff}
+#page-rankings .sp-rank-top-card[data-place="2"]{grid-area:silver;--podium-line:#a9b8ed}
+#page-rankings .sp-rank-top-card[data-place="3"]{grid-area:bronze;--podium-line:#b79be8}
+#page-rankings .sp-rank-top-card:hover{filter:brightness(1.08);transform:none}
+#page-rankings .sp-rank-top-number{position:relative;display:grid;place-items:center;width:35px;height:35px;min-width:35px;min-height:35px;margin:0 0 9px;border:1px solid #c7b7ff;border-radius:50%;background:linear-gradient(145deg,#fff,#dcd5ff);color:#5630a6;font:700 13px 'Space Grotesk',sans-serif;box-shadow:0 3px 9px #09052b77}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{width:43px;height:43px;margin-bottom:10px;border-color:#eadbff;background:linear-gradient(145deg,#fff,#d8c7ff);color:#5729a8;font-size:16px}
+#page-rankings .sp-rank-top-art,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{display:grid;place-items:center;flex:0 0 auto;width:clamp(78px,9vw,102px);height:clamp(78px,9vw,102px);margin:0 0 10px;padding:4px;border:2px solid #b9a5f5;border-radius:15px;background:linear-gradient(145deg,#f7f2ff,#b9a3ed);box-shadow:0 4px 13px #09052b99,inset 0 1px #fff}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:clamp(105px,11vw,128px);height:clamp(105px,11vw,128px);border-color:#e0cfff;background:linear-gradient(145deg,#fff,#cbb7f6);box-shadow:0 0 0 4px #bca2f044,0 7px 18px #09052baa}
+#page-rankings .sp-rank-top-art .sp-rank-image{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 4px 4px #140b3c88)}
+#page-rankings .sp-rank-top-copy,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{display:grid;justify-items:center;gap:4px;width:100%;min-width:0;margin:0 0 9px;text-align:center}
+#page-rankings .sp-rank-top-copy b,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy b{max-width:100%;overflow-wrap:anywhere;color:#fff;font:700 clamp(14px,1.5vw,17px)/1.12 'Fredoka','DM Sans',sans-serif;text-shadow:0 2px 6px #09052b}
+#page-rankings .sp-rank-top-copy small,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy small{max-width:100%;overflow:hidden;color:#d9d0f5;font:500 9px 'DM Sans',sans-serif;text-overflow:ellipsis;white-space:nowrap}
+#page-rankings .sp-rank-top-score,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score{display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;margin:auto 0 0;padding:7px 9px;border:1px solid #b9a4ef;border-radius:20px;background:#120b42d9;color:#fff;font:700 9px 'Space Grotesk',sans-serif;text-align:center;white-space:normal;box-shadow:inset 0 1px #fff2}
+#page-rankings .sp-rank-top-score:before{content:'★';color:#e4d5ff;font-size:10px}
+#page-rankings .sp-rank-standings{overflow:hidden;border:1px solid #e3dcf2;border-radius:15px;background:#fff;box-shadow:0 4px 14px #38265c0a}
+#page-rankings .sp-rank-standings-head{padding:14px 16px;border-bottom:1px solid #e8e2f2;background:linear-gradient(100deg,#fff,#faf8ff)}
+#page-rankings .sp-rank-standings-head b{color:#282047;font:700 16px 'Fredoka','DM Sans',sans-serif;letter-spacing:.1px}
+#page-rankings .sp-rank-standings-head small{color:#817795;font:500 9px 'DM Sans',sans-serif}
+#page-rankings .sp-rank-standings-head>span{padding:6px 9px;border:1px solid #e1d8f3;border-radius:8px;background:#f4efff;color:#6945ae;font:800 8px 'DM Sans',sans-serif}
+#page-rankings .sp-rank-standings-list{display:grid;background:#fff}
+#page-rankings .sp-rank-row,#page-rankings .sp-rank-row:nth-child(even){min-height:59px;padding:9px 14px;border:0;border-bottom:1px solid #f0edf6;border-radius:0;background:#fff}
+#page-rankings .sp-rank-row:last-child{border-bottom:0}
+#page-rankings .sp-rank-row:hover{background:#faf8ff}
+#page-rankings .sp-rank-row-position{display:grid;place-items:center;width:34px;height:32px;border:1px solid #e2d9f4;border-radius:8px;background:#f6f2ff;color:#6541ae;font:700 11px 'Space Grotesk',sans-serif}
+#page-rankings .sp-rank-row-art{width:42px;height:42px;border:1px solid #e5dff0;border-radius:10px;background:#f6f3fb}
+#page-rankings .sp-rank-row-person>b{color:#282047;font:700 11px 'DM Sans',sans-serif}
+#page-rankings .sp-rank-row-person>small{color:#8b829b;font:500 8px 'DM Sans',sans-serif}
+#page-rankings .sp-rank-row-score{padding:6px 9px;border:1px solid #eadcfb;border-radius:20px;background:#f8f3ff;color:#59329b;font:700 9px 'Space Grotesk',sans-serif}
+#page-rankings .sp-rank-row-score.is-pending{border-color:#e8e5ed;background:#fafafa;color:#8f8998}
+#page-rankings .rank-pending-note{padding:11px 13px;border:1px dashed #d7c9ee;border-radius:10px;background:#faf8ff;color:#716384;font:500 10px/1.5 'DM Sans',sans-serif}
+#page-rankings .rank-pagination{color:#7e748e;font:500 9px 'DM Sans',sans-serif}
+#page-rankings .rank-pagination button{min-height:36px;border:1px solid #ded5ef;border-radius:9px;background:#fff;color:#5d3b9c;font:700 9px 'DM Sans',sans-serif;box-shadow:none}
+#page-rankings .rank-pagination b{color:#6945ae;font:700 9px 'Space Grotesk',sans-serif}
+@media(max-width:680px){
+ #page-rankings .rank-stage-head{padding:16px;gap:10px}
+ #page-rankings .rank-stage-copy h2{font-size:23px}
+ #page-rankings .rank-stage-copy p{font-size:9px}
+ #page-rankings .sp-rank-featured{min-height:340px;padding:13px 9px 27px;border-radius:13px;background-position:center center}
+ #page-rankings .sp-rank-featured-head{margin-bottom:10px}
+ #page-rankings .sp-rank-featured-head b{font-size:15px}
+ #page-rankings .sp-rank-featured-head span{padding:6px 7px;font-size:6px}
+ #page-rankings .sp-rank-featured-grid{gap:5px;padding:11px 3px 0}
+ #page-rankings .sp-rank-top-card,#page-rankings .sp-rank-top-card[data-place="1"],#page-rankings .sp-rank-top-card[data-place="2"],#page-rankings .sp-rank-top-card[data-place="3"]{min-height:190px;padding:9px 4px 25px;border-radius:10px 10px 0 0}
+ #page-rankings .sp-rank-top-card[data-place="1"]{min-height:222px;padding-top:12px}
+ #page-rankings .sp-rank-top-number{width:29px;height:29px;min-width:29px;min-height:29px;margin-bottom:7px;font-size:10px}
+ #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{width:35px;height:35px;margin-bottom:8px;font-size:12px}
+ #page-rankings .sp-rank-top-art,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:clamp(48px,14vw,65px);height:clamp(48px,14vw,65px);margin-bottom:8px;padding:2px;border-radius:10px}
+ #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:clamp(62px,17vw,78px);height:clamp(62px,17vw,78px)}
+ #page-rankings .sp-rank-top-copy,#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{gap:3px;margin-bottom:7px}
+ #page-rankings .sp-rank-top-copy b{font-size:10px}
+ #page-rankings .sp-rank-top-copy small{font-size:7px}
+ #page-rankings .sp-rank-top-score{padding:5px 5px;font-size:7px}
+ #page-rankings .sp-rank-row{grid-template-columns:29px 35px minmax(0,1fr) auto;gap:7px;padding:8px}
+ #page-rankings .sp-rank-row-art{width:34px;height:35px}
+ #page-rankings .sp-rank-row-person>b{font-size:9px}
+ #page-rankings .sp-rank-row-person>small{font-size:7px}
+ #page-rankings .sp-rank-row-score{padding:5px 6px;font-size:7px}
+}
+@media(max-width:390px){
+ #page-rankings .sp-rank-featured{min-height:315px}
+ #page-rankings .sp-rank-top-card,#page-rankings .sp-rank-top-card[data-place="2"],#page-rankings .sp-rank-top-card[data-place="3"]{min-height:175px}
+ #page-rankings .sp-rank-top-card[data-place="1"]{min-height:205px}
+ #page-rankings .sp-rank-top-copy b{font-size:9px}
+ #page-rankings .sp-rank-top-score{font-size:6px;padding:4px 3px}
+ #page-rankings .sp-rank-row{grid-template-columns:26px 32px minmax(0,1fr) auto;gap:6px;padding:7px 6px}
+ #page-rankings .sp-rank-row-art{width:31px;height:32px}
+ #page-rankings .sp-rank-row-score{font-size:6px;padding:4px 5px}
+}
+@media(prefers-reduced-motion:reduce){#page-rankings .sp-rank-top-card{transition:none}}
