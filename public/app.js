@@ -326,6 +326,7 @@ function renderRankings(){
    <div class="sp-rank-featured-grid">${podium.map((item,index)=>{
     const place=index+1;
     return `<article class="sp-rank-top-card" data-place="${place}">
+     <span class="sp-rank-top-label">${place}º LUGAR</span>
      <span class="sp-rank-top-number">#${String(place).padStart(2,'0')}</span>
      <span class="sp-rank-top-art">${artFor(item)}</span>
      <span class="sp-rank-top-copy"><b>${esc(displayName(item))}</b><small>${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</small></span>
