@@ -9,7 +9,7 @@ import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from '
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '6.1.7';
+const APP_VERSION = '6.1.8';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -858,6 +858,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       displayName:safeText(member.displayName,80)||'Nome não informado',
       status:member.status,
       brawlerName:safeText(member.representedBrawlerName,80)||'Não informado',
+      gameNickname:safeText(member.gameNickname,40)||safeText(application?.gameNickname,40)||null,
       phone:safeText(application?.phone,32)||null
     };
   }).sort((a,b)=>a.displayName.localeCompare(b.displayName,'pt-BR')||a.status.localeCompare(b.status));

@@ -546,6 +546,7 @@ function buildMemberRosterText(items,generatedAt){
   selected.forEach((item,index)=>{
    lines.push(`${String(index+1).padStart(2,'0')}. ${item.displayName||'Nome não informado'}`);
    lines.push(`    Brawler: ${item.brawlerName||'Não informado'}`);
+   lines.push(`    Nickname Brawl Stars: ${item.gameNickname||'Ainda não sincronizado'}`);
    lines.push(`    Telefone: ${item.phone||'Telefone não cadastrado'}`);
   });
   lines.push('');
