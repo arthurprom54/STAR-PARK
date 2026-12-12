@@ -7,9 +7,10 @@ import {promisify} from 'node:util';
 import {loadStoreFromFirestore, mutateStoreInFirestore, refreshStoreFromFirestoreIfChanged, syncStoreObject} from './lib/firestore-store.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
+import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '6.1.8';
+const APP_VERSION = '6.2.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -24,10 +25,13 @@ const OWNER_PASSWORD = process.env.STAR_PARK_OWNER_PASSWORD || '';
 const CATALOG_INTERVAL_RAW = Number(process.env.BRAWLER_SYNC_INTERVAL_HOURS || 6);
 const PLAYER_INTERVAL_RAW = Number(process.env.STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS || 60);
 const API_REQUEST_INTERVAL_RAW = Number(process.env.STAR_PARK_API_MIN_REQUEST_INTERVAL_MS || 300);
+const CLUB_SYNC_INTERVAL_RAW = Number(process.env.STAR_PARK_CLUB_SYNC_INTERVAL_MINUTES || 30);
 const CATALOG_SYNC_INTERVAL_HOURS = Number.isFinite(CATALOG_INTERVAL_RAW) ? Math.min(336, Math.max(1, Math.round(CATALOG_INTERVAL_RAW))) : 6;
 const PLAYER_SYNC_INTERVAL_SECONDS = Number.isFinite(PLAYER_INTERVAL_RAW) ? Math.min(3600, Math.max(30, Math.round(PLAYER_INTERVAL_RAW))) : 60;
 const PLAYER_SYNC_INTERVAL_MS = PLAYER_SYNC_INTERVAL_SECONDS * 1000;
 const API_MIN_REQUEST_INTERVAL_MS = Number.isFinite(API_REQUEST_INTERVAL_RAW) ? Math.min(5000, Math.max(100, Math.round(API_REQUEST_INTERVAL_RAW))) : 300;
+const CLUB_SYNC_INTERVAL_MINUTES = Number.isFinite(CLUB_SYNC_INTERVAL_RAW) ? Math.min(1440, Math.max(5, Math.round(CLUB_SYNC_INTERVAL_RAW))) : 30;
+const CLUB_SYNC_INTERVAL_MS = CLUB_SYNC_INTERVAL_MINUTES * 60 * 1000;
 const DATA_DIR = process.env.STAR_PARK_DATA_DIR || path.join(ROOT, 'data');
 const STORAGE_DRIVER = String(process.env.STAR_PARK_STORAGE_DRIVER || 'json').trim().toLowerCase();
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
@@ -63,11 +67,14 @@ let apiCooldownMessage = 'Aguardando a liberação do limite de consultas da API
 let lastOfficialApiSuccessAt = null;
 let lastOfficialApiFailureAt = null;
 let officialApiFailureCount = 0;
+let clubSyncInProgress = false;
+let lastClubSyncAt = null;
+let lastClubSyncError = null;
 const playerCache = new Map();
 
 const defaultStore = () => ({
   users: [], applications: [], members: [], events: [], announcements: [], audit: [],
-  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [],
+  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],
   settings: {recruitmentOpen:process.env.STAR_PARK_RECRUITMENT_OPEN_ON_BOOT==='true',recruitmentClosedMessage:'As inscrições estão temporariamente fechadas.',showNickname:true,showTag:false,showEvolution:true,reservationHours:72,syncIntervalHours:6,syncIntervalSeconds:60},
 });
 let store = defaultStore();
@@ -96,7 +103,7 @@ const allowedAgeRanges = new Set(['12-14','15-17','18-24','25+']);
 const roles = new Set(['OWNER','ADMIN','MEMBER']);
 const rolePermissions = {
   OWNER:['*'],
-  ADMIN:['applications.read','applications.write','applications.phone','members.read','members.write','events.write','announcements.write','messages.write','users.read','users.write','privacy.read','settings.write','api.sync','audit.read'],
+  ADMIN:['applications.read','applications.write','applications.phone','members.read','members.write','clubs.read','clubs.write','events.write','announcements.write','messages.write','users.read','users.write','privacy.read','settings.write','api.sync','audit.read'],
   MODERATOR:['applications.read','applications.write','members.read','events.write','announcements.write','messages.write','audit.read'],
   MEMBER:['member.self'],
 };
@@ -105,7 +112,7 @@ function hasPermission(user, permission){
   const roles=accountRoles(user);
   if(user.role==='OWNER'&&roles.includes('OWNER'))return true;
   const granted=Array.isArray(user.permissions)?user.permissions.filter(item=>item!=='*'):(rolePermissions[user.role]||[]);
-  return granted.includes(permission)||(permission==='member.self'&&roles.includes('MEMBER'));
+  return granted.includes(permission)||(['clubs.read','clubs.write'].includes(permission)&&roles.includes('ADMIN'))||(permission==='member.self'&&roles.includes('MEMBER'));
 }
 function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
 function httpError(status,message){const e=new Error(message);e.status=status;return e;}
@@ -551,6 +558,100 @@ function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.
 async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio excede o tamanho permitido.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
 function sendJSON(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(JSON.stringify(data));}
 async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/brawlers.json','/brawlers-supplement.json','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+
+async function fetchOfficialClub(tag) {
+  const encoded = encodeURIComponent('#' + cleanTag(tag));
+  const [clubPayload, membersPayload] = await Promise.all([
+    officialFetch(`/clubs/${encoded}`),
+    officialFetch(`/clubs/${encoded}/members`),
+  ]);
+  return normalizeClubProfile(clubPayload, membersPayload, tag);
+}
+
+async function refreshStoredClub(clubId) {
+  const original = (store.clubs || []).find(item => item.id === clubId && !item.archivedAt);
+  if (!original) return {ok:false, skipped:true, reason:'CLUB_NOT_FOUND'};
+  const previousMembers = Array.isArray(original.members) ? original.members.map(member => ({...member})) : [];
+  try {
+    const latest = await fetchOfficialClub(original.tag);
+    const capturedAt = nowISO();
+    const departed = findDepartedClubMembers(previousMembers, latest.members);
+    const exitRecords = departed.map(member => ({
+      id:id(),
+      clubId:original.id,
+      clubName:latest.name || original.name,
+      clubTag:latest.tag || original.tag,
+      playerTag:member.tag,
+      playerName:member.name || 'Jogador',
+      trophies:validNumber(member.trophies) ? Number(member.trophies) : null,
+      role:safeText(member.role,24) || 'member',
+      leftAt:capturedAt,
+      previousSnapshotAt:original.lastSyncedAt || null,
+    }));
+    await mutate(() => {
+      const current = (store.clubs || []).find(item => item.id === clubId && !item.archivedAt);
+      if (!current) return;
+      current.name = latest.name;
+      current.tag = latest.tag;
+      current.badgeId = latest.badgeId;
+      current.description = latest.description;
+      current.type = latest.type;
+      current.requiredTrophies = latest.requiredTrophies;
+      current.trophies = latest.trophies;
+      current.memberCount = latest.memberCount;
+      current.memberCapacity = 30;
+      // Substitui a lista anterior: permanece somente a fotografia atual do clube.
+      current.members = latest.members;
+      current.trophyHistory = appendClubTrophyPoint(current.trophyHistory, latest.trophies, capturedAt, 180);
+      current.lastSyncedAt = capturedAt;
+      current.lastAttemptAt = capturedAt;
+      current.lastSyncError = null;
+      current.updatedAt = capturedAt;
+      if (exitRecords.length) {
+        store.clubExitArchive = [...exitRecords, ...(store.clubExitArchive || [])].slice(0, 10000);
+        audit(null, 'Saídas detectadas na Rede de Clubes', `${current.name}: ${exitRecords.length} jogador(es) saíram desde a última lista.`);
+      }
+    });
+    return {ok:true, clubId, memberCount:latest.memberCount, departed:exitRecords.length, trophies:latest.trophies};
+  } catch (error) {
+    const message = fmtError(error);
+    try {
+      await mutate(() => {
+        const current = (store.clubs || []).find(item => item.id === clubId);
+        if (current) {
+          current.lastAttemptAt = nowISO();
+          current.lastSyncError = message;
+        }
+      });
+    } catch (persistError) {
+      console.error('[STAR PARK] Não foi possível registrar falha do clube:', fmtError(persistError));
+    }
+    return {ok:false, clubId, error:message, status:Number(error.status)||0};
+  }
+}
+
+async function syncAllClubs() {
+  if (!API_TOKEN_VALID) return {ok:false, reason:'API_NOT_CONFIGURED'};
+  if (clubSyncInProgress) return {ok:true, skipped:true, reason:'SYNC_ALREADY_RUNNING'};
+  if (Date.now() < apiCooldownUntil) return {ok:false, skipped:true, reason:'API_COOLDOWN', retryAt:new Date(apiCooldownUntil).toISOString()};
+  const activeClubs = (store.clubs || []).filter(club => !club.archivedAt);
+  if (!activeClubs.length) return {ok:true, skipped:true, reason:'NO_CLUBS'};
+  clubSyncInProgress = true;
+  const results = [];
+  try {
+    for (const club of activeClubs) {
+      results.push(await refreshStoredClub(club.id));
+      if (Date.now() < apiCooldownUntil) break;
+    }
+    lastClubSyncAt = nowISO();
+    const failed = results.filter(result => !result.ok);
+    lastClubSyncError = failed.length ? `${failed.length} clube(s) não foram atualizados: ${failed[0].error || failed[0].reason}.` : null;
+    return {ok:failed.length===0, updated:results.filter(result=>result.ok).length, failed:failed.length, results};
+  } finally {
+    clubSyncInProgress = false;
+  }
+}
+
 async function fetchPlayer(tag,forceFresh=false){
   const normalized=cleanTag(tag);
   if(!tagIsValid(normalized))throw httpError(400,'Tag inválida. Confira os caracteres e tente novamente.');
@@ -716,12 +817,12 @@ async function refreshMember(member){
 await initStore();
 await initRoster();
 const expiryTimer=setInterval(()=>expireAbandonedReservations().catch(e=>console.error('[STAR PARK] Falha ao expirar reservas:',fmtError(e))),10*60*1000);expiryTimer.unref();
-if(API_TOKEN_VALID){const firstPlayerSync=setTimeout(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização inicial falhou:',fmtError(e))),5000);firstPlayerSync.unref();const playerSyncTimer=setInterval(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização dos membros falhou:',fmtError(e))),PLAYER_SYNC_INTERVAL_MS);playerSyncTimer.unref();}
+if(API_TOKEN_VALID){const firstPlayerSync=setTimeout(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização inicial falhou:',fmtError(e))),5000);firstPlayerSync.unref();const playerSyncTimer=setInterval(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização dos membros falhou:',fmtError(e))),PLAYER_SYNC_INTERVAL_MS);playerSyncTimer.unref();const firstClubSync=setTimeout(()=>syncAllClubs().catch(e=>console.error('[STAR PARK] Sincronização inicial dos clubes falhou:',fmtError(e))),12000);firstClubSync.unref();const clubSyncTimer=setInterval(()=>syncAllClubs().catch(e=>console.error('[STAR PARK] Sincronização automática dos clubes falhou:',fmtError(e))),CLUB_SYNC_INTERVAL_MS);clubSyncTimer.unref();}
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
   try{
     if(firestoreDb&&url.pathname.startsWith('/api/')&&url.pathname!=='/api/health')await refreshStoreIfNeeded();
-    if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,apiConfigured:API_TOKEN_VALID,brawlerCount:roster.length,catalogSource:rosterSource,catalogCount:roster.length,catalogLastSuccessfulSync:lastSuccessfulSync,catalogLastSyncError:lastSyncError,catalogAutomaticSyncHours:process.env.STAR_PARK_DISABLE_CATALOG_SYNC==='1'?null:CATALOG_SYNC_INTERVAL_HOURS,playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,activeMembers:store.members.filter(m=>m.status==='ACTIVE').length,updatedMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='OK').length,partialMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='PARTIAL').length,staleMembers:store.members.filter(m=>m.status==='ACTIVE'&&['STALE','RATE_LIMITED'].includes(m.apiSyncStatus)).length,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET),storageDriver:STORAGE_DRIVER,storage:{configured:STORAGE_DRIVER==='firestore'?Boolean(firestoreDb):true,revision:store.__firestoreRevision??null,lastWriteAt:lastStorePersistenceAt,lastWriteHadError:Boolean(lastStorePersistenceError)}});
+    if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,apiConfigured:API_TOKEN_VALID,brawlerCount:roster.length,catalogSource:rosterSource,catalogCount:roster.length,catalogLastSuccessfulSync:lastSuccessfulSync,catalogLastSyncError:lastSyncError,catalogAutomaticSyncHours:process.env.STAR_PARK_DISABLE_CATALOG_SYNC==='1'?null:CATALOG_SYNC_INTERVAL_HOURS,playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,activeMembers:store.members.filter(m=>m.status==='ACTIVE').length,updatedMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='OK').length,partialMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='PARTIAL').length,staleMembers:store.members.filter(m=>m.status==='ACTIVE'&&['STALE','RATE_LIMITED'].includes(m.apiSyncStatus)).length,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET),storageDriver:STORAGE_DRIVER,storage:{configured:STORAGE_DRIVER==='firestore'?Boolean(firestoreDb):true,revision:store.__firestoreRevision??null,lastWriteAt:lastStorePersistenceAt,lastWriteHadError:Boolean(lastStorePersistenceError)},clubSync:{registered:(store.clubs||[]).filter(club=>!club.archivedAt).length,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES,lastSyncAt:lastClubSyncAt,lastError:lastClubSyncError,inProgress:clubSyncInProgress}});
     if(req.method==='GET'&&url.pathname==='/api/brawlers')return sendJSON(res,200,{items:roster.map(b=>({...b,status:brawlerState(b.key),representative:memberForBrawler(b.key)?.displayName||null})),count:roster.length,source:rosterSource,lastSuccessfulSync,apiConfigured:API_TOKEN_VALID,catalogApiUrl:'https://api.brawlapi.com/v1/brawlers',lastSyncError});
     if(req.method==='GET'&&url.pathname==='/api/public/summary')return sendJSON(res,200,publicSummary());
     if(req.method==='GET'&&url.pathname==='/api/public/goals'){const active=store.members.filter(m=>m.status==='ACTIVE');const items=(Array.isArray(store.settings.collectiveGoals)?store.settings.collectiveGoals:[]).map(g=>{const current=g.metric==='members'?active.length:(active.length&&active.every(m=>validNumber(m.currentTrophies))?active.reduce((sum,m)=>sum+Number(m.currentTrophies),0):null);return {...g,current,progress:current===null?null:Math.min(100,Math.round(current/Math.max(1,Number(g.target))*100))};});return sendJSON(res,200,{items});}
@@ -795,6 +896,75 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
     if(req.method==='POST'&&url.pathname==='/api/member/event-registration'){checkCsrf(req);requirePermission(user,'member.self');const body=await bodyJSON(req);const event=store.events.find(e=>e.id===body.eventId&&e.status==='PUBLISHED');if(!event)throw httpError(404,'Evento não encontrado.');await mutate(()=>{event.registrations=event.registrations||[];if(event.registrations.includes(user.memberId))return;if(event.limit&&event.registrations.length>=event.limit)throw httpError(409,'As vagas deste evento foram preenchidas.');event.registrations.push(user.memberId);audit(user,'Inscrição em evento',event.title);});return sendJSON(res,200,{ok:true});}
     if(req.method==='POST'&&url.pathname==='/api/member/event-registration/cancel'){checkCsrf(req);requirePermission(user,'member.self');const body=await bodyJSON(req);const event=store.events.find(e=>e.id===body.eventId&&e.status==='PUBLISHED');if(!event)throw httpError(404,'Evento nao encontrado.');await mutate(()=>{event.registrations=Array.isArray(event.registrations)?event.registrations:[];event.registrations=event.registrations.filter(id=>id!==user.memberId);audit(user,'Cancelamento de inscricao em evento',event.title);});return sendJSON(res,200,{ok:true});}
     if(url.pathname.startsWith('/api/admin/')){
+
+       if(req.method==='GET'&&url.pathname==='/api/admin/clubs'){
+        requirePermission(user,'clubs.read');
+        const activeClubs=(store.clubs||[]).filter(club=>!club.archivedAt);
+        const activeMembers=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt);
+        const activeByTag=new Map(activeMembers.map(member=>[cleanTag(member.playerTag),member]).filter(([tag])=>tag));
+        const applicationsById=new Map(store.applications.map(application=>[application.id,application]));
+        const canReadPhones=hasPermission(user,'applications.phone'),clubTagSet=new Set();
+        const items=activeClubs.map(club=>{
+          const currentMembers=Array.isArray(club.members)?club.members:[];
+          const members=currentMembers.map(player=>{
+            const tag=cleanTag(player.tag);if(tag)clubTagSet.add(tag);
+            const linked=activeByTag.get(tag)||null;
+            const application=linked?(applicationsById.get(linked.applicationId)||store.applications.find(item=>cleanTag(item.playerTag)===tag)||null):null;
+            return {...player,registered:Boolean(linked),starParkMember:linked?{
+              displayName:safeText(linked.displayName,80)||'Membro',
+              brawlerName:safeText(linked.representedBrawlerName,80)||null,
+              contactPhone:canReadPhones?safeText(application?.phone,32)||null:null,
+            }:null};
+          });
+          return {...club,members,memberCount:currentMembers.length,memberCapacity:30,vacancies:Math.max(0,30-currentMembers.length)};
+        });
+        const siteMembersWithoutClub=activeMembers.filter(member=>!clubTagSet.has(cleanTag(member.playerTag))).map(member=>({
+          id:member.id,displayName:member.displayName,playerTag:member.playerTag,
+          trophies:validNumber(member.currentTrophies)?Number(member.currentTrophies):null,
+          brawlerName:member.representedBrawlerName||null,
+        }));
+        const allClubMembers=items.flatMap(club=>club.members);
+        const uniqueClubTags=new Set(allClubMembers.map(member=>cleanTag(member.tag)).filter(Boolean));
+        const summary={
+          clubs:items.length,
+          members:uniqueClubTags.size,
+          registeredMembers:new Set(allClubMembers.filter(member=>member.registered).map(member=>cleanTag(member.tag))).size,
+          unregisteredMembers:new Set(allClubMembers.filter(member=>!member.registered).map(member=>cleanTag(member.tag))).size,
+          siteMembersWithoutClub:siteMembersWithoutClub.length,
+          totalTrophies:items.reduce((sum,club)=>sum+(validNumber(club.trophies)?Number(club.trophies):0),0),
+          availableSpots:items.reduce((sum,club)=>sum+Math.max(0,30-(Number(club.memberCount)||0)),0),
+        };
+        const exitHistory=(store.clubExitArchive||[]).slice().sort((a,b)=>String(b.leftAt).localeCompare(String(a.leftAt))).slice(0,500);
+        return sendJSON(res,200,{items,summary,siteMembersWithoutClub,exitHistory,generatedAt:nowISO(),sync:{
+          apiConfigured:API_TOKEN_VALID,inProgress:clubSyncInProgress,lastSyncAt:lastClubSyncAt,lastError:lastClubSyncError,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES,
+        }});
+       }
+       if(req.method==='POST'&&url.pathname==='/api/admin/clubs/sync'){
+        checkCsrf(req);requirePermission(user,'clubs.write');
+        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no Render antes de atualizar a Rede de Clubes.');
+        if(clubSyncInProgress)throw httpError(409,'A atualização da Rede de Clubes já está em andamento.');
+        if(!(store.clubs||[]).some(club=>!club.archivedAt))throw httpError(400,'Cadastre pelo menos um clube antes de atualizar.');
+        if(Date.now()<apiCooldownUntil)throw httpError(429,'A API oficial está em pausa de segurança. Aguarde a liberação antes de atualizar os clubes.');
+        syncAllClubs().then(result=>console.log('[STAR PARK] Atualização manual da Rede de Clubes finalizada:',result)).catch(error=>console.error('[STAR PARK] Atualização manual da Rede de Clubes falhou:',fmtError(error)));
+        await mutate(()=>audit(user,'Atualização manual da Rede de Clubes','Solicitada pelo painel administrativo.'));
+        return sendJSON(res,202,{ok:true,queued:true,message:'Atualização dos clubes iniciada. A lista será substituída pela versão atual e as saídas serão arquivadas.'});
+       }
+       if(req.method==='POST'&&url.pathname==='/api/admin/clubs'){
+        checkCsrf(req);requirePermission(user,'clubs.write');
+        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no Render antes de cadastrar clubes.');
+        const body=await bodyJSON(req,3000),tag=cleanTag(body.tag);
+        if(!tagIsValid(tag))throw httpError(400,'Informe uma tag de clube válida do Brawl Stars.');
+        if((store.clubs||[]).some(club=>cleanTag(club.tag)===tag))throw httpError(409,'Este clube já está cadastrado na Rede de Clubes.');
+        const latest=await fetchOfficialClub(tag),capturedAt=nowISO();
+        const club={id:id(),...latest,createdAt:capturedAt,updatedAt:capturedAt,lastSyncedAt:capturedAt,lastAttemptAt:capturedAt,lastSyncError:null,
+          trophyHistory:validNumber(latest.trophies)?[{trophies:Number(latest.trophies),capturedAt,delta:null,direction:'initial'}]:[]};
+        await mutate(()=>{
+          if((store.clubs||[]).some(item=>cleanTag(item.tag)===tag))throw httpError(409,'Este clube já foi cadastrado por outro administrador.');
+          store.clubs.unshift(club);
+          audit(user,'Clube adicionado à Rede de Clubes',`${club.name} • #${club.tag} • ${club.memberCount}/30`);
+        });
+        return sendJSON(res,201,{ok:true,club});
+       }
        if(req.method==='GET'&&url.pathname==='/api/admin/monitoring'){
         requirePermission(user,'members.read');requirePermission(user,'applications.phone');
         const items=store.members.filter(member=>!member.hiddenAt).map(member=>{

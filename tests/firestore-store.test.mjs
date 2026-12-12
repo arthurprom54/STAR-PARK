@@ -92,7 +92,7 @@ class FakeFirestore {
 
 const makeStore = () => ({
   users: [], applications: [], members: [], events: [], announcements: [], audit: [],
-  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [],
+  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],
   settings: { recruitmentOpen: true, recruitmentClosedMessage: 'Inscrições fechadas.', reservationHours: 72 },
 });
 

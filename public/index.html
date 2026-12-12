@@ -6,7 +6,7 @@
   <title>STAR PARK — A arena é nossa!</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&family=Fredoka:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="starpark-next.css?v=6.1.7">
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="starpark-next.css?v=6.2.0">
 </head>
 <body>
 <div class="app-shell">
@@ -41,6 +41,7 @@
       <button class="nav-item" data-page="admin-applications"><span>▣</span>Candidaturas <em id="pendingCount">0</em></button>
       <button class="nav-item" data-page="admin-members"><span>♟</span>Gestão de membros</button>
       <button class="nav-item" data-page="admin-monitor"><span>▥</span>Monitoramento de membros</button>
+      <button class="nav-item" data-page="admin-clubs"><span>♧</span>Rede de Clubes</button>
       <button class="nav-item" data-page="admin-member-accounts"><span>♙</span>Contas de membros <em id="pendingAccountCount">0</em></button>
       <button class="nav-item" data-page="admin-brawlers"><span>✦</span>Gestão de Brawlers</button>
       <button class="nav-item" data-page="admin-events"><span>◷</span>Eventos</button>
@@ -121,6 +122,21 @@
       <section class="page" id="page-admin-gate"><div class="page-intro"><div><span class="kicker">CENTRAL DE COMANDO</span><h1>Administração <em>Star Park.</em></h1><p>Gestão operacional, recrutamento, membros e segurança da House.</p></div><div class="round-stamp stamp-orange"><b>HQ</b><small>ADMIN<br>ACCESS</small></div></div><div class="auth-layout"><div class="auth-art admin-art"><span>⚙</span><b>CONTROLE<br>DA <em>ARENA.</em></b><small>Acesso restrito à equipe autorizada.</small></div><form id="adminLoginForm" class="form-card auth-card"><span class="kicker">ACESSO ADMINISTRATIVO</span><h3>Identifique-se</h3><label>Nome de usuário<input type="text" name="identifier" required autocomplete="username" placeholder="Usuário administrativo"></label><label>Senha<input type="password" name="password" required autocomplete="current-password" placeholder="Sua senha administrativa"></label><button class="btn btn-yellow btn-block" type="submit">ACESSAR PAINEL <b>↗</b></button><div class="form-feedback" id="adminLoginFeedback" role="status"></div><p class="auth-help">Não existe senha padrão. A primeira conta OWNER é configurada pelo responsável no servidor, através de variáveis de ambiente.</p></form></div></section>
       <section class="page" id="page-admin-home"><div class="page-intro"><div><span class="kicker">VISÃO OPERACIONAL</span><h1>Central de <em>comando.</em></h1><p>Resumo da operação e alertas que precisam de atenção.</p></div><button class="btn btn-outline" data-action="logout">SAIR DA ADMINISTRAÇÃO</button></div><div id="adminOverview" class="admin-overview"></div></section>
       <section class="page" id="page-admin-monitor"><div class="page-intro"><div><span class="kicker">VISÃO COMPLETA DOS JOGADORES</span><h1>Monitoramento de <em>membros.</em></h1><p>Trofeus, evolução registrada, atividade, coleção, faixa etária, contatos e alertas. Informações privadas restritas à equipe.</p></div><button class="btn btn-outline" id="spMonitorRefresh" type="button">ATUALIZAR DADOS ↻</button></div><div id="spAdminMemberMonitoring" class="sp-member-monitoring"></div></section>
+      <section class="page" id="page-admin-clubs">
+        <div class="page-intro"><div><span class="kicker">CENTRAL DE CLUBES OFICIAIS</span><h1>Rede de <em>Clubes.</em></h1><p>Acompanhe clubes, integrantes, troféus, vagas, cadastros Star Park e saídas detectadas pela API.</p></div><button class="btn btn-outline" id="clubRefresh" type="button">ATUALIZAR CLUBES ↻</button></div>
+        <div class="sp-club-status-strip"><b id="clubSyncStatus">AGUARDANDO DADOS</b><span id="clubSyncNote">As consultas automáticas respeitam o intervalo de segurança da API.</span></div>
+        <div id="clubOverview" class="admin-overview sp-club-overview"></div>
+        <div class="sp-club-add-panel"><div><span class="kicker">ADICIONAR UM CLUBE</span><h3>Conectar clube oficial</h3><p>Informe a tag. Nome, emblema, descrição, tipo, troféus e integrantes serão carregados pela API oficial.</p></div><form id="clubForm"><label>Tag do clube<input name="tag" required maxlength="16" autocapitalize="characters" placeholder="#ABC123"></label><button class="btn btn-yellow" type="submit">ADICIONAR CLUBE</button><div id="clubFormFeedback" class="form-feedback"></div></form></div>
+        <div class="game-panel sp-club-network-panel"><div class="panel-head"><div><span class="kicker">EVOLUÇÃO DA REDE</span><h3>Troféus: crescimento e queda</h3></div><span class="status-tag">GRÁFICO DE LINHA</span></div><div id="clubNetworkChart"></div></div>
+        <div class="sp-club-section-head"><div><span class="kicker">DADOS DA API</span><h3>Clubes cadastrados</h3></div><small>A lista de integrantes é substituída em cada atualização; as saídas ficam no histórico separado.</small></div>
+        <div id="clubList" class="sp-club-grid"></div>
+        <div class="sp-club-secondary-grid">
+          <section class="game-panel"><div class="panel-head"><div><span class="kicker">CONFERÊNCIA DE VÍNCULOS</span><h3>Membros Star Park fora dos clubes</h3></div></div><div id="clubOutsideList" class="sp-club-simple-list"></div></section>
+          <section class="game-panel"><div class="panel-head"><div><span class="kicker">HISTÓRICO DE MOVIMENTAÇÃO</span><h3>Jogadores que saíram</h3></div></div><div id="clubExitList" class="sp-club-simple-list"></div></section>
+        </div>
+        <details class="sp-club-export-tools"><summary>Ferramentas administrativas <small>Relação consolidada para conferência</small></summary><div><p>Lista por clube com nome, tag, troféus, cargo, Brawler representante e telefone quando houver permissão. Somente jogadores sem cadastro recebem esse aviso.</p><button class="btn btn-outline" id="clubRosterExport" type="button">GERAR RELAÇÃO DOS CLUBES</button><span id="clubRosterExportSummary"></span><div id="clubRosterExportFeedback" class="form-feedback"></div></div></details>
+        <div class="form-feedback" id="clubSyncFeedback" role="status"></div>
+      </section>
       <section class="page" id="page-admin-applications"><div class="page-intro"><div><span class="kicker">PROCESSO SELETIVO</span><h1>Fila de <em>candidaturas.</em></h1><p>Analise inscrições, acompanhe reservas e confirme a entrada no WhatsApp.</p></div><span class="round-stamp"><b id="applicationTotal">0</b><small>INSCRIÇÕES</small></span></div><div class="toolbar"><label class="search-control"><span>⌕</span><input id="applicationSearch" type="search" placeholder="Buscar nome, nickname ou tag..."></label><select id="applicationStatusFilter"><option value="all">Todos os status</option><option>PENDING</option><option>IN_REVIEW</option><option>NEEDS_INFORMATION</option><option>APPROVED</option><option>AWAITING_WHATSAPP</option><option>ACTIVE</option><option>REJECTED</option><option>CANCELLED</option></select></div><div id="applicationList" class="admin-list"></div></section>
       <section class="page" id="page-admin-members"><div class="page-intro"><div><span class="kicker">ROSTER OFICIAL DA HOUSE</span><h1>Gestão de <em>membros.</em></h1><p>Cadastre por tag, consulte a API e ative apenas após confirmar a entrada no WhatsApp.</p></div><span class="round-stamp"><b id="adminMemberCount">0</b><small>MEMBROS</small></span></div><div class="sp-roster-export-panel">
   <div class="sp-roster-export-copy">
@@ -156,6 +172,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="app.js?v=6.1.8" defer></script>
+<script src="app.js?v=6.2.0" defer></script>
 <script src="starpark-next.js" defer></script>
 </body></html>
