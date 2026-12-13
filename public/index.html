@@ -6,7 +6,7 @@
   <title>STAR PARK — A arena é nossa!</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&family=Fredoka:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="starpark-next.css?v=6.2.0">
+  <link rel="stylesheet" href="styles.css?v=6.3.0"><link rel="stylesheet" href="starpark-next.css?v=6.3.0">
 </head>
 <body>
 <div class="app-shell">
@@ -21,6 +21,7 @@
       <button class="nav-item" data-page="brawlers"><span>✦</span>Brawlers <em id="navBrawlerCount">—</em></button>
       <button class="nav-item" data-page="rankings"><span>♛</span>Rankings</button>
       <button class="nav-item" data-page="statistics"><span>▥</span>Estatísticas</button>
+      <button class="nav-item" data-page="clubs"><span>♧</span>Rede de Clubes</button>
       <div class="nav-label">ACONTECE NA HOUSE</div>
       <button class="nav-item" data-page="events"><span>◷</span>Eventos</button>
       <button class="nav-item" data-page="announcements"><span>▤</span>Comunicados</button>
@@ -38,9 +39,10 @@
     <nav class="side-nav area-nav" id="adminNav" aria-label="Área administrativa">
       <div class="nav-label">PAINEL DE CONTROLE</div>
       <button class="nav-item active" data-page="admin-home"><span>⌂</span>Dashboard</button>
-      <button class="nav-item" data-page="admin-applications"><span>▣</span>Candidaturas <em id="pendingCount">0</em></button>
-      <button class="nav-item" data-page="admin-members"><span>♟</span>Gestão de membros</button>
-      <button class="nav-item" data-page="admin-monitor"><span>▥</span>Monitoramento de membros</button>
+      <div class="nav-label">CENTRAL DE MEMBROS</div>
+      <button class="nav-item" data-page="admin-applications" id="navAdminApplications"><span>▣</span>Candidaturas <em id="pendingCount">0</em></button>
+      <button class="nav-item" data-page="admin-members"><span>♟</span>Membros ativos</button>
+      <button class="nav-item" data-page="admin-monitor"><span>▥</span>Monitoramento e histórico</button>
       <button class="nav-item" data-page="admin-clubs"><span>♧</span>Rede de Clubes</button>
       <button class="nav-item" data-page="admin-member-accounts"><span>♙</span>Contas de membros <em id="pendingAccountCount">0</em></button>
       <button class="nav-item" data-page="admin-brawlers"><span>✦</span>Gestão de Brawlers</button>
@@ -85,6 +87,17 @@
 
       <!-- PUBLIC: STATISTICS -->
       <section class="page" id="page-statistics"><div class="page-intro"><div><span class="kicker">INTELIGÊNCIA DA HOUSE</span><h1>Números que contam <em>histórias.</em></h1><p>Indicadores somados dos membros ativos, usando dados de perfil e batalhas que a API oficial disponibiliza.</p></div><div class="round-stamp stamp-purple"><b>DATA</b><small>HUB<br>SP</small></div></div><div class="stats-explainer"><b>Como os indicadores são calculados?</b><p>Troféus, recordes, níveis, vitórias e coleção de Brawlers vêm dos perfis oficiais. Uso de Brawlers, modos e resultados observados vêm das batalhas que o Star Park conseguiu registrar. A Supercell não oferece um histórico vitalício completo de partidas pela API pública e informa que uma nova batalha pode levar até 30 minutos para aparecer no Battle Log; por isso, essas métricas são identificadas como partidas observadas desde a ativação da coleta e não são instantâneas.</p></div><div class="metric-grid three-metrics"><article class="metric-card metric-gold"><div class="metric-top"><span>TROFÉUS TOTAIS</span><b>🏆</b></div><strong id="analyticsTotal">—</strong><small>Soma dos membros ativos</small></article><article class="metric-card metric-purple"><div class="metric-top"><span>BRAWLER MAIS USADO</span><b>⚡</b></div><strong class="word-stat" id="analyticsUsed">—</strong><small id="analyticsUsedDetail">Partidas observadas</small></article><article class="metric-card metric-blue"><div class="metric-top"><span>MAIOR SOMA DE TROFÉUS</span><b>✦</b></div><strong class="word-stat" id="analyticsTrophyBrawler">—</strong><small>Troféus por Brawler nos perfis ativos</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>VITÓRIAS OFICIAIS</span><b>🏅</b></div><strong id="analyticsWins">—</strong><small>3x3 + Solo + Duo</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS 3X3</span><b>⚔</b></div><strong id="analytics3v3">—</strong><small>Contador do perfil oficial</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS SOLO / DUO</span><b>◈</b></div><strong id="analyticsSoloDuo">—</strong><small>Contadores dos perfis oficiais</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>MÉDIA DE TROFÉUS</span><b>📈</b></div><strong id="analyticsAverage">—</strong><small>Por perfil sincronizado</small></article><article class="metric-card"><div class="metric-top"><span>BRAWLERS DESBLOQUEADOS</span><b>♟</b></div><strong id="analyticsBrawlers">—</strong><small>Soma das coleções dos membros</small></article><article class="metric-card"><div class="metric-top"><span>PARTIDAS OBSERVADAS</span><b>🎮</b></div><strong id="analyticsBattles">—</strong><small>Histórico próprio, sem duplicatas</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>MAIOR RECORDE NO ROSTER</span><b>🏆</b></div><strong id="analyticsHighest">—</strong><small>Maior marca pessoal dos membros</small></article><article class="metric-card"><div class="metric-top"><span>NÍVEL MÉDIO DE EXPERIÊNCIA</span><b>★</b></div><strong id="analyticsXpLevel">—</strong><small>Perfis com dados completos</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS OBSERVADAS</span><b>⚔</b></div><strong id="analyticsObservedWins">—</strong><small>Nas partidas registradas pelo Star Park</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>DERROTAS OBSERVADAS</span><b>◇</b></div><strong id="analyticsObservedLosses">—</strong><small>Battle Logs capturados</small></article><article class="metric-card"><div class="metric-top"><span>EMPATES OBSERVADOS</span><b>＝</b></div><strong id="analyticsObservedDraws">—</strong><small>Battle Logs capturados</small></article><article class="metric-card"><div class="metric-top"><span>PERFIS COM DADOS</span><b>◉</b></div><strong id="analyticsProfileCoverage">—</strong><small>Perfis com consulta oficial armazenada</small></article></div><div class="two-col"><article class="game-panel"><div class="panel-head"><div><span class="kicker">DISTRIBUIÇÃO</span><h3>Troféus por Brawler</h3></div></div><div id="trophyBrawlerChart" class="bar-chart"><div class="empty-box small-empty">Sem dados agregados ainda.</div></div></article><article class="game-panel"><div class="panel-head"><div><span class="kicker">PARTIDAS OBSERVADAS</span><h3>Brawlers mais utilizados</h3></div></div><div id="usageChart" class="bar-chart"><div class="empty-box small-empty">Sem Battle Logs disponíveis ainda.</div></div></article></div><article class="game-panel"><div class="panel-head"><div><span class="kicker">MODOS DE JOGO</span><h3>Modos registrados</h3></div></div><div id="modeChart" class="bar-chart"><div class="empty-box small-empty">Sem partidas observadas ainda.</div></div></article><p class="footnote" id="analyticsCoverageNote">A coleta automática é feita pelo servidor a cada 60 segundos por padrão, respeitando a capacidade e os limites retornados pela API. Dados parciais são identificados e nunca são tratados como zero.</p></section>
+
+      <!-- PUBLIC: REDE DE CLUBES (6.3.0) -->
+      <section class="page" id="page-clubs">
+        <div class="page-intro"><div><span class="kicker">CLUBES OFICIAIS DA HOUSE</span><h1>Rede de <em>Clubes.</em></h1><p>Clubes conectados da Star Park, integrantes, troféus e vagas — dados sincronizados com a API oficial do Brawl Stars.</p></div><button class="btn btn-outline" id="publicClubRefresh" type="button">ATUALIZAR CLUBES ↻</button></div>
+        <div class="sp-club-status-strip"><b id="publicClubSyncStatus">AGUARDANDO DADOS</b><span id="publicClubSyncNote">Carregando a Rede de Clubes…</span></div>
+        <div id="publicClubOverview" class="admin-overview sp-club-overview"></div>
+        <div class="game-panel sp-club-network-panel"><div class="panel-head"><div><span class="kicker">EVOLUÇÃO DA REDE</span><h3>Troféus: crescimento e queda</h3></div><span class="status-tag">GRÁFICO DE LINHA</span></div><div id="publicClubNetworkChart"><div class="sp-club-chart-empty">Carregando histórico…</div></div></div>
+        <div class="sp-club-section-head"><div><span class="kicker">DADOS DA API</span><h3>Clubes conectados</h3></div><small>Integrantes ordenados por troféus. Toque em um clube para ver a lista completa.</small></div>
+        <div id="publicClubList" class="sp-club-grid"><div class="empty-box"><b>Carregando clubes…</b><p>Buscando os dados mais recentes da Rede de Clubes.</p></div></div>
+        <div class="form-feedback" id="publicClubFeedback" role="status"></div>
+      </section>
 
       <!-- PUBLIC: EVENTS -->
       <section class="page" id="page-events"><div class="page-intro"><div><span class="kicker">CALENDÁRIO DA ARENA</span><h1>Eventos & <em>desafios.</em></h1><p>Treinos, campeonatos internos, amistosos e metas coletivas.</p></div><div class="round-stamp stamp-orange"><b>GO!</b><small>PLAY<br>TOGETHER</small></div></div><div id="starparkPublicGoals" class="game-panel sp-goals-panel"><div class="panel-head"><div><span class="kicker">OBJETIVOS DA COMUNIDADE</span><h3>Metas coletivas</h3></div></div><div id="spPublicGoalsList" class="sp-goals-grid">Carregando metas...</div></div><div id="publicEventList" class="event-grid"><div class="empty-box"><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div></div></section>
@@ -138,7 +151,7 @@
         <div class="form-feedback" id="clubSyncFeedback" role="status"></div>
       </section>
       <section class="page" id="page-admin-applications"><div class="page-intro"><div><span class="kicker">PROCESSO SELETIVO</span><h1>Fila de <em>candidaturas.</em></h1><p>Analise inscrições, acompanhe reservas e confirme a entrada no WhatsApp.</p></div><span class="round-stamp"><b id="applicationTotal">0</b><small>INSCRIÇÕES</small></span></div><div class="toolbar"><label class="search-control"><span>⌕</span><input id="applicationSearch" type="search" placeholder="Buscar nome, nickname ou tag..."></label><select id="applicationStatusFilter"><option value="all">Todos os status</option><option>PENDING</option><option>IN_REVIEW</option><option>NEEDS_INFORMATION</option><option>APPROVED</option><option>AWAITING_WHATSAPP</option><option>ACTIVE</option><option>REJECTED</option><option>CANCELLED</option></select></div><div id="applicationList" class="admin-list"></div></section>
-      <section class="page" id="page-admin-members"><div class="page-intro"><div><span class="kicker">ROSTER OFICIAL DA HOUSE</span><h1>Gestão de <em>membros.</em></h1><p>Cadastre por tag, consulte a API e ative apenas após confirmar a entrada no WhatsApp.</p></div><span class="round-stamp"><b id="adminMemberCount">0</b><small>MEMBROS</small></span></div><div class="sp-roster-export-panel">
+      <section class="page" id="page-admin-members"><div class="page-intro"><div><span class="kicker">CENTRAL DE MEMBROS · ROSTER OFICIAL</span><h1>Membros <em>ativos.</em></h1><p>Consulte cada membro com tag, Brawler representante, troféus, faixa etária, telefone e situação da conta. Cadastre novos membros pelo formulário.</p></div><span class="round-stamp"><b id="adminMemberCount">0</b><small>ATIVOS</small></span></div><div class="toolbar sp-member-toolbar"><label class="search-control"><span>⌕</span><input id="adminMemberSearch" type="search" placeholder="Buscar por nome, nickname ou tag"></label><label class="filter-control"><span>Situação</span><select id="adminMemberStatusFilter"><option value="ACTIVE" selected>Ativos</option><option value="SUSPENDED">Suspensos</option><option value="LEFT">Participação encerrada</option><option value="all">Todos</option></select></label><button class="btn btn-outline" id="openApplicationHistory" type="button">HISTÓRICO DE CANDIDATURAS</button></div><div class="sp-roster-export-panel">
   <div class="sp-roster-export-copy">
     <span class="kicker">CONFERÊNCIA DO GRUPO</span>
     <h3>Relação oficial de membros</h3>
@@ -172,6 +185,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="app.js?v=6.2.1" defer></script>
-<script src="starpark-next.js" defer></script>
+<script src="app.js?v=6.3.0" defer></script>
+<script src="starpark-next.js?v=6.3.0" defer></script>
 </body></html>
