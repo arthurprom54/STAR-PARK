@@ -1111,3 +1111,18 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .admin-list{max-height:none!important;overflow:visible!important}
  .kicker{color:#3d6a8a!important}
 }
+/* 6.3.0 r5: topo mobile sem transbordar */
+@media(max-width:640px){
+ .topbar{overflow:visible}
+ .topbar-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+ .crumb{display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;min-width:0}
+ .crumb strong{overflow:hidden;text-overflow:ellipsis}
+ .season-pill{display:none!important}
+ .api-pill span{display:none}
+ .api-pill{padding:6px!important}
+ .topbar-right{flex:0 0 auto;gap:6px}
+ .top-access-btn,.top-logout-btn{padding:8px 10px!important;font-size:12px!important;white-space:nowrap}
+ .top-avatar{flex:0 0 auto}
+ .refresh-btn{display:none!important}
+ html,body{overflow-x:hidden}
+}
