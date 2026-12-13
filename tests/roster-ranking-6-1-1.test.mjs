@@ -9,7 +9,8 @@ test('exportação contém apenas estados solicitados e protege os telefones',as
   const route=server.slice(server.indexOf("url.pathname==='/api/admin/member-roster-export'"),server.indexOf("url.pathname==='/api/admin/members'"));
   assert.match(route,/requirePermission\(user,'members\.read'\)/);
   assert.match(route,/requirePermission\(user,'applications\.phone'\)/);
-  assert.match(route,/\['ACTIVE','SUSPENDED','LEFT'\]/);
+  assert.match(route,/\['ACTIVE','SUSPENDED'\]/);
+  assert.match(route,/member\.status==='LEFT'/);
   assert.match(route,/!member\.hiddenAt/);
   assert.match(route,/application\?\.phone/);
 });
