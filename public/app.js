@@ -25,7 +25,7 @@ function setPage(name){
  $('#crumb').textContent=active?.textContent.trim().toUpperCase()||name.toUpperCase();
  $('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');
  window.scrollTo({top:0,behavior:'smooth'});
- if(name==='admin-clubs'&&auth.user)loadClubData(true);
+ if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();
 }
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
 document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
@@ -530,14 +530,91 @@ async function loadClubData(silent=false){
  if(!auth.user||!userHasRole('ADMIN'))return;
  try{
   const data=await api('/api/admin/clubs');
-  clubData={...data,items:Array.isArray(data.items)?data.items:[],siteMembersWithoutClub:Array.isArray(data.siteMembersWithoutClub)?data.siteMembersWithoutClub:[],exitHistory:Array.isArray(data.exitHistory)?data.exitHistory:[]};
-  renderClubPage();
+  applyClubData(data,true);
  }catch(error){
   if(!silent)toast(error.message);
   const target=$('#clubList');
   if(target)target.innerHTML='<div class="empty-box"><b>Não foi possível carregar a Rede de Clubes.</b><p>Confira a conexão e tente atualizar novamente.</p></div>';
  }
 }
+function clubDataSignature(data){
+  return JSON.stringify({
+    items:Array.isArray(data.items)?data.items:[],
+    summary:data.summary||{},
+    siteMembersWithoutClub:Array.isArray(data.siteMembersWithoutClub)?data.siteMembersWithoutClub:[],
+    exitHistory:Array.isArray(data.exitHistory)?data.exitHistory:[],
+    sync:data.sync||{},
+  });
+}
+function applyClubData(data,force=false){
+  const normalized={
+    ...data,
+    items:Array.isArray(data.items)?data.items:[],
+    siteMembersWithoutClub:Array.isArray(data.siteMembersWithoutClub)?data.siteMembersWithoutClub:[],
+    exitHistory:Array.isArray(data.exitHistory)?data.exitHistory:[],
+  };
+  const signature=clubDataSignature(normalized);
+  const changed=force||signature!==clubData._signature;
+  clubData={...normalized,_signature:signature};
+  if(changed&&currentPage==='admin-clubs')renderClubPage();
+  return changed;
+}
+
+let clubSyncMonitorTimer=null;
+let clubSyncPollRunning=false;
+async function pollClubData(){
+  if(currentPage!=='admin-clubs'||document.visibilityState!=='visible'||!auth.user||!userHasRole('ADMIN')||clubSyncPollRunning)return;
+  clubSyncPollRunning=true;
+  try{
+    const data=await api('/api/admin/clubs');
+    if(currentPage==='admin-clubs')applyClubData(data,false);
+  }catch(error){
+    // Uma falha temporária não apaga os dados que já estão na tela.
+  }finally{
+    clubSyncPollRunning=false;
+  }
+}
+function startClubSyncMonitor(){
+  if(clubSyncMonitorTimer)return;
+  clubSyncMonitorTimer=setInterval(()=>{void pollClubData();},8000);
+}
+function stopClubSyncMonitor(){
+  if(clubSyncMonitorTimer){clearInterval(clubSyncMonitorTimer);clubSyncMonitorTimer=null;}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&currentPage==='admin-clubs')void pollClubData();
+});
+
+async function waitForClubSync(previousSyncAt,timeoutMs=180000){
+  const deadline=Date.now()+timeoutMs;
+  let observedInProgress=false;
+  let consecutiveIdleReads=0;
+  let latest=null;
+  let lastReadError=null;
+  while(Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    try{
+      latest=await api('/api/admin/clubs');
+      lastReadError=null;
+      applyClubData(latest,false);
+      if(latest.sync&&latest.sync.inProgress){
+        observedInProgress=true;
+        consecutiveIdleReads=0;
+        continue;
+      }
+      consecutiveIdleReads+=1;
+      if(observedInProgress||latest.sync?.lastSyncAt!==previousSyncAt||consecutiveIdleReads>=3){
+        applyClubData(latest,true);
+        return {completed:true,data:latest};
+      }
+    }catch(error){
+      lastReadError=error;
+    }
+  }
+  if(latest)applyClubData(latest,true);
+  return {completed:false,data:latest,error:lastReadError};
+}
+
 function clubTrendPoints(club){
  return (Array.isArray(club.trophyHistory)?club.trophyHistory:[]).filter(point=>Number.isFinite(Number(point.trophies))).map(point=>({value:Number(point.trophies),label:dateTime(point.capturedAt)}));
 }
@@ -628,8 +705,29 @@ $('#clubForm').addEventListener('submit',async event=>{
 });
 $('#clubRefresh').addEventListener('click',async()=>{
  const button=$('#clubRefresh');button.disabled=true;
- try{const result=await api('/api/admin/clubs/sync',{method:'POST',body:'{}'});setFeedback('#clubSyncFeedback',result.message||'Atualização iniciada.');toast('Atualização dos clubes iniciada.');await loadClubData(true);}
- catch(error){setFeedback('#clubSyncFeedback',error.message,true);}finally{button.disabled=false;}
+ const previousSyncAt=clubData.sync?.lastSyncAt||null;
+ try{
+  try{
+   const result=await api('/api/admin/clubs/sync',{method:'POST',body:'{}'});
+   setFeedback('#clubSyncFeedback',result.message||'Atualização solicitada. Aguardando a API oficial...');
+  }catch(error){
+   if(!/já está em andamento/i.test(error.message))throw error;
+   setFeedback('#clubSyncFeedback','Já existe uma sincronização em andamento. Aguardando a conclusão...');
+  }
+  const outcome=await waitForClubSync(previousSyncAt,180000);
+  if(!outcome.completed){
+   setFeedback('#clubSyncFeedback','A conclusão ainda não foi confirmada. O painel continuará verificando automaticamente; tente novamente mais tarde.',true);
+  }else if(outcome.data?.sync?.lastError){
+   setFeedback('#clubSyncFeedback','A consulta terminou com falha parcial: '+outcome.data.sync.lastError,true);
+  }else{
+   setFeedback('#clubSyncFeedback','Atualização concluída. A lista atual e o histórico foram recarregados.');
+   toast('Rede de Clubes atualizada.');
+  }
+ }catch(error){
+  setFeedback('#clubSyncFeedback',error.message,true);
+ }finally{
+  button.disabled=false;
+ }
 });
 $('#clubRosterExport').addEventListener('click',async()=>{
  try{
