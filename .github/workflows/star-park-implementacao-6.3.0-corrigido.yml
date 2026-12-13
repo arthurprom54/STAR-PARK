@@ -1,0 +1,408 @@
+name: STAR PARK — Implementação 6.3.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-implementacao-6-3-0
+  cancel-in-progress: false
+
+jobs:
+  implementar:
+    name: Aplicar melhorias, testar e salvar no repositório
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      STAR_PARK_DISABLE_CATALOG_SYNC: "1"
+      STAR_PARK_STORAGE_DRIVER: json
+
+    steps:
+      - name: Baixar o código atual
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Aplicar implementação STAR PARK 6.3.0
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+
+          const files = {
+            html: 'public/index.html',
+            app: 'public/app.js',
+            server: 'server.mjs',
+            css: 'public/starpark-next.css',
+            next: 'public/starpark-next.js',
+            pkg: 'package.json',
+          };
+          const source = Object.fromEntries(Object.entries(files).map(([key, path]) => [key, fs.readFileSync(path, 'utf8')]));
+          const changed = [];
+
+          function replaceOnce(key, before, after, label) {
+            const current = source[key];
+            if (current.includes(after)) {
+              console.log(`Já aplicado: ${label}`);
+              return;
+            }
+            const first = current.indexOf(before);
+            if (first < 0 || current.indexOf(before, first + before.length) >= 0) {
+              throw new Error(`Não foi possível localizar, de forma única, o trecho de ${label} em ${files[key]}. Nenhum arquivo foi salvo.`);
+            }
+            source[key] = current.slice(0, first) + after + current.slice(first + before.length);
+            changed.push(`${files[key]} — ${label}`);
+          }
+
+          function insertBefore(key, marker, addition, label, alreadyMarker) {
+            if (source[key].includes(alreadyMarker)) {
+              console.log(`Já aplicado: ${label}`);
+              return;
+            }
+            const index = source[key].indexOf(marker);
+            if (index < 0 || source[key].indexOf(marker, index + marker.length) >= 0) {
+              throw new Error(`Ponto de inserção de ${label} não encontrado de forma única em ${files[key]}.`);
+            }
+            source[key] = source[key].slice(0, index) + addition + source[key].slice(index);
+            changed.push(`${files[key]} — ${label}`);
+          }
+
+          const tabs = (active) => `
+          <div class="sp-central-member-tabs" role="tablist" aria-label="Central de Membros">
+            <button type="button" role="tab" aria-selected="${active === 'admin-applications'}" class="${active === 'admin-applications' ? 'active' : ''}" data-central-page="admin-applications">Candidaturas</button>
+            <button type="button" role="tab" aria-selected="${active === 'admin-members'}" class="${active === 'admin-members' ? 'active' : ''}" data-central-page="admin-members">Membros ativos</button>
+            <button type="button" role="tab" aria-selected="${active === 'admin-monitor'}" class="${active === 'admin-monitor' ? 'active' : ''}" data-central-page="admin-monitor">Monitoramento e histórico</button>
+          </div>`;
+
+          // Navegação pública: Rede de Clubes sem autenticação.
+          replaceOnce(
+            'html',
+            `      <button class="nav-item" data-page="rankings"><span>♛</span>Rankings</button>\n      <button class="nav-item" data-page="statistics"><span>▥</span>Estatísticas</button>`,
+            `      <button class="nav-item" data-page="rankings"><span>♛</span>Rankings</button>\n      <button class="nav-item" data-page="clubs"><span>♧</span>Rede de Clubes</button>\n      <button class="nav-item" data-page="statistics"><span>▥</span>Estatísticas</button>`,
+            'atalho público para a Rede de Clubes'
+          );
+          insertBefore(
+            'html',
+            `      <!-- PUBLIC: STATISTICS -->`,
+            `      <!-- PUBLIC: CLUB NETWORK -->\n      <section class="page" id="page-clubs">\n        <div class="page-intro"><div><span class="kicker">COMUNIDADE DE CLUBES</span><h1>Rede de <em>Clubes.</em></h1><p>Veja os clubes conectados, seus integrantes e a evolução dos troféus. Telefones e informações administrativas permanecem privados.</p></div><button class="btn btn-outline" id="publicClubRefresh" type="button">ATUALIZAR ↻</button></div>\n        <div class="sp-public-club-status" id="publicClubStatus">Carregando dados públicos dos clubes…</div>\n        <div class="admin-overview sp-public-club-overview" id="publicClubOverview"></div>\n        <div class="game-panel sp-club-network-panel"><div class="panel-head"><div><span class="kicker">EVOLUÇÃO DA REDE</span><h3>Troféus: crescimento e queda</h3></div><span class="status-tag">HISTÓRICO REGISTRADO</span></div><div id="publicClubChart"></div></div>\n        <div class="sp-club-section-head"><div><span class="kicker">CLUBES CONECTADOS</span><h3>Clubes da rede</h3></div><small id="publicClubCount">A lista usa dados sincronizados pela API oficial.</small></div>\n        <div id="publicClubList" class="sp-club-grid"><div class="empty-box">Carregando clubes…</div></div>\n      </section>\n\n`,
+            'página pública completa da Rede de Clubes',
+            'id="page-clubs"'
+          );
+          replaceOnce('html',
+            `<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="starpark-next.css?v=6.2.0">`,
+            `<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="starpark-next.css?v=6.3.0">`,
+            'atualização do cache dos estilos'
+          );
+          replaceOnce('html',
+            `<script src="app.js?v=6.2.1" defer></script>\n<script src="starpark-next.js" defer></script>`,
+            `<script src="app.js?v=6.3.0" defer></script>\n<script src="starpark-next.js?v=6.3.0" defer></script>`,
+            'atualização do cache dos scripts'
+          );
+
+          // Central de Membros: uma entrada no menu e abas para as três áreas existentes.
+          replaceOnce('html',
+            `<button class="nav-item" data-page="admin-members"><span>♟</span>Gestão de membros</button>`,
+            `<button class="nav-item" data-page="admin-members"><span>♟</span>Central de Membros</button>`,
+            'nome único da Central de Membros'
+          );
+          replaceOnce('html',
+            `<h1>Gestão de <em>membros.</em></h1>`,
+            `<h1>Central de <em>Membros.</em></h1>`,
+            'título principal da Central de Membros'
+          );
+          insertBefore('html',
+            `<div class="toolbar"><label class="search-control"><span>⌕</span><input id="applicationSearch"`,
+            tabs('admin-applications') + `\n      <div class="toolbar"><label class="search-control"><span>⌕</span><input id="applicationSearch"`,
+            'aba de candidaturas',
+            'data-central-page="admin-applications"'
+          );
+          insertBefore('html',
+            `<div class="sp-roster-export-panel">`,
+            tabs('admin-members') + `\n<div class="sp-roster-export-panel">`,
+            'aba de membros ativos',
+            'data-central-page="admin-members"'
+          );
+          insertBefore('html',
+            `<div id="spAdminMemberMonitoring" class="sp-member-monitoring"></div>`,
+            tabs('admin-monitor') + `\n<div id="spAdminMemberMonitoring" class="sp-member-monitoring"></div>`,
+            'aba de monitoramento e histórico',
+            'data-central-page="admin-monitor"'
+          );
+
+          // App: alternância das abas, carga pública sob demanda e informações de contato na área administrativa.
+          replaceOnce('app',
+            `let clubData={items:[],summary:{},siteMembersWithoutClub:[],exitHistory:[],sync:{}};`,
+            `let clubData={items:[],summary:{},siteMembersWithoutClub:[],exitHistory:[],sync:{}};\nlet publicClubData={items:[],summary:{},sync:{},loadedAt:0};\nlet publicClubLoadRunning=false;`,
+            'estado em cache da Rede de Clubes pública'
+          );
+          replaceOnce('app',
+            `$$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===name));`,
+            `$$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===name));\n $$('[data-central-page]').forEach(button=>{const active=button.dataset.centralPage===name;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));});`,
+            'estado ativo das abas da Central de Membros'
+          );
+          replaceOnce('app',
+            `if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();`,
+            `if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();\n if(name==='clubs')void loadPublicClubs();`,
+            'carregamento da Rede de Clubes ao abrir a página'
+          );
+          replaceOnce('app',
+            `document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});`,
+            `document.addEventListener('click',e=>{const central=e.target.closest('[data-central-page]');if(central){setPage(central.dataset.centralPage);return;}const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});`,
+            'navegação das abas da Central de Membros'
+          );
+          replaceOnce('app',
+            `<small>#\${esc(m.playerTag)} · \${esc(m.representedBrawlerName)} · \${fmt(m.currentTrophies)} troféus</small><small>Baseline: \${fmt(m.baselineTrophies)}`,
+            `<small>#\${esc(m.playerTag)} · \${esc(m.representedBrawlerName)} · \${fmt(m.currentTrophies)} troféus</small><small>Faixa etária: \${esc(app?.ageRange||'Não informada')} · Telefone: \${esc(app?.phone||'Não disponível para este acesso')}</small><small>Baseline: \${fmt(m.baselineTrophies)}`,
+            'faixa etária e telefone no cartão do membro'
+          );
+          replaceOnce('app',
+            `populateMessageRecipients();}`,
+            `populateMessageRecipients();
+            const hasOpenCandidatures=admin.applications.some(item=>['PENDING','IN_REVIEW','NEEDS_INFORMATION','APPROVED','AWAITING_WHATSAPP'].includes(item.status));
+            document.querySelectorAll('[data-central-page="admin-applications"]').forEach(button=>{button.hidden=!hasOpenCandidatures;});
+            if(!hasOpenCandidatures&&currentPage==='admin-applications')setPage('admin-members');
+          }`,
+            'exibição condicional da aba de candidaturas'
+          );
+          replaceOnce('app',
+            `const page=item.dataset.page;const ownerOnly=['admin-team'];`,
+            `const page=item.dataset.page;const centralOnly=['admin-applications','admin-monitor'];const ownerOnly=['admin-team'];`,
+            'menu único para a Central de Membros'
+          );
+          replaceOnce('app',
+            `item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';`,
+            `item.style.display=(centralOnly.includes(page)||(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator))?'none':'';`,
+            'ocultação dos atalhos administrativos duplicados'
+          );
+
+          const publicCode = `
+          async function loadPublicClubs(force=false){
+            if(publicClubLoadRunning)return;
+            if(!force&&publicClubData.loadedAt&&Date.now()-publicClubData.loadedAt<60000){renderPublicClubs();return;}
+            publicClubLoadRunning=true;
+            const status=$('#publicClubStatus');
+            if(status&&!publicClubData.loadedAt)status.textContent='Carregando dados públicos dos clubes…';
+            try{
+              const data=await api('/api/public/clubs');
+              publicClubData={...data,items:Array.isArray(data.items)?data.items:[],summary:data.summary||{},loadedAt:Date.now()};
+              renderPublicClubs();
+            }catch(error){
+              if(status)status.textContent='Não foi possível carregar os clubes agora. Tente atualizar novamente.';
+              if(!publicClubData.loadedAt)$('#publicClubList').innerHTML='<div class="empty-box"><b>Rede de Clubes indisponível.</b><p>Os dados serão exibidos quando o servidor responder.</p></div>';
+            }finally{publicClubLoadRunning=false;}
+          }
+          function renderPublicClubs(){
+            const items=publicClubData.items||[],summary=publicClubData.summary||{},sync=publicClubData.sync||{};
+            const stats=[['CLUBES CONECTADOS',summary.clubs||0],['JOGADORES NOS CLUBES',summary.members||0],['TROFÉUS DA REDE',fmt(summary.totalTrophies||0)],['VAGAS DISPONÍVEIS',summary.availableSpots||0]];
+            $('#publicClubOverview').innerHTML=stats.map(([label,value])=>'<div class="admin-kpi"><small>'+esc(label)+'</small><b>'+value+'</b></div>').join('');
+            $('#publicClubStatus').textContent=sync.lastSyncAt?'Dados sincronizados em '+dateTime(sync.lastSyncAt)+' · atualização automática a cada '+(sync.intervalMinutes||30)+' minutos.':'Clubes cadastrados; a primeira sincronização ainda não foi registrada.';
+            $('#publicClubCount').textContent=items.length+' clube(s) conectados à rede.';
+            $('#publicClubChart').innerHTML=lineChartMarkup(networkClubTrendPoints(items),'Evolução total de troféus da Rede de Clubes');
+            $('#publicClubList').innerHTML=items.length?items.map((club,index)=>{
+              const members=Array.isArray(club.members)?club.members:[],history=Array.isArray(club.trophyHistory)?club.trophyHistory:[];
+              const delta=history.length>1?Number(history.at(-1).trophies)-Number(history.at(-2).trophies):null;
+              const deltaLabel=delta===null?'Histórico em formação':delta>0?'+'+fmt(delta):delta<0?'−'+fmt(Math.abs(delta)):'Sem alteração';
+              const rows=members.slice().sort((a,b)=>(Number(b.trophies)||0)-(Number(a.trophies)||0)).map((member,index)=>'<article class="sp-club-member-row"><span class="sp-club-member-initial">'+(index+1)+'</span><span class="sp-club-member-info"><b>'+esc(member.name||'Jogador')+'</b><small>#'+esc(member.tag||'—')+' · '+fmt(member.trophies)+' troféus · '+esc(clubRoleLabel(member.role))+'</small></span></article>').join('');
+              return '<article class="sp-club-card"><header class="sp-club-card-head"><span class="sp-club-rank-badge">#'+(index+1)+'</span><span class="sp-club-emblem">✦<small>'+(club.badgeId===null?'SP':esc(club.badgeId))+'</small></span><span class="sp-club-title"><b>'+esc(club.name)+'</b><small>#'+esc(club.tag)+' · '+esc(clubTypeLabel(club.type))+'</small></span><span class="sp-club-trophy-total">🏆 '+fmt(club.trophies)+'</span></header><p class="sp-club-description">'+esc(club.description||'Este clube não possui descrição cadastrada.')+'</p><div class="sp-club-facts"><span><b>'+members.length+'/30</b><small>MEMBROS</small></span><span><b>'+Math.max(0,30-members.length)+'</b><small>VAGAS</small></span><span><b>'+fmt(club.requiredTrophies)+'</b><small>MÍN. TROFÉUS</small></span><span><b class="'+(delta>0?'is-up':delta<0?'is-down':'is-flat')+'">'+deltaLabel+'</b><small>VARIAÇÃO RECENTE</small></span></div><div class="sp-club-member-meter"><span style="width:'+Math.min(100,members.length/30*100)+'%"></span></div><details class="sp-club-chart-details"><summary>EVOLUÇÃO DOS TROFÉUS</summary>'+lineChartMarkup(clubTrendPoints(club),'Troféus de '+club.name)+'</details><details class="sp-club-members-details"><summary>INTEGRANTES <em>'+members.length+'</em></summary><div class="sp-club-members-list">'+(rows||'<div class="sp-club-chart-empty">A API não retornou integrantes.</div>')+'</div></details><footer class="sp-club-card-foot"><span>Atualizado: '+dateTime(club.lastSyncedAt)+'</span><span>Dados públicos da API</span></footer></article>';
+            }).join(''):'<div class="empty-box"><b>Nenhum clube conectado ainda.</b><p>Os clubes aparecerão aqui quando forem cadastrados pela administração.</p></div>';
+          }
+          $('#publicClubRefresh')?.addEventListener('click',async()=>{const button=$('#publicClubRefresh');button.disabled=true;try{await loadPublicClubs(true);toast('Rede de Clubes atualizada.');}finally{button.disabled=false;}});
+          `;
+          insertBefore('app',
+            `function updateHeader(){const pill=$('#apiPill');`,
+            publicCode + `\nfunction updateHeader(){const pill=$('#apiPill');`,
+            'consulta e renderização da Rede de Clubes pública',
+            'async function loadPublicClubs(force=false)'
+          );
+
+          // Atualização em segundo plano apenas quando a área realmente precisa de dados.
+          const refreshStart = source.app.indexOf('let liveRefreshInProgress=false;');
+          const refreshEnd = source.app.indexOf("document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLiveData();});", refreshStart);
+          if (refreshStart < 0 || refreshEnd < 0) {
+            if (!source.app.includes('STAR_PARK_REFRESH_LOAD_REDUCTION_V1')) throw new Error('Não foi possível localizar o atualizador periódico do aplicativo.');
+          } else {
+            const currentBlock = source.app.slice(refreshStart, refreshEnd);
+            const optimizedBlock = `let liveRefreshInProgress=false;
+          async function refreshLiveData(){
+           if(liveRefreshInProgress||document.visibilityState!=='visible')return;
+           if(currentArea==='admin'){
+            if(currentPage==='admin-api')await renderApiStatus();
+            return;
+           }
+           if(currentArea==='member'){
+            if(currentPage.startsWith('member-'))await loadMemberPortal();
+            return;
+           }
+           if(currentArea!=='public')return;
+           liveRefreshInProgress=true;
+           try{
+            const [summaryResult,membersResult]=await Promise.allSettled([api('/api/public/summary'),api('/api/public/members')]);
+            if(summaryResult.status==='fulfilled')summary=summaryResult.value;
+            if(membersResult.status==='fulfilled')members=membersResult.value.items||[];
+            if(summaryResult.status==='fulfilled'||membersResult.status==='fulfilled'){
+             renderHome();renderDirectory();renderRankings();renderStatistics();updateHeader();
+            }
+            if(currentPage==='clubs')await loadPublicClubs(true);
+           }catch(error){console.warn('[STAR PARK] Atualização visual automática falhou:',error.message);}
+           finally{liveRefreshInProgress=false;}
+          }
+          // STAR_PARK_REFRESH_LOAD_REDUCTION_V1
+          setInterval(()=>refreshLiveData(),180_000);
+          `;
+            if (currentBlock.includes('STAR_PARK_REFRESH_LOAD_REDUCTION_V1')) {
+              console.log('Já aplicado: redução do atualizador global');
+            } else {
+              source.app = source.app.slice(0, refreshStart) + optimizedBlock + source.app.slice(refreshEnd);
+              changed.push(`${files.app} — redução de consultas globais e atualização por área`);
+            }
+          }
+
+          // Intervalos do cliente: menos consultas repetidas e nenhum polling desnecessário em abas ocultas.
+          replaceOnce('app',
+            `setInterval(()=>{void pollClubData();},8000);`,
+            `setInterval(()=>{void pollClubData();},60000);`,
+            'redução do polling administrativo da Rede de Clubes'
+          );
+          replaceOnce('app',
+            `await new Promise(resolve=>setTimeout(resolve,1200));`,
+            `await new Promise(resolve=>setTimeout(resolve,4000));`,
+            'redução das consultas de acompanhamento da sincronização'
+          );
+
+          // O sync de jogadores passa de 60 s para pelo menos 5 min, inclusive se o Render ainda tiver a variável antiga.
+          replaceOnce('server',
+            `const APP_VERSION = '6.2.1';`,
+            `const APP_VERSION = '6.3.0';`,
+            'versão do servidor'
+          );
+          replaceOnce('server',
+            `const PLAYER_INTERVAL_RAW = Number(process.env.STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS || 60);`,
+            `const PLAYER_INTERVAL_RAW = Number(process.env.STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS || 300);`,
+            'padrão de sincronização de jogadores em 5 minutos'
+          );
+          replaceOnce('server',
+            `const PLAYER_SYNC_INTERVAL_SECONDS = Number.isFinite(PLAYER_INTERVAL_RAW) ? Math.min(3600, Math.max(30, Math.round(PLAYER_INTERVAL_RAW))) : 60;`,
+            `const PLAYER_SYNC_INTERVAL_SECONDS = Number.isFinite(PLAYER_INTERVAL_RAW) ? Math.min(3600, Math.max(300, Math.round(PLAYER_INTERVAL_RAW))) : 300;`,
+            'limite mínimo de 5 minutos para sincronização automática de jogadores'
+          );
+          replaceOnce('server',
+            `syncIntervalHours:6,syncIntervalSeconds:60`,
+            `syncIntervalHours:6,syncIntervalSeconds:300`,
+            'valor padrão registrado para o intervalo de sincronização'
+          );
+
+          // API pública sanitizada: só os campos do clube e dos jogadores que já são públicos no jogo.
+          insertBefore('server',
+            `    if(req.method==='GET'&&url.pathname==='/api/public/goals')`,
+            `    if(req.method==='GET'&&url.pathname==='/api/public/clubs'){
+                const items=(store.clubs||[]).filter(club=>!club.archivedAt).map(club=>({
+                  id:club.id,name:safeText(club.name,80),tag:cleanTag(club.tag),badgeId:club.badgeId??null,
+                  description:safeText(club.description,500),type:safeText(club.type,24),
+                  requiredTrophies:validNumber(club.requiredTrophies)?Number(club.requiredTrophies):null,
+                  trophies:validNumber(club.trophies)?Number(club.trophies):null,
+                  memberCount:Array.isArray(club.members)?club.members.length:0,
+                  members:(Array.isArray(club.members)?club.members:[]).map(player=>({
+                    name:safeText(player.name,40)||'Jogador',tag:cleanTag(player.tag),
+                    trophies:validNumber(player.trophies)?Number(player.trophies):null,role:safeText(player.role,24)||'member'
+                  })),
+                  trophyHistory:(Array.isArray(club.trophyHistory)?club.trophyHistory:[]).slice(-180),
+                  lastSyncedAt:club.lastSyncedAt||null
+                })).sort((a,b)=>(Number(b.trophies)||0)-(Number(a.trophies)||0));
+                const uniqueMembers=new Set(items.flatMap(club=>club.members.map(member=>member.tag)).filter(Boolean));
+                return sendJSON(res,200,{items,summary:{
+                  clubs:items.length,members:uniqueMembers.size,
+                  totalTrophies:items.reduce((sum,club)=>sum+(club.trophies||0),0),
+                  availableSpots:items.reduce((sum,club)=>sum+Math.max(0,30-club.memberCount),0)
+                },generatedAt:nowISO(),sync:{lastSyncAt:lastClubSyncAt,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES}});
+              }
+          `,
+            'rota pública e protegida de informações administrativas',
+            `if(req.method==='GET'&&url.pathname==='/api/public/clubs')`
+          );
+
+          // Atualização 6.3.0 dos recursos visuais e do pacote.
+          replaceOnce('pkg',
+            `"version": "6.2.1"`,
+            `"version": "6.3.0"`,
+            'versão do package.json'
+          );
+          if (!source.css.includes('STAR PARK 6.3.0 — CENTRAL DE MEMBROS E REDE PÚBLICA')) {
+            source.css += `
+
+          /* STAR PARK 6.3.0 — CENTRAL DE MEMBROS E REDE PÚBLICA */
+          .sp-central-member-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;padding:7px;border:1px solid #dce6ed;border-radius:13px;background:#fff}
+          .sp-central-member-tabs button{min-height:40px;padding:9px 15px;border:1px solid transparent;border-radius:9px;background:#f3f7fa;color:#58748b;font:700 11px 'DM Sans',sans-serif;cursor:pointer}
+          .sp-central-member-tabs button.active{border-color:#b8d8ef;background:#e8f4fc;color:#145c91;box-shadow:inset 0 -2px #1686e7}
+          .sp-public-club-status{margin:0 0 14px;padding:13px 16px;border:1px solid #dbe6ee;border-radius:12px;background:#fff;color:#668198;font-size:12px;line-height:1.5}
+          .sp-club-rank-badge{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:9px;background:#eaf4fb;color:#176ba6;font:800 11px 'Space Grotesk',sans-serif}
+          #page-clubs .sp-public-club-overview{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}
+          #page-clubs .sp-club-network-panel{margin-bottom:20px}
+          #page-clubs .sp-club-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+          #page-clubs .sp-club-card{box-shadow:0 5px 18px #173a5608}
+          #page-clubs .sp-club-members-details .sp-club-members-list{max-height:360px;overflow:auto}
+          @media(max-width:900px){#page-clubs .sp-public-club-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          @media(max-width:680px){.sp-central-member-tabs{gap:5px}.sp-central-member-tabs button{flex:1 1 auto;padding:8px 10px;font-size:10px}#page-clubs .sp-club-grid{grid-template-columns:1fr}#page-clubs .sp-club-section-head{align-items:flex-start;flex-direction:column}#page-clubs .sp-club-section-head>small{text-align:left}#page-clubs .sp-public-club-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          `;
+            changed.push(`${files.css} — estilos responsivos da Central e da Rede pública`);
+          } else {
+            console.log('Já aplicado: estilos 6.3.0');
+          }
+
+          // Evita atualizações de componentes auxiliares a cada minuto.
+          const originalNext = source.next;
+          source.next = source.next.replace(/(setInterval\([\s\S]*?,\s*)(?:60000|60_000)(\s*\))/g, (_match, prefix, suffix) => `${prefix}180000${suffix}`);
+          if (source.next !== originalNext) changed.push(`${files.next} — intervalos auxiliares ampliados para 3 minutos`);
+
+          // Valida os JavaScripts gerados em memória antes de gravar qualquer arquivo.
+          // Assim, um erro de sintaxe interrompe a implementação com o arquivo e o diagnóstico exatos.
+          for (const key of ['server', 'app', 'next']) {
+            const check = spawnSync(process.execPath, ['--check', '--input-type=module'], {
+              input: source[key],
+              encoding: 'utf8',
+            });
+            if (check.status !== 0) {
+              throw new Error(
+                `Validação de sintaxe falhou em ${files[key]} antes de salvar.\\n${check.stderr || check.stdout || 'Node não retornou detalhes.'}`
+              );
+            }
+            console.log(`Sintaxe validada: ${files[key]}`);
+          }
+
+          for (const [key, path] of Object.entries(files)) fs.writeFileSync(path, source[key]);
+          console.log('Arquivos atualizados:');
+          for (const item of changed) console.log(` - ${item}`);
+          if (!changed.length) console.log('Nenhuma alteração nova; o projeto já contém as mudanças.');
+          NODE
+
+      - name: Validar sintaxe e testes
+        run: |
+          node --check server.mjs
+          node --check public/app.js
+          node --check public/starpark-next.js
+          npm install --no-audit --no-fund --package-lock=false
+          npm test
+          git diff --check
+
+      - name: Salvar implementação no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "Nenhuma alteração nova para salvar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/index.html public/app.js public/starpark-next.css public/starpark-next.js server.mjs package.json
+          git commit -m "STAR PARK 6.3.0: Central de Membros, Rede pública e otimização"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
