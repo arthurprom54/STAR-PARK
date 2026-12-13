@@ -1133,3 +1133,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .member-brawler-equipment-icon.is-star{color:#e8a400}
 .member-brawler-equipment-icon.is-gear{color:#3d9be9}
 .member-brawler-equipment-icon i{font-size:26px}
+/* 6.3.0 auditoria: perfil público, máscaras, alertas e home viva */
+.contact-reveal{background:none;border:0;padding:0;font:inherit;color:#0b6fa4;cursor:pointer;text-decoration:underline dotted}
+.sp-player-week{margin:18px 0}
+.admin-alert-link{display:block;width:100%;text-align:left;cursor:pointer;font:inherit}
+.show-password{margin-top:6px}
+.player-card[data-player-profile],.sp-rank-row[data-player-profile],.sp-rank-top-card[data-player-profile]{cursor:pointer}
+.kicker{color:#2f5d7d}
+@media(max-width:640px){
+ .sp-club-page-head,.club-page-head{flex-wrap:wrap}
+ .sp-club-chart-foot{font-size:12px;color:#46637c}
+}
