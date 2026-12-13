@@ -1,7 +1,7 @@
 'use strict';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const fmt=v=>v==null?'—':new Intl.NumberFormat('pt-BR').format(v);
-const dateTime=v=>v?new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—';
+const dateTime=v=>{const d=v?new Date(v):null;return d&&!Number.isNaN(d.getTime())?d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—'};
 const dateLabel=v=>v?new Date(`${v}T12:00:00`).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'}):'—';
 const initials=v=>String(v||'SP').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -433,7 +433,7 @@ function memberBrawlerCardMarkup(b) {
     const label=(kind==='gadget'?'Acessório: ':kind==='star'?'Poder de estrela: ':'Equipamento: ')+(item.name||'disponível');
     const img=match?.imageUrl?safeImageUrl(match.imageUrl):null;
     const symbol=kind==='gear'?(gearSymbols[String(item.name||'').toUpperCase()]||'◆'):(kind==='star'?'★':'✦');
-    return `<span class="member-brawler-equipment-icon is-${kind}" title="${esc(label)}" aria-label="${esc(label)}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:`<i>${symbol}</i>`}</span>`;
+    return `<span class="member-brawler-equipment-icon is-${kind}" style="width:42px;height:42px;flex:0 0 42px" title="${esc(label)}" aria-label="${esc(label)}">${img?`<img src="${esc(img)}" alt="" width="42" height="42" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy">`:`<i>${symbol}</i>`}</span>`;
   };
   const equipmentIcons=[
     ...(b.gadgets||[]).map(x=>equipmentIcon(x,'gadget',catalog?.gadgets)),

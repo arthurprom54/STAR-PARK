@@ -1099,3 +1099,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .member-brawler-equipment-icon.is-gadget{background:linear-gradient(145deg,#7ee2a0,#2fbf71);color:#fff}
 .member-brawler-equipment-icon.is-star{background:linear-gradient(145deg,#ffe58a,#f6bd3d);color:#8a5a00}
 .member-brawler-equipment-icon.is-gear{background:linear-gradient(145deg,#9fd8f5,#3d9be9);color:#fff}
+
+/* 6.3.0 r4: revisão visual logado (celular) */
+.member-brawler-equipment-icons{display:flex!important;flex-wrap:wrap;gap:7px;margin-top:9px}
+.member-brawler-equipment-icon{width:42px!important;height:42px!important;flex:0 0 42px!important;overflow:hidden}
+.member-brawler-equipment-icon img{width:100%!important;height:100%!important;object-fit:cover!important;display:block}
+.topbar{min-width:0}.topbar>*{min-width:0}
+@media(max-width:640px){
+ .topbar{gap:8px;overflow:hidden}
+ .topbar .breadcrumb,.breadcrumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px!important}
+ .admin-list{max-height:none!important;overflow:visible!important}
+ .kicker{color:#3d6a8a!important}
+}
