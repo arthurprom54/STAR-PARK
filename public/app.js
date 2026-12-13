@@ -427,7 +427,19 @@ function memberBrawlerCardMarkup(b) {
     Array.isArray(b.starPowers) ? b.starPowers.length : null,
     Array.isArray(b.gears) ? b.gears.length : null
   ].filter(x => x !== null).reduce((sum,x) => sum + x, 0);
-  const equipmentDetails=[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))];
+  const gearSymbols={DAMAGE:'⚔',SHIELD:'🛡',HEALTH:'❤',SPEED:'👟',VISION:'👁','GADGET CHARGE':'⟳','RELOAD SPEED':'↻',SUPER:'★',HYPERCHARGE:'⚡'};
+  const equipmentIcon=(item,kind,catalogItems)=>{
+    const match=(catalogItems||[]).find(x=>slugKey(x.name)===slugKey(item.name||''));
+    const label=(kind==='gadget'?'Acessório: ':kind==='star'?'Poder de estrela: ':'Equipamento: ')+(item.name||'disponível');
+    const img=match?.imageUrl?safeImageUrl(match.imageUrl):null;
+    const symbol=kind==='gear'?(gearSymbols[String(item.name||'').toUpperCase()]||'◆'):(kind==='star'?'★':'✦');
+    return `<span class="member-brawler-equipment-icon is-${kind}" title="${esc(label)}" aria-label="${esc(label)}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:`<i>${symbol}</i>`}</span>`;
+  };
+  const equipmentIcons=[
+    ...(b.gadgets||[]).map(x=>equipmentIcon(x,'gadget',catalog?.gadgets)),
+    ...(b.starPowers||[]).map(x=>equipmentIcon(x,'star',catalog?.starPowers)),
+    ...(b.gears||[]).map(x=>equipmentIcon(x,'gear',null)),
+  ].join('');
   return `<article class="member-brawler-card" style="--member-card-a:${c1};--member-card-b:${c2}">
     <div class="member-brawler-art">${image}<span class="member-brawler-rarity">${esc(rarity)}</span></div>
     <div class="member-brawler-info">
@@ -438,7 +450,7 @@ function memberBrawlerCardMarkup(b) {
         <span><small>RECORDE</small><strong>${highest}</strong></span>
       </div>
       ${progression === null ? '' : `<div class="member-brawler-progress"><span style="width:${progression}%"></span></div><small class="member-brawler-progress-label">${progression}% do recorde pessoal</small>`}
-      <div class="member-brawler-foot"><span>${equipment ? `✦ ${equipment} melhoria(s) informada(s)` : 'Coleção oficial'}</span><span>${catalog?.class ? esc(catalog.class) : 'Brawl Stars'}</span></div>${equipmentDetails.length?`<small class="member-brawler-equipment-detail">${equipmentDetails.map(esc).join(' · ')}</small>`:''}
+      <div class="member-brawler-foot"><span>${equipment ? `✦ ${equipment} melhoria(s) informada(s)` : 'Coleção oficial'}</span><span>${catalog?.class ? esc(catalog.class) : 'Brawl Stars'}</span></div>${equipmentIcons?`<div class="member-brawler-equipment-icons">${equipmentIcons}</div>`:''}
     </div>
   </article>`;
 }
