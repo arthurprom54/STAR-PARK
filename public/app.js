@@ -427,13 +427,12 @@ function memberBrawlerCardMarkup(b) {
     Array.isArray(b.starPowers) ? b.starPowers.length : null,
     Array.isArray(b.gears) ? b.gears.length : null
   ].filter(x => x !== null).reduce((sum,x) => sum + x, 0);
-  const gearSymbols={DAMAGE:'⚔',SHIELD:'🛡',HEALTH:'❤',SPEED:'👟',VISION:'👁','GADGET CHARGE':'⟳','RELOAD SPEED':'↻',SUPER:'★',HYPERCHARGE:'⚡'};
   const equipmentIcon=(item,kind,catalogItems)=>{
     const match=(catalogItems||[]).find(x=>slugKey(x.name)===slugKey(item.name||''));
     const label=(kind==='gadget'?'Acessório: ':kind==='star'?'Poder de estrela: ':'Equipamento: ')+(item.name||'disponível');
-    const img=match?.imageUrl?safeImageUrl(match.imageUrl):null;
-    const symbol=kind==='gear'?(gearSymbols[String(item.name||'').toUpperCase()]||'◆'):(kind==='star'?'★':'✦');
-    return `<span class="member-brawler-equipment-icon is-${kind}" style="width:42px;height:42px;flex:0 0 42px" title="${esc(label)}" aria-label="${esc(label)}">${img?`<img src="${esc(img)}" alt="" width="42" height="42" style="width:100%;height:100%;object-fit:cover;display:block" loading="lazy">`:`<i>${symbol}</i>`}</span>`;
+    const img=match?.imageUrl?safeImageUrl(match.imageUrl):(kind==='gear'&&item.id?`https://cdn.brawlify.com/gears/regular/${Number(item.id)}.png`:null);
+    const symbol=kind==='star'?'★':'✦';
+    return `<span class="member-brawler-equipment-icon is-${kind}" style="width:42px;height:42px;flex:0 0 42px" title="${esc(label)}" aria-label="${esc(label)}">${img?`<img src="${esc(img)}" alt="" width="42" height="42" style="width:100%;height:100%;object-fit:contain;display:block" loading="lazy">`:`<i>${symbol}</i>`}</span>`;
   };
   const equipmentIcons=[
     ...(b.gadgets||[]).map(x=>equipmentIcon(x,'gadget',catalog?.gadgets)),
