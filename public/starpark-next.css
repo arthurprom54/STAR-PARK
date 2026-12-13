@@ -1126,3 +1126,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .refresh-btn{display:none!important}
  html,body{overflow-x:hidden}
 }
+/* 6.3.0 r6: ícones naturais, sem quadrado */
+.member-brawler-equipment-icon{background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important}
+.member-brawler-equipment-icon img{object-fit:contain!important}
+.member-brawler-equipment-icon.is-gadget{color:#2fbf71}
+.member-brawler-equipment-icon.is-star{color:#e8a400}
+.member-brawler-equipment-icon.is-gear{color:#3d9be9}
+.member-brawler-equipment-icon i{font-size:26px}
