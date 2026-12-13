@@ -1046,3 +1046,23 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(max-width:1000px){.sp-club-grid{grid-template-columns:1fr}.sp-club-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.sp-club-status-strip{align-items:flex-start;flex-direction:column}.sp-club-status-strip>span{text-align:left}.sp-club-add-panel{grid-template-columns:1fr;padding:14px}.sp-club-add-panel form{grid-template-columns:1fr}.sp-club-add-panel form .btn{width:100%}.sp-club-section-head{align-items:flex-start;flex-direction:column}.sp-club-section-head>small{text-align:left}.sp-club-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-club-secondary-grid{grid-template-columns:1fr}.sp-club-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-club-card-foot{flex-direction:column}.sp-club-chart-meta{align-items:flex-start;flex-direction:column}.sp-club-chart-foot{font-size:6px}.sp-club-export-tools>summary small{display:block;margin:4px 0 0}}
 @media(max-width:390px){.sp-club-overview .admin-kpi{min-width:0;padding:10px}.sp-club-overview .admin-kpi small{font-size:7px}.sp-club-overview .admin-kpi b{font-size:17px}.sp-club-title b{font-size:14px}.sp-club-trophy-total{font-size:10px}}
+
+/* STAR PARK 6.3.0 — Central de membros, Rede de Clubes pública e desempenho */
+.nav-item[hidden]{display:none!important}
+.admin-kpi-link{font:inherit;text-align:left;cursor:pointer;border:0;width:100%}
+.admin-kpi-link:hover{filter:brightness(.98)}
+.admin-kpi-link:focus-visible{outline:3px solid #1686e7;outline-offset:2px}
+.sp-member-toolbar{flex-wrap:wrap;gap:10px;align-items:center}
+.sp-member-toolbar .filter-control{display:flex;align-items:center;gap:8px;font-weight:700;color:#40566b}
+.sp-member-details{margin-top:8px}
+.sp-member-details summary{cursor:pointer;font-weight:800;font-size:.78rem;letter-spacing:.04em;color:#137ed1}
+.sp-member-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0 4px}
+.sp-member-facts div{background:#f4f8fc;border:1px solid #e1ecf5;border-radius:12px;padding:8px 10px}
+.sp-member-facts dt{font-size:.68rem;font-weight:800;letter-spacing:.06em;color:#7890a4;text-transform:uppercase}
+.sp-member-facts dd{margin:2px 0 0;font-weight:700;color:#17324d;word-break:break-word}
+@media (max-width:900px){
+  /* No celular, a lista de membros vem antes do formulário longo. */
+  #page-admin-members .admin-split{display:flex;flex-direction:column}
+  #page-admin-members .admin-split>.game-panel{order:-1}
+  .sp-member-toolbar .btn{width:100%}
+}
