@@ -1,0 +1,42 @@
+name: STAR PARK 6.3.0 — Validação
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: star-park-6-3-0-ci
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Sintaxe e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Validar sintaxe
+        run: |
+          node --check server.mjs
+          node --check --input-type=commonjs < public/app.js
+          node --check --input-type=commonjs < public/starpark-next.js
+          for file in lib/*.mjs scripts/*.mjs tests/*.mjs; do node --check "$file"; done
+
+      - name: Executar testes
+        run: npm test
