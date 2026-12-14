@@ -1,0 +1,944 @@
+name: STAR PARK 7.0.0 — Atualização completa
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-implementation
+  cancel-in-progress: false
+
+jobs:
+  instalar-atualizacao:
+    name: Aplicar código STAR PARK 7.0.0
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código atual
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar as funcionalidades 7.0.0
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path(".")
+          server_path = root / "server.mjs"
+          index_path = root / "public" / "index.html"
+          app_path = root / "public" / "app.js"
+          package_path = root / "package.json"
+
+          def replace_once(source, old, new, label):
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Não foi possível aplicar '{label}': esperado 1 trecho, encontrado {count}. Nenhum commit será criado.")
+              return source.replace(old, new, 1)
+
+          # --- Servidor: versão, armazenamento, MIME e arquivos públicos permitidos ---
+          server = server_path.read_text(encoding="utf-8")
+          server = replace_once(server, "const APP_VERSION = '6.2.1';", "const APP_VERSION = '7.0.0';", "versão 7.0.0")
+          server = replace_once(
+              server,
+              "users: [], applications: [], members: [], events: [], announcements: [], audit: [],\n  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],",
+              "users: [], applications: [], members: [], events: [], announcements: [], weeklyJournal: [], audit: [],\n  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],",
+              "armazenamento do Jornal da Arena"
+          )
+          server = replace_once(
+              server,
+              "const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};",
+              "const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};",
+              "tipo MIME do PWA"
+          )
+          server = replace_once(
+              server,
+              "const allowed=new Set(['/index.html','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/brawlers.json','/brawlers-supplement.json','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp']);",
+              "const allowed=new Set(['/index.html','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/brawlers.json','/brawlers-supplement.json']);",
+              "lista segura de arquivos 7.0.0"
+          )
+          server = replace_once(
+              server,
+              "function applicationForBrawler(key){return store.applications.find(a=>activeStatuses.has(a.status)&&a.desiredBrawlerKey===key);}",
+              "function applicationForBrawler(key){return store.applications.find(a=>activeStatuses.has(a.status)&&a.desiredBrawlerKey===key&&!store.members.some(m=>m.status==='ACTIVE'&&!m.hiddenAt&&(m.applicationId===a.id||cleanTag(m.playerTag)===cleanTag(a.playerTag))));}",
+              "liberar reserva antiga após ativação de membro"
+          )
+
+          # --- Candidatura: protocolo e código privado, com armazenamento somente do hash ---
+          old_application = """let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];
+            const application={id:id(),displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL};"""
+          new_application = """let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];
+            const trackingProtocol='SP-'+new Date().getFullYear()+'-'+crypto.randomBytes(4).toString('hex').toUpperCase();
+            const trackingCode=crypto.randomBytes(16).toString('hex').toUpperCase();
+            const trackingCodeHash=crypto.createHash('sha256').update(trackingCode).digest('hex');
+            const application={id:id(),trackingProtocol,trackingCodeHash,displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL};"""
+          server = replace_once(server, old_application, new_application, "credenciais privadas da candidatura")
+          server = replace_once(
+              server,
+              "return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:'Candidatura recebida e aguardando análise. Você já pode entrar na comunidade pelo link do WhatsApp.'});",
+              "return sendJSON(res,201,{ok:true,applicationId:application.id,protocol:trackingProtocol,accessCode:trackingCode,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:'Candidatura recebida. Guarde o protocolo e o código de acesso para acompanhar o andamento.'});",
+              "retorno do protocolo da candidatura"
+          )
+
+          journal_helpers = r"""
+          function parseJournalBattleTime(value){
+            const raw=String(value||''),match=raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3}))?Z$/);
+            if(match)return Date.parse(match[1]+'-'+match[2]+'-'+match[3]+'T'+match[4]+':'+match[5]+':'+match[6]+'.'+String(match[7]||'000').padEnd(3,'0')+'Z');
+            return Date.parse(raw);
+          }
+          function buildJournalDraft(){
+            const active=store.members.filter(m=>m.status==='ACTIVE'&&!m.hiddenAt),windowStart=Date.now()-7*86400000;
+            const gains=active.map(member=>{
+              const points=(member.trophyHistory||[]).filter(p=>validNumber(p.trophies)&&p.capturedAt&&Date.parse(p.capturedAt)>=windowStart).slice().sort((a,b)=>String(a.capturedAt).localeCompare(String(b.capturedAt)));
+              return points.length>=2?{id:member.id,name:member.displayName,gain:Number(points.at(-1).trophies)-Number(points[0].trophies),samples:points.length}:null;
+            }).filter(Boolean);
+            const coverage=active.length?gains.length/active.length:0;
+            const weeklyGrowth=active.length&&gains.length===active.length?gains.reduce((sum,item)=>sum+item.gain,0):null;
+            const topGain=gains.slice().sort((a,b)=>b.gain-a.gain)[0]||null;
+            const weeklyBattleRecords=active.flatMap(member=>(member.battleHistory||[]).filter(battle=>{const at=parseJournalBattleTime(battle.battleTime)||Date.parse(battle.observedAt||'');return Number.isFinite(at)&&at>=windowStart;}));
+            const weeklyBrawlerCounts=new Map();for(const battle of weeklyBattleRecords)if(battle.brawlerName)weeklyBrawlerCounts.set(battle.brawlerName,(weeklyBrawlerCounts.get(battle.brawlerName)||0)+1);
+            const usage=[...weeklyBrawlerCounts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+            const clubs=(store.clubs||[]).filter(c=>!c.archivedAt).map(club=>{
+              const history=(club.trophyHistory||[]).filter(p=>(p.capturedAt||p.at)&&Date.parse(p.capturedAt||p.at)>=windowStart&&validNumber(p.trophies)).slice().sort((a,b)=>String(a.capturedAt||a.at).localeCompare(String(b.capturedAt||b.at)));
+              return history.length>=2?{name:club.name,gain:Number(history.at(-1).trophies)-Number(history[0].trophies)}:null;
+            }).filter(Boolean).sort((a,b)=>b.gain-a.gain);
+            const upcoming=store.events.filter(e=>e.status==='PUBLISHED'&&e.date&&e.date>=nowISO().slice(0,10)).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0]||null;
+            const goals=(Array.isArray(store.settings.collectiveGoals)?store.settings.collectiveGoals:[]).filter(g=>g.status==='ACTIVE');
+            const total=active.length&&active.every(m=>validNumber(m.currentTrophies))?active.reduce((sum,m)=>sum+Number(m.currentTrophies),0):null;
+            const goal=goals[0]||null,goalCurrent=goal?(goal.metric==='members'?active.length:total):null,goalProgress=goal&&goalCurrent!==null?Math.min(100,Math.round(goalCurrent/Math.max(1,Number(goal.target))*100)):null;
+            const battles=weeklyBattleRecords.length;
+            const highlights=[
+              total===null?'Total de troféus indisponível: nem todos os perfis ativos têm leitura válida.':'A House soma '+total.toLocaleString('pt-BR')+' troféus nos perfis ativos.',
+              weeklyGrowth===null?'A evolução semanal total não pode ser fechada: faltam pelo menos dois registros válidos em parte dos perfis.':'Evolução semanal registrada: '+(weeklyGrowth>0?'+':'')+weeklyGrowth.toLocaleString('pt-BR')+' troféus.',
+              goal?'Meta coletiva em andamento: '+goal.title+' ('+(goalCurrent===null?'dados insuficientes':goalCurrent.toLocaleString('pt-BR')+' / '+Number(goal.target).toLocaleString('pt-BR')+' · '+goalProgress+'%')+').':'Nenhuma meta coletiva ativa foi configurada.',
+              topGain?topGain.name+' teve a maior evolução observada: '+(topGain.gain>0?'+':'')+topGain.gain.toLocaleString('pt-BR')+' troféus.':'Não há registros suficientes para destacar evolução individual nesta semana.',
+              usage[0]?usage[0].name+' foi o Brawler mais observado em '+usage[0].count+' partidas registradas.':'Sem partidas observadas suficientes para apontar o Brawler mais usado.',
+              clubs[0]?clubs[0].name+' liderou a movimentação observada de clubes, com '+(clubs[0].gain>0?'+':'')+clubs[0].gain.toLocaleString('pt-BR')+' troféus.':'Movimentação de clubes não disponível em dois registros da semana.',
+              upcoming?'Próximo evento: '+upcoming.title+', em '+upcoming.date+'.':'Nenhum próximo evento publicado no calendário.'
+            ];
+            return {periodStart:new Date(windowStart).toISOString().slice(0,10),periodEnd:new Date().toISOString().slice(0,10),generatedAt:nowISO(),activeMembers:active.length,totalTrophies:total,weeklyGrowth,growthCoverage:Math.round(coverage*100),topGain,mostUsedBrawler:usage[0]||null,clubMovement:clubs[0]||null,nextEvent:upcoming?{title:upcoming.title,date:upcoming.date}:null,collectiveGoal:goal?{...goal,current:goalCurrent,progress:goalProgress}:null,observedBattles:battles,highlights};
+          }
+          function publicJournalItem(issue){
+            if(!issue)return null;
+            const hero=roster.find(item=>String(item.id)===String(issue.heroBrawlerId))||null;
+            return {id:issue.id,title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,intro:issue.intro,highlights:Array.isArray(issue.highlights)?issue.highlights:[],slides:Array.isArray(issue.slides)?issue.slides:[],heroBrawler:hero?{id:hero.id,name:hero.name,modelImageUrl:hero.modelImageUrl||null,imageUrl:hero.imageUrl||null}:null,publishedAt:issue.publishedAt||null};
+          }
+          """
+          server = replace_once(server, "function publicMember(m){", journal_helpers + "\nfunction publicMember(m){", "funções do Jornal da Arena")
+
+          public_routes = r"""
+              if(req.method==='GET'&&url.pathname==='/api/public/journal'){
+                const latest=(store.weeklyJournal||[]).filter(issue=>issue.status==='PUBLISHED').slice().sort((a,b)=>String(b.publishedAt||b.updatedAt).localeCompare(String(a.publishedAt||a.updatedAt)))[0]||null;
+                return sendJSON(res,200,{issue:publicJournalItem(latest),available:Boolean(latest)});
+              }
+              if(req.method==='GET'&&url.pathname==='/api/application-status'){
+                rateLimit(req,'application-status',12,15*60*1000);
+                const protocol=safeText(url.searchParams.get('protocol'),32).toUpperCase(),code=safeText(url.searchParams.get('code'),32).toUpperCase();
+                if(!/^SP-20\d{2}-[A-F0-9]{8}$/.test(protocol)||! /^[A-F0-9]{32}$/.test(code))throw httpError(404,'Protocolo ou código inválido.');
+                const application=store.applications.find(item=>String(item.trackingProtocol||'').toUpperCase()===protocol);
+                const candidateHash=crypto.createHash('sha256').update(code).digest(),savedHash=application&&application.trackingCodeHash?Buffer.from(application.trackingCodeHash,'hex'):Buffer.alloc(32);
+                if(!application||savedHash.length!==candidateHash.length||!crypto.timingSafeEqual(savedHash,candidateHash))throw httpError(404,'Protocolo ou código inválido.');
+                const messages={PENDING:'Sua candidatura foi recebida e aguarda análise.',IN_REVIEW:'Sua candidatura está em análise.',NEEDS_INFORMATION:'A administração precisa de informações adicionais.',APPROVED:'Sua candidatura foi aprovada. Siga as orientações enviadas pela administração.',AWAITING_WHATSAPP:'Sua candidatura foi aprovada e aguarda a confirmação de entrada no WhatsApp.',REJECTED:'A candidatura foi encerrada pela administração.'};
+                return sendJSON(res,200,{protocol,status:application.status,updatedAt:application.updatedAt||application.createdAt,submittedAt:application.submittedAt||application.createdAt,history:(application.history||[]).slice(-8).map(item=>({status:item.status,at:item.at})),message:messages[application.status]||'Consulte novamente para acompanhar qualquer atualização.'});
+              }
+          """
+          server = replace_once(server, "    if(req.method==='GET'&&url.pathname==='/api/public/summary')return sendJSON(res,200,publicSummary());", public_routes + "\n    if(req.method==='GET'&&url.pathname==='/api/public/summary')return sendJSON(res,200,publicSummary());", "rotas públicas do Jornal e rastreio")
+
+          member_route = r"""
+              if(req.method==='POST'&&url.pathname==='/api/member/representative'){
+                checkCsrf(req);requirePermission(user,'member.self');
+                const body=await bodyJSON(req,2000),member=store.members.find(item=>item.id===user.memberId&&item.status==='ACTIVE'&&!item.hiddenAt);
+                if(!member)throw httpError(404,'Perfil de membro não encontrado.');
+                const brawler=rosterEntry(body.brawlerId);
+                if(!brawler)throw httpError(400,'Brawler não encontrado no catálogo.');
+                const owned=(member.brawlers||[]).some(item=>(validNumber(item.id)&&String(item.id)===String(brawler.id))||String(item.name||'').toLowerCase()===String(brawler.name).toLowerCase());
+                if(!owned)throw httpError(403,'Escolha apenas um Brawler que aparece na sua coleção sincronizada.');
+                const reservation=applicationForBrawler(brawler.key);
+                if(store.members.some(item=>item.id!==member.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key)||(reservation&&reservation.id!==member.applicationId))throw httpError(409,'Este Brawler já está representado ou reservado.');
+                await mutate(()=>{
+                  const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE');
+                  if(!current)throw httpError(404,'Perfil não encontrado.');
+                  const currentReservation=applicationForBrawler(brawler.key);
+                  if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key)||(currentReservation&&currentReservation.id!==current.applicationId))throw httpError(409,'Este Brawler deixou de estar disponível.');
+                  const previous=current.representedBrawlerName||'não informado';
+                  current.representedBrawlerId=brawler.id;current.representedBrawlerKey=brawler.key;current.representedBrawlerName=brawler.name;current.representativeUpdatedAt=nowISO();current.representativeUpdatedBy=user.id;
+                  audit(user,'Brawler representante alterado pelo membro',current.displayName+': '+previous+' → '+brawler.name);
+                });
+                return sendJSON(res,200,{ok:true,brawler:brawler.name});
+              }
+          """
+          server = replace_once(server, "    if(req.method==='POST'&&url.pathname==='/api/member/profile'){", member_route + "\n    if(req.method==='POST'&&url.pathname==='/api/member/profile'){", "seleção segura de Brawler representante")
+
+          admin_routes = r"""
+                 if(req.method==='GET'&&url.pathname==='/api/admin/journal'){
+                  requirePermission(user,'announcements.write');
+                  return sendJSON(res,200,{items:(store.weeklyJournal||[]).slice().sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))),suggested:buildJournalDraft()});
+                 }
+                 if(req.method==='POST'&&url.pathname==='/api/admin/journal'){
+                  checkCsrf(req);requirePermission(user,'announcements.write');
+                  const body=await bodyJSON(req,16000),issueId=safeText(body.id,80),existing=(store.weeklyJournal||[]).find(item=>item.id===issueId);
+                  const title=safeText(body.title,100),subtitle=safeText(body.subtitle,160),intro=safeText(body.intro,900),status=body.status==='PUBLISHED'?'PUBLISHED':'DRAFT';
+                  if(!title||!intro)throw httpError(400,'Informe o título e a abertura da edição.');
+                  const highlights=(Array.isArray(body.highlights)?body.highlights:[]).slice(0,8).map(value=>safeText(value,280)).filter(Boolean);
+                  const slides=(Array.isArray(body.slides)?body.slides:[]).slice(0,8).map(slide=>({title:safeText(slide.title,70),value:safeText(slide.value,45),description:safeText(slide.description,280)})).filter(slide=>slide.title||slide.description);
+                  const heroBrawler=body.heroBrawlerId?rosterEntry(body.heroBrawlerId):null;
+                  if(body.heroBrawlerId&&!heroBrawler)throw httpError(400,'Brawler de capa não encontrado.');
+                  const issue={...(existing||{}),id:existing&&existing.id?existing.id:id(),title,subtitle,intro,periodStart:safeText(body.periodStart,10),periodEnd:safeText(body.periodEnd,10),highlights,slides,heroBrawlerId:heroBrawler?heroBrawler.id:null,status,updatedAt:nowISO(),updatedBy:user.id};
+                  if(status==='PUBLISHED'){issue.publishedAt=nowISO();issue.publishedBy=user.id;}
+                  await mutate(()=>{
+                    store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
+                    const index=store.weeklyJournal.findIndex(item=>item.id===issue.id);
+                    if(index>=0)store.weeklyJournal[index]=issue;else store.weeklyJournal.unshift(issue);
+                    audit(user,status==='PUBLISHED'?'Edição do Jornal da Arena publicada':'Rascunho do Jornal da Arena salvo',title);
+                  });
+                  return sendJSON(res,200,{ok:true,issue:publicJournalItem(issue),status:issue.status});
+                 }
+                 if(req.method==='GET'&&url.pathname==='/api/admin/captain'){
+                  requirePermission(user,'members.read');
+                  const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt);
+                  const items=active.map(member=>{
+                    const brawler=rosterEntry(member.representedBrawlerId||member.representedBrawlerKey||member.representedBrawlerName);
+                    const last=member.currentTrophiesCapturedAt||member.lastSyncAt||null,age=last?Math.max(0,Math.floor((Date.now()-Date.parse(last))/86400000)):null;
+                    const battles=(member.battleHistory||[]).filter(item=>Date.parse(item.battleTime||item.observedAt||0)>=Date.now()-30*86400000).length;
+                    return {id:member.id,name:member.displayName,trophies:validNumber(member.currentTrophies)?Number(member.currentTrophies):null,brawler:member.representedBrawlerName||null,brawlerClass:brawler?(brawler.class&&brawler.class.name||brawler.class)||null:null,club:member.playerStats&&member.playerStats.club&&member.playerStats.club.name||null,lastObservedAt:last,daysSinceObserved:age,battlesObserved30d:battles,signal:age===null?'NO_HISTORY':age>14?'OLD_DATA':'RECENT_DATA'};
+                  });
+                  return sendJSON(res,200,{items,assignments:store.settings.teamAssignments||[],generatedAt:nowISO()});
+                 }
+                 if(req.method==='POST'&&url.pathname==='/api/admin/team-assignments'){
+                  checkCsrf(req);requirePermission(user,'members.write');
+                  const body=await bodyJSON(req,30000),groups=(Array.isArray(body.groups)?body.groups:[]).slice(0,12),activeIds=new Set(store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt).map(member=>member.id)),seen=new Set();
+                  const cleanGroups=groups.map((group,index)=>({name:safeText(group.name,40)||('Equipe '+(index+1)),memberIds:(Array.isArray(group.memberIds)?group.memberIds:[]).filter(memberId=>activeIds.has(memberId)&&!seen.has(memberId)&&seen.add(memberId)).slice(0,250)}));
+                  await mutate(()=>{store.settings.teamAssignments=cleanGroups;audit(user,'Formação de equipes atualizada',cleanGroups.length+' equipes registradas');});
+                  return sendJSON(res,200,{ok:true,groups:cleanGroups});
+                 }
+          """
+          server = replace_once(server, "    if(url.pathname.startsWith('/api/admin/')){\n\n", "    if(url.pathname.startsWith('/api/admin/')){\n" + admin_routes + "\n", "rotas administrativas do Jornal e do Capitão")
+          server_path.write_text(server, encoding="utf-8")
+
+          # Reuse the public data already loaded by the existing application.
+          app_js = app_path.read_text(encoding="utf-8")
+
+          # Regra global: Brawlers representantes/destaques usam retrato real; nunca iniciais, emojis ou símbolos como substitutos.
+          old_portrait = """function brawlerImageMarkup(b,extraClass=''){
+           const hubPortrait=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;
+           const candidates=[b.modelImageUrl,b.imageUrl2,b.imageUrl,b.imageUrl3,hubPortrait].map(safeImageUrl).filter(Boolean);
+           const unique=[...new Set(candidates)];
+           if(!unique.length)return `<span class=\"brawler-character-fallback standalone\">${esc(initials(b.name))}</span>`;
+           return `<img class=\"brawler-character ${extraClass}\" src=\"${esc(unique[0])}\"${unique.length>1?` data-fallbacks=\"${esc(JSON.stringify(unique.slice(1)))}\"`:''} alt=\"${esc(b.name)}\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\"><span class=\"brawler-character-fallback\" aria-hidden=\"true\">${esc(initials(b.name))}</span>`;
+          }"""
+          new_portrait = """function brawlerImageMarkup(b,extraClass=''){
+           const hubPortrait=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;
+           const candidates=[b.modelImageUrl,b.imageUrl2,b.imageUrl,b.imageUrl3,hubPortrait].map(safeImageUrl).filter(Boolean);
+           const unique=[...new Set(candidates)];
+           const fallback=`<span class=\"brawler-character-fallback unavailable\" role=\"img\" aria-label=\"Retrato de ${esc(b.name)} indisponível\">Imagem indisponível</span>`;
+           if(!unique.length)return `<span class=\"brawler-character-fallback standalone unavailable\" role=\"img\" aria-label=\"Retrato de ${esc(b.name)} indisponível\">Imagem indisponível</span>`;
+           return `<img class=\"brawler-character ${extraClass}\" src=\"${esc(unique[0])}\"${unique.length>1?` data-fallbacks=\"${esc(JSON.stringify(unique.slice(1)))}\"`:''} alt=\"${esc(b.name)}\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\">${fallback}`;
+          }
+          window.starParkBrawlerPortraitMarkup=(name,extraClass='')=>{const b=findRosterBrawler(name);return b?brawlerImageMarkup(b,extraClass):`<span class="brawler-character-fallback unavailable">${name?'Retrato indisponível':'Sem representante'}</span>`;};"""
+          app_js = replace_once(app_js, old_portrait, new_portrait, "regra global de retratos dos Brawlers")
+          app_js = replace_once(app_js, "b?brawlerImageMarkup(b):esc(initials(m.displayName))", "b?brawlerImageMarkup(b):`<span class=\"brawler-character-fallback standalone unavailable\">${m.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`", "retrato de Brawler no ranking inicial")
+          app_js = replace_once(app_js, "b?brawlerImageMarkup(b,'player-card-character'):`<span class=\"player-card-unknown\">${esc(initials(m.displayName))}</span>`", "b?brawlerImageMarkup(b,'player-card-character'):`<span class=\"player-card-unknown unavailable\">${m.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`", "retrato de Brawler no diretório de membros")
+          app_js = replace_once(app_js, "return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class=\"sp-rank-no-image\">${esc(initials(item.displayName||item.name))}</span>`;", "return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class=\"sp-rank-no-image unavailable\">${kind==='brawlers'||item.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`;", "retrato de Brawler no pódio e classificação")
+          app_js = replace_once(app_js, "const portrait=brawler?`<span class=\"bar-brawler-art\">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:'';", "const portrait=brawler?`<span class=\"bar-brawler-art\">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:`<span class=\"bar-brawler-art\"><span class=\"brawler-character-fallback unavailable\">Retrato indisponível</span></span>`;", "retrato nos gráficos de Brawlers")
+          app_js = replace_once(
+              app_js,
+              "async function loadPublic(){",
+              "let starParkPublicDataReady=false;\nwindow.starPark7GetPublicSnapshot=()=>({ready:starParkPublicDataReady,members,brawlers:roster,events,announcements});\nasync function loadPublic(){",
+              "ponte de dados públicos do app existente"
+          )
+          app_js = replace_once(
+              app_js,
+              "renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();",
+              "renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();\n starParkPublicDataReady=true;window.starPark7RefreshPublicData=loadPublic;window.dispatchEvent(new Event('starpark:public-data'));",
+              "evento de dados públicos carregados"
+          )
+          app_path.write_text(app_js, encoding="utf-8")
+
+          next_path = root / "public" / "starpark-next.js"
+          next_js = next_path.read_text(encoding="utf-8")
+          next_js = replace_once(next_js, """<div class="sp-monitor-member-head"><div><b>${esc(member.displayName)}</b>""", """<div class="sp-monitor-member-head">${window.starParkBrawlerPortraitMarkup?.(member.representedBrawlerName,'sp-monitor-brawler')||''}<div><b>${esc(member.displayName)}</b>""", "retratos no monitor administrativo")
+          next_path.write_text(next_js, encoding="utf-8")
+
+          # --- Front-end: módulo independente, mantendo app.js e starpark-next.js ---
+          JS = r"""
+          (() => {
+            'use strict';
+            const $ = (selector, root=document) => root.querySelector(selector);
+            const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
+            const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+            const fmt = value => value == null ? '—' : new Intl.NumberFormat('pt-BR').format(Number(value));
+            const date = value => value ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(value))?String(value)+'T12:00:00':value).toLocaleDateString('pt-BR') : '—';
+            const statusNames = {PENDING:'Aguardando análise',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',REJECTED:'Encerrada'};
+            const state = {csrf:null,session:null,members:[],brawlers:[],events:[],announcements:[],clubs:[],clubsLoaded:false,journal:null,journalDraftSuggestion:null,journalSlides:[],journalIndex:0,member:null,captain:[],teams:[],queryTimer:null};
+            async function api(url, options={}) {
+              const method=(options.method||'GET').toUpperCase();
+              const headers={...(options.headers||{})};
+              if(options.body && !headers['Content-Type']) headers['Content-Type']='application/json';
+              if(!['GET','HEAD'].includes(method)) {
+                if(!state.csrf) await loadSession();
+                if(state.csrf) headers['X-CSRF-Token']=state.csrf;
+              }
+              const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:options.cache||'no-store'});
+              const data=await response.json().catch(()=>({}));
+              if(!response.ok) throw new Error(data.error||('Erro '+response.status));
+              return data;
+            }
+            async function loadSession(){
+              try { const data=await api('/api/session'); state.session=data;state.csrf=data.csrf||null;return data; }
+              catch { state.session={authenticated:false,user:null};state.csrf=null;return state.session; }
+            }
+            function hasRole(role){
+              const roles=state.session?.user?.roles||[state.session?.user?.role].filter(Boolean);
+              return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));
+            }
+            function notify(message){
+              const toast=$('#toast');
+              if(toast){toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}
+              else window.alert(message);
+            }
+            function route(name, area='public'){
+              if(area==='member'&&!hasRole('MEMBER')){const gate=$('[data-page="member-gate"]');if(gate)gate.click();return;}
+              if(area==='admin'&&!hasRole('ADMIN')){const gate=$('[data-page="admin-gate"]');if(gate)gate.click();return;}
+              const page=$('#page-'+name);if(!page)return;
+              $$('.page').forEach(item=>item.classList.toggle('active',item===page));
+              $$('.nav-item').forEach(item=>item.classList.toggle('active',item.dataset.spRoute===name||item.dataset.page===name));
+              $$('.area-nav').forEach(item=>item.classList.toggle('active',item.id===(area==='member'?'memberNav':area==='admin'?'adminNav':'publicNav')));
+              const nav=$('[data-sp-route="'+name+'"]');
+              const crumb=$('#crumb');if(crumb)crumb.textContent=(nav?.textContent||name).trim().toUpperCase();
+              $('#sidebar')?.classList.remove('open');$('#mobileScrim')?.classList.remove('show');
+              window.scrollTo({top:0,behavior:'smooth'});
+              if(name==='journal')loadJournal();
+              if(name==='arena-map')renderArenaMap();
+              if(name==='admin-journal')loadJournalAdmin();
+              if(name==='member-season')loadMemberSeason();
+              if(name==='member-representative')loadRepresentative();
+              if(name==='compare')loadCompare();
+              if(name==='admin-captain')loadCaptain();
+            }
+            function addNav(navId,label,name,area){
+              const nav=$('#'+navId);if(!nav||$('[data-sp-route="'+name+'"]'))return;
+              const button=document.createElement('button');button.type='button';button.className='nav-item';button.dataset.spRoute=name;button.dataset.page=name;button.textContent=label;
+              nav.appendChild(button);
+            }
+            function addPage(name,html){
+              if($('#page-'+name))return;
+              const page=document.createElement('section');page.className='page sp7-page';page.id='page-'+name;page.innerHTML=html;
+              $('.content-wrap')?.appendChild(page);
+            }
+            function buildPages(){
+              addNav('publicNav','Jornal da Arena','journal','public');
+              addNav('publicNav','Mapa vivo da Arena','arena-map','public');
+              addNav('publicNav','Duelo de perfis','compare','public');
+              addNav('memberNav','Temporada da House','member-season','member');
+              addNav('memberNav','Meu representante','member-representative','member');
+              addNav('adminNav','Jornal da Arena','admin-journal','admin');
+              addNav('adminNav','Painel do Capitão','admin-captain','admin');
+              addPage('journal',`<header class="sp7-page-head"><div><span class="sp7-kicker">EDIÇÃO DA SEMANA</span><h1>Jornal da <em>Arena.</em></h1><p>Uma retrospectiva feita com os registros reais da House. Cada edição passa pela revisão da administração.</p></div></header><div id="sp7-journal-public" class="sp7-journal-loading">Carregando a edição publicada…</div>`);
+              addPage('arena-map',`<header class="sp7-page-head"><div><span class="sp7-kicker">CATÁLOGO E REPRESENTAÇÃO EM TEMPO REAL</span><h1>Mapa vivo da <em>Arena.</em></h1><p>Veja quem representa cada Brawler, quais estão reservados e quais continuam disponíveis na House.</p></div></header><section class="sp7-panel"><div class="sp7-filter-grid"><label>Buscar Brawler<input id="sp7-map-search" type="search" placeholder="Nome do Brawler"></label><label>Estado<select id="sp7-map-state"><option value="">Todos os estados</option><option value="AVAILABLE">Disponíveis</option><option value="RESERVED">Reservados</option><option value="UNAVAILABLE">Representados</option></select></label><label>Classe<select id="sp7-map-class"><option value="">Todas as classes</option></select></label><label>Raridade<select id="sp7-map-rarity"><option value="">Todas as raridades</option></select></label></div><div id="sp7-map-summary" class="sp7-map-summary"></div><div id="sp7-map-grid" class="sp7-brawler-grid"></div></section>`);
+              addPage('compare',`<header class="sp7-page-head"><div><span class="sp7-kicker">ANÁLISE LADO A LADO</span><h1>Duelo de <em>perfis.</em></h1><p>Compare jogadores e Brawlers usando somente informações disponíveis no catálogo e nos perfis públicos.</p></div></header><section class="sp7-panel"><div class="sp7-compare-controls"><label>Tipo de comparação<select id="sp7-compare-type"><option value="players">Jogadores</option><option value="brawlers">Brawlers</option></select></label><label>Primeiro perfil<select id="sp7-compare-a"></select></label><label>Segundo perfil<select id="sp7-compare-b"></select></label><button class="sp7-button" id="sp7-compare-go">COMPARAR</button></div><div id="sp7-compare-result"></div></section>`);
+              addPage('member-season',`<header class="sp7-page-head"><div><span class="sp7-kicker">OBJETIVOS E PROGRESSO</span><h1>Temporada da <em>House.</em></h1><p>Metas coletivas, conquistas e próximos marcos baseados nos seus dados sincronizados.</p></div></header><div id="sp7-season-content" class="sp7-loading">Carregando seus dados…</div>`);
+              addPage('member-representative',`<header class="sp7-page-head"><div><span class="sp7-kicker">IDENTIDADE DE JOGO</span><h1>Escolha seu <em>representante.</em></h1><p>O catálogo identifica seus Brawlers pela coleção sincronizada. Somente Brawlers que você possui e que estão livres podem ser escolhidos.</p></div></header><section class="sp7-panel"><div class="sp7-filter-grid"><label>Buscar Brawler<input id="sp7-brawler-search" type="search" placeholder="Nome do Brawler"></label><label>Classe<select id="sp7-brawler-class"><option value="">Todas as classes</option></select></label><label>Raridade<select id="sp7-brawler-rarity"><option value="">Todas as raridades</option></select></label><label>Coleção<select id="sp7-brawler-owned"><option value="owned">Meus Brawlers</option><option value="all">Catálogo completo</option><option value="available">Disponíveis</option></select></label></div><div class="sp7-collection-caption" id="sp7-collection-caption"></div><div class="sp7-brawler-grid" id="sp7-brawler-grid"></div></section>`);
+              addPage('admin-journal',`<header class="sp7-page-head"><div><span class="sp7-kicker">REDAÇÃO DA HOUSE</span><h1>Jornal da <em>Arena.</em></h1><p>Revise os dados sugeridos, edite a narrativa e publique manualmente. Nada é publicado automaticamente.</p></div></header><section class="sp7-panel"><div class="sp7-editor-grid"><label>Título<input id="sp7-j-title" maxlength="100"></label><label>Subtítulo<input id="sp7-j-subtitle" maxlength="160"></label><label>Início do período<input id="sp7-j-start" type="date"></label><label>Fim do período<input id="sp7-j-end" type="date"></label><label class="sp7-full">Abertura<textarea id="sp7-j-intro" rows="3" maxlength="900"></textarea></label><label>Brawler da capa<select id="sp7-j-hero"></select></label><label class="sp7-full">Destaques — um por linha<textarea id="sp7-j-highlights" rows="6"></textarea></label><label class="sp7-full">Slides — um por linha: título | valor | descrição<textarea id="sp7-j-slides" rows="6" placeholder="Troféus da House | 125.000 | Soma de todos os perfis com leitura válida"></textarea></label></div><div class="sp7-actions"><button class="sp7-button sp7-ghost" id="sp7-j-new">NOVA EDIÇÃO</button><button class="sp7-button sp7-secondary" id="sp7-j-save">SALVAR RASCUNHO</button><button class="sp7-button" id="sp7-j-publish">PUBLICAR EDIÇÃO</button><button class="sp7-button sp7-ghost" id="sp7-j-whatsapp">COPIAR TEXTO PARA WHATSAPP</button></div><p id="sp7-j-feedback" class="sp7-feedback" aria-live="polite"></p></section><section class="sp7-panel"><h2>Edições anteriores</h2><div id="sp7-j-archive" class="sp7-archive"></div></section>`);
+              addPage('admin-captain',`<header class="sp7-page-head"><div><span class="sp7-kicker">ORGANIZAÇÃO E RETENÇÃO</span><h1>Painel do <em>Capitão.</em></h1><p>Monte equipes equilibradas e acompanhe a atualização dos dados. Ausência de sincronização não significa abandono.</p></div></header><section class="sp7-panel"><div class="sp7-team-controls"><label>Quantidade de equipes<select id="sp7-team-count"><option>2</option><option>3</option><option>4</option><option>5</option></select></label><label>Máximo de jogadores por equipe<input id="sp7-team-size" type="number" min="2" max="8" value="3"></label><button class="sp7-button" id="sp7-team-balance">EQUILIBRAR EQUIPES</button><button class="sp7-button sp7-secondary" id="sp7-team-save">SALVAR FORMAÇÕES</button><button class="sp7-button sp7-ghost" id="sp7-team-copy">COPIAR ESCALAÇÃO</button></div><div id="sp7-team-groups" class="sp7-team-grid"></div><p id="sp7-team-feedback" class="sp7-feedback"></p></section><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">SINAIS OBSERVÁVEIS</span><h2>Radar de retenção</h2></div><span class="sp7-muted">Somente registros de sincronização e partidas</span></div><div id="sp7-retention" class="sp7-retention-grid"></div></section>`);
+            }
+            function insertHomeAndCandidatePanels(){
+              const home=$('#page-home .hero-panel');
+              if(home&&!$('#sp7-home-journal'))home.insertAdjacentHTML('afterend',`<section id="sp7-home-journal" class="sp7-home-journal"><div class="sp7-home-copy"><span class="sp7-kicker">RETROSPECTIVA DA HOUSE</span><h2>O que aconteceu <em>na Arena?</em></h2><p>Conquistas, evolução, Brawlers mais observados e os próximos encontros, reunidos em uma edição semanal.</p><button class="sp7-button" data-sp-route="journal">LER JORNAL DA ARENA</button></div><div class="sp7-home-art"><img id="sp7-home-brawler" alt="" loading="lazy"><span>EDIÇÃO SEMANAL</span></div></section>`);
+              const form=$('#applicationForm');
+              if(form&&!$('#sp7-track-wrap'))form.insertAdjacentHTML('afterend',`<section id="sp7-track-wrap" class="sp7-panel sp7-track-wrap"><span class="sp7-kicker">JÁ ENVIOU SUA CANDIDATURA?</span><h2>Acompanhe seu protocolo.</h2><p>Use o protocolo e o código privado recebidos ao concluir a inscrição. A consulta não revela seus dados pessoais.</p><form id="sp7-track-form" class="sp7-track-form"><label>Protocolo<input name="protocol" placeholder="SP-2026-XXXXXXXX" required maxlength="32" autocomplete="off"></label><label>Código de acesso<input name="code" placeholder="32 caracteres" required maxlength="32" autocomplete="off"></label><button class="sp7-button" type="submit">CONSULTAR</button></form><div id="sp7-track-result" aria-live="polite"></div></section>`);
+              const memberHome=$('#page-member-home');
+              if(memberHome&&!$('#sp7-member-season-teaser'))memberHome.insertAdjacentHTML('beforeend',`<section id="sp7-member-season-teaser" class="sp7-home-journal"><div class="sp7-home-copy"><span class="sp7-kicker">SEU PRÓXIMO MARCO</span><h2>Temporada da <em>House.</em></h2><p>Acompanhe sua evolução, metas coletivas e Brawlers ainda não registrados na sua coleção.</p><button class="sp7-button" data-sp-route="member-season">ABRIR MINHA TEMPORADA</button></div></section>`);
+            }
+            async function loadPublicData(forceRefresh=false){
+              if(forceRefresh&&window.starPark7RefreshPublicData)await window.starPark7RefreshPublicData();
+              let snapshot=window.starPark7GetPublicSnapshot?.();
+              if(!snapshot?.ready){
+                await new Promise(resolve=>{
+                  const finish=()=>resolve();
+                  window.addEventListener('starpark:public-data',finish,{once:true});
+                  if(window.starPark7GetPublicSnapshot?.().ready)resolve();
+                });
+                snapshot=window.starPark7GetPublicSnapshot?.();
+              }
+              if(snapshot?.ready){state.members=snapshot.members||[];state.brawlers=snapshot.brawlers||[];state.events=snapshot.events||[];state.announcements=snapshot.announcements||[];}
+              try{const journal=await api('/api/public/journal');state.journal=journal.issue||null;}catch{}
+              renderJournalTeaser();renderUnreadCount();populateJournalHero();renderArenaMap();
+            }
+            function renderArenaMap(){
+              const host=$('#sp7-map-grid');if(!host||!$('#page-arena-map')?.classList.contains('active'))return;
+              const classes=$('#sp7-map-class'),rarities=$('#sp7-map-rarity');
+              if(classes&&classes.options.length===1)[...new Set(state.brawlers.map(b=>typeof b.class==='object'?b.class?.name:b.class).filter(Boolean))].sort().forEach(v=>classes.add(new Option(v,v)));
+              if(rarities&&rarities.options.length===1)[...new Set(state.brawlers.map(b=>typeof b.rarity==='object'?b.rarity?.name:b.rarity).filter(Boolean))].sort().forEach(v=>rarities.add(new Option(v,v)));
+              const q=($('#sp7-map-search')?.value||'').toLowerCase(),status=$('#sp7-map-state')?.value||'',cls=classes?.value||'',rarity=rarities?.value||'';
+              const counts={AVAILABLE:0,RESERVED:0,UNAVAILABLE:0};state.brawlers.forEach(b=>{if(counts[b.status]!==undefined)counts[b.status]++;});
+              const summary=$('#sp7-map-summary');if(summary)summary.innerHTML=Object.entries(counts).map(([key,value])=>`<span><b>${fmt(value)}</b>${key==='AVAILABLE'?'DISPONÍVEIS':key==='RESERVED'?'RESERVADOS':'REPRESENTADOS'}</span>`).join('');
+              const list=state.brawlers.filter(b=>{const bclass=typeof b.class==='object'?b.class?.name:b.class,brarity=typeof b.rarity==='object'?b.rarity?.name:b.rarity;return b.name.toLowerCase().includes(q)&&(!status||b.status===status)&&(!cls||bclass===cls)&&(!rarity||brarity===rarity);});
+              host.innerHTML=list.map(b=>{const image=b.modelImageUrl||b.imageUrl||'',owner=b.representative||null,member=state.members.find(m=>m.representedBrawlerName===b.name)||null,label=b.status==='AVAILABLE'?'DISPONÍVEL':b.status==='RESERVED'?'RESERVADO':'REPRESENTADO',ownerLabel=member?member.displayName:(b.status==='UNAVAILABLE'?'PERFIL NÃO PÚBLICO':b.status==='RESERVED'?'AGUARDANDO CANDIDATURA':'SEM REPRESENTANTE');return `<article class="sp7-brawler-card sp7-map-card"><div class="sp7-brawler-art">${image?`<img src="${esc(image)}" alt="${esc(b.name)}" loading="lazy">`:''}</div><div class="sp7-brawler-info"><b>${esc(b.name)}</b><small>${esc(typeof b.class==='object'?b.class?.name:b.class||'Classe não informada')} · ${esc(typeof b.rarity==='object'?b.rarity?.name:b.rarity||'Raridade não informada')}</small><span class="sp7-map-state sp7-map-${esc(b.status||'AVAILABLE')}">${label}</span>${member?`<button type="button" class="sp7-map-owner" data-sp-map-owner="${esc(member.id)}">${esc(ownerLabel)} · VER PERFIL</button>`:`<span class="sp7-map-vacant">${ownerLabel}</span>`}</div></article>`;}).join('')||'<div class="sp7-empty">Nenhum Brawler corresponde aos filtros.</div>';
+            }
+            function renderJournalTeaser(){
+              const host=$('#sp7-home-journal');if(!host)return;
+              const issue=state.journal;
+              const title=host.querySelector('h2');
+              if(issue&&title)title.innerHTML=esc(issue.title);
+              const img=$('#sp7-home-brawler');
+              if(img&&issue?.heroBrawler?.modelImageUrl){img.src=issue.heroBrawler.modelImageUrl;img.alt=issue.heroBrawler.name;}
+              if(!issue&&title)title.textContent='A próxima edição está sendo preparada.';
+            }
+            function populateJournalHero(){
+              const select=$('#sp7-j-hero');if(!select)return;
+              select.innerHTML='<option value="">Sem Brawler de capa</option>'+state.brawlers.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
+            }
+            function readIds(){try{return JSON.parse(localStorage.getItem('sp7-read-announcements')||'[]');}catch{return [];}}
+            function renderUnreadCount(){
+              const read=new Set(readIds()),unread=state.announcements.filter(item=>!read.has(item.id));
+              const nav=$('[data-page="announcements"]');
+              if(nav){let badge=nav.querySelector('.sp7-unread-badge');if(!badge){badge=document.createElement('em');badge.className='sp7-unread-badge';nav.appendChild(badge);}badge.textContent=unread.length?String(unread.length):'';badge.hidden=!unread.length;}
+              const announcementPage=$('#page-announcements');
+              if(announcementPage&&!$('#sp7-read-announcements'))announcementPage.insertAdjacentHTML('afterbegin',`<div class="sp7-read-strip" id="sp7-read-announcements"><span>COMUNICADOS NOVOS</span><b id="sp7-unread-number">${unread.length}</b><button type="button" id="sp7-mark-read">MARCAR TODOS COMO LIDOS</button></div>`);
+              $('#sp7-unread-number')?.replaceChildren(document.createTextNode(String(unread.length)));
+            }
+            function markAnnouncementsRead(){
+              localStorage.setItem('sp7-read-announcements',JSON.stringify(state.announcements.map(item=>item.id)));
+              renderUnreadCount();notify('Comunicados marcados como lidos.');
+            }
+            async function loadJournal(){
+              const host=$('#sp7-journal-public');if(!host)return;
+              try{const data=await api('/api/public/journal');state.journal=data.issue||null;
+                if(!state.journal){host.innerHTML='<div class="sp7-empty"><h2>Nenhuma edição publicada ainda.</h2><p>A redação prepara cada edição e a administração decide quando publicar.</p></div>';return;}
+                const issue=state.journal;
+                state.journalSlides=(issue.slides||[]).length?issue.slides:issue.highlights.map((text,index)=>({title:'Destaque '+(index+1),value:'',description:text}));
+                state.journalIndex=0;renderJournalStory();
+              }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+            }
+            function renderJournalStory(){
+              const host=$('#sp7-journal-public'),issue=state.journal;if(!host||!issue)return;
+              const slide=state.journalSlides[state.journalIndex]||{title:'A Arena em movimento',description:issue.intro};
+              const hero=issue.heroBrawler?.modelImageUrl?`<img class="sp7-story-brawler" src="${esc(issue.heroBrawler.modelImageUrl)}" alt="${esc(issue.heroBrawler.name)}" loading="lazy">`:'';
+              host.innerHTML=`<article class="sp7-story"><div class="sp7-story-top"><span>STAR PARK / JORNAL DA ARENA</span><span>${esc(date(issue.periodStart))} — ${esc(date(issue.periodEnd))}</span></div><div class="sp7-story-stage">${hero}<div class="sp7-story-copy"><span class="sp7-kicker">EDIÇÃO SEMANAL · ${state.journalIndex+1}/${Math.max(1,state.journalSlides.length)}</span><h2>${esc(state.journalIndex===0?issue.title:slide.title||issue.title)}</h2><p>${esc(state.journalIndex===0?issue.intro:slide.description||'')}</p>${slide.value?`<strong class="sp7-story-value">${esc(slide.value)}</strong>`:''}</div></div><div class="sp7-story-meter">${state.journalSlides.map((_,i)=>`<i class="${i<=state.journalIndex?'is-active':''}"></i>`).join('')}</div><div class="sp7-story-bottom"><button class="sp7-button sp7-ghost" data-story-prev ${state.journalIndex===0?'disabled':''}>ANTERIOR</button><button class="sp7-button" data-story-next>${state.journalIndex>=state.journalSlides.length-1?'FINALIZAR':'PRÓXIMO'}</button></div></article><div class="sp7-story-actions"><button class="sp7-button sp7-secondary" id="sp7-journal-whatsapp">COPIAR RESUMO PARA WHATSAPP</button><span>Publicado em ${esc(date(issue.publishedAt))}</span></div>`;
+            }
+            function journalText(){
+              const issue=state.journal;if(!issue)return '';
+              return 'STAR PARK — JORNAL DA ARENA\n'+issue.title+'\n'+(issue.subtitle||'')+'\n'+issue.intro+'\n\n'+(issue.highlights||[]).map((item,index)=>(index+1)+'. '+item).join('\n')+'\n\nA ARENA É NOSSA!';
+            }
+            async function copyText(value){
+              try{await navigator.clipboard.writeText(value);notify('Texto copiado.');}
+              catch{const area=document.createElement('textarea');area.value=value;document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();notify('Texto copiado.');}
+            }
+            async function loadJournalAdmin(){
+              if(!hasRole('ADMIN'))return;
+              const feedback=$('#sp7-j-feedback');if(feedback)feedback.textContent='Carregando dados observados…';
+              try{
+                const data=await api('/api/admin/journal');state.journal=data.items?.find(item=>item.status==='DRAFT')||null;state.journalDraftSuggestion=data.suggested||null;
+                const d=data.suggested||{},form={
+                  title:$('#sp7-j-title'),subtitle:$('#sp7-j-subtitle'),start:$('#sp7-j-start'),end:$('#sp7-j-end'),intro:$('#sp7-j-intro'),highlights:$('#sp7-j-highlights'),slides:$('#sp7-j-slides')
+                };
+                const issue=state.journal;state.editingJournalId=issue?.id||null;
+                if(form.title&&!form.title.value){form.title.value=issue?.title||('Jornal da Arena — '+date(d.periodStart));form.subtitle.value=issue?.subtitle||'Os últimos sete dias na STAR PARK';form.start.value=issue?.periodStart||d.periodStart||'';form.end.value=issue?.periodEnd||d.periodEnd||'';form.intro.value=issue?.intro||'Esta edição reúne os dados observados pela STAR PARK no período. Cobertura de histórico de evolução: '+(d.growthCoverage??0)+'% dos membros ativos. Os indicadores sem registros suficientes foram identificados como indisponíveis.';form.highlights.value=(issue?.highlights||d.highlights||[]).join('\n');form.slides.value=(issue?.slides||[]).map(s=>[s.title,s.value,s.description].join(' | ')).join('\n');if(issue?.heroBrawlerId)$('#sp7-j-hero').value=issue.heroBrawlerId;}
+                const archive=$('#sp7-j-archive');if(archive)archive.innerHTML=(data.items||[]).map(item=>`<article class="sp7-archive-item"><div><b>${esc(item.title)}</b><small>${esc(item.status==='PUBLISHED'?'Publicado':'Rascunho')} · atualizado ${esc(date(item.updatedAt))}</small></div><button class="sp7-button sp7-ghost" data-journal-edit="${esc(item.id)}">EDITAR</button></article>`).join('')||'<p class="sp7-muted">Nenhuma edição anterior.</p>';
+                if(feedback)feedback.textContent='Dados reais carregados. Revise o texto antes de publicar.';
+              }catch(error){if(feedback)feedback.textContent=error.message;}
+            }
+            function startNewJournal(){
+              state.editingJournalId=null;
+              const d=state.journalDraftSuggestion||{},start=d.periodStart||new Date(Date.now()-7*86400000).toISOString().slice(0,10),end=d.periodEnd||new Date().toISOString().slice(0,10);
+              $('#sp7-j-title').value='Jornal da Arena — '+date(end);$('#sp7-j-subtitle').value='Os últimos sete dias na STAR PARK';$('#sp7-j-start').value=start;$('#sp7-j-end').value=end;
+              $('#sp7-j-intro').value='Esta edição reúne apenas os dados observados pela STAR PARK no período. Cobertura do histórico de evolução: '+(d.growthCoverage??0)+'% dos membros ativos. Indicadores sem registros suficientes serão apresentados como indisponíveis.';
+              $('#sp7-j-highlights').value=(d.highlights||[]).join('\n');$('#sp7-j-slides').value='';$('#sp7-j-hero').value='';$('#sp7-j-feedback').textContent='Nova edição iniciada. Revise os indicadores e escreva os slides antes de publicar.';
+            }
+            function collectJournalForm(status){
+              const slides=$('#sp7-j-slides').value.split(/\r?\n/).map(line=>line.split('|').map(v=>v.trim())).filter(parts=>parts.some(Boolean)).map(parts=>({title:parts[0]||'',value:parts[1]||'',description:parts.slice(2).join(' | ')}));
+              return {id:state.editingJournalId||undefined,title:$('#sp7-j-title').value,subtitle:$('#sp7-j-subtitle').value,intro:$('#sp7-j-intro').value,periodStart:$('#sp7-j-start').value,periodEnd:$('#sp7-j-end').value,heroBrawlerId:$('#sp7-j-hero').value||null,highlights:$('#sp7-j-highlights').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),slides,status};
+            }
+            async function saveJournal(status){
+              const feedback=$('#sp7-j-feedback');try{const data=await api('/api/admin/journal',{method:'POST',body:JSON.stringify(collectJournalForm(status))});state.editingJournalId=data.issue?.id||null;feedback.textContent=status==='PUBLISHED'?'Edição publicada na área pública.':'Rascunho salvo. A edição ainda não está pública.';if(status==='PUBLISHED'){state.journal=data.issue;await loadPublicData();}}
+              catch(error){feedback.textContent=error.message;}
+            }
+            async function loadMemberSeason(){
+              const host=$('#sp7-season-content');if(!host||!hasRole('MEMBER'))return;
+              host.textContent='Carregando…';
+              try{
+                const [profile,goals]=await Promise.all([api('/api/member/me'),api('/api/public/goals')]);
+                const m=profile.member||{},owned=Array.isArray(m.brawlers)?m.brawlers:[],stats=m.playerStats||{},battle=m.battleStats||{};
+                const milestones=[1000,5000,10000,15000,20000,25000,30000,40000,50000],trophies=Number(m.currentTrophies)||0,nearest=milestones.find(mark=>mark>trophies),winRate=Number(battle.totalObserved||0)>0?Math.round(Number(battle.wins||0)/Number(battle.totalObserved)*100):null;
+                const medals=[{name:'Primeiros passos',description:'Perfil sincronizado pela API',earned:Boolean(m.lastSyncedAt)},{name:'Coleção em movimento',description:'Pelo menos 20 Brawlers registrados',earned:owned.length>=20},{name:'Dez partidas observadas',description:'O Star Park registrou dez partidas',earned:Number(battle.totalObserved||0)>=10},{name:'Marco dos 25 mil',description:'Alcançar 25.000 troféus',earned:trophies>=25000}];
+                const missing=state.brawlers.filter(b=>!owned.some(x=>String(x.id)===String(b.id)||String(x.name||'').toLowerCase()===String(b.name).toLowerCase()));
+                const highPower=owned.filter(b=>Number(b.power)>=10).sort((a,b)=>Number(b.power)-Number(a.power)).slice(0,8);
+                const nextStep=nearest?'Faltam '+fmt(nearest-trophies)+' troféus para seu próximo marco.':missing.length?'Confira os Brawlers ainda não registrados na sua coleção.':'Continue acompanhando seus registros de evolução e partidas.';
+                const goalsHtml=(goals.items||[]).filter(g=>g.status==='ACTIVE').map(g=>`<article class="sp7-goal"><span>OBJETIVO COLETIVO</span><b>${esc(g.title)}</b><p>${esc(g.description||'')}</p><strong>${g.current==null?'Dados insuficientes':fmt(g.current)+' / '+fmt(g.target)}</strong><div class="sp7-progress"><i style="width:${Math.max(0,Math.min(100,Number(g.progress)||0))}%"></i></div></article>`).join('');
+                host.innerHTML=`<section class="sp7-panel sp7-form-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">RADAR DE FORMA</span><h2>Partidas observadas</h2></div><span class="sp7-muted">${fmt(battle.totalObserved||0)} registros no histórico disponível</span></div><div class="sp7-form-grid"><article><b>${winRate===null?'—':winRate+'%'}</b><span>TAXA DE VITÓRIA</span><i><em style="width:${winRate===null?0:winRate}%"></em></i></article><article><b>${fmt(battle.wins||0)}</b><span>VITÓRIAS OBSERVADAS</span></article><article><b>${fmt(battle.losses||0)}</b><span>DERROTAS OBSERVADAS</span></article><article><b>${fmt(battle.draws||0)}</b><span>EMPATES OBSERVADOS</span></article></div><p class="sp7-muted">Indicadores calculados apenas sobre partidas que a API registrou; não representam partidas não observadas.</p></section><div class="sp7-stat-grid"><article><small>TROFÉUS ATUAIS</small><strong>${fmt(m.currentTrophies)}</strong></article><article><small>EVOLUÇÃO DESDE A ENTRADA</small><strong>${m.baselineTrophies==null?'—':((trophies-Number(m.baselineTrophies)>=0?'+':'')+fmt(trophies-Number(m.baselineTrophies)))}</strong></article><article><small>BRAWLERS NA COLEÇÃO</small><strong>${fmt(owned.length)}</strong></article><article><small>PARTIDAS OBSERVADAS</small><strong>${fmt(battle.totalObserved||0)}</strong></article></div><div class="sp7-season-grid"><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">SEUS PRÓXIMOS MARCOS</span><h2>Progresso individual</h2></div></div><p>${nearest?'Faltam '+fmt(nearest-trophies)+' troféus para o marco de '+fmt(nearest)+'.':'Você alcançou todos os marcos exibidos.'}</p><div class="sp7-progress"><i style="width:${nearest?Math.min(100,trophies/nearest*100):100}%"></i></div><p class="sp7-muted">Maior Brawler por troféus: ${esc(stats.maxBrawlerName||'Não informado pela API')} · ${fmt(stats.maxBrawlerTrophies)}</p><p class="sp7-muted">Nível de experiência: ${fmt(stats.experienceLevel)} · vitórias 3x3: ${fmt(stats.victories3v3)}</p></section><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">MEDALHAS DA HOUSE</span><h2>Conquistas</h2></div></div><div class="sp7-medals">${medals.map(item=>`<article class="${item.earned?'is-earned':''}"><b>${esc(item.name)}</b><small>${esc(item.description)}</small><span>${item.earned?'CONQUISTADA':'AINDA NÃO CONQUISTADA'}</span></article>`).join('')}</div></section></div><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">METAS DA COMUNIDADE</span><h2>Temporada coletiva</h2></div></div><div class="sp7-goal-grid">${goalsHtml||'<p class="sp7-muted">Nenhuma meta coletiva ativa neste momento.</p>'}</div></section><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">ENCICLOPÉDIA DA SUA CONTA</span><h2>Brawlers ainda não registrados</h2></div><span>${fmt(missing.length)} disponíveis</span></div><div class="sp7-missing-grid">${missing.slice(0,18).map(b=>`<span>${esc(b.name)}</span>`).join('')||'<p>Seu catálogo está completo ou os dados ainda não foram carregados.</p>'}</div></section><section class="sp7-panel"><div class="sp7-panel-title"><div><span class="sp7-kicker">PRÓXIMO PASSO</span><h2>Uma meta possível agora</h2></div></div><p>${esc(nextStep)}</p><h3>Brawlers com poder 10 ou superior</h3><div class="sp7-missing-grid">${highPower.map(b=>`<span>${esc(b.name)} · poder ${fmt(b.power)}</span>`).join('')||'<p class="sp7-muted">Nenhum Brawler de poder 10 ou superior foi identificado na última sincronização.</p>'}</div></section>`;
+                state.member=m;
+              }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+            }
+            async function loadRepresentative(){
+              if(!hasRole('MEMBER'))return;
+              try{
+                const profile=await api('/api/member/me');state.member=profile.member||{};
+                const owned=Array.isArray(state.member.brawlers)?state.member.brawlers:[];
+                const classSelect=$('#sp7-brawler-class'),raritySelect=$('#sp7-brawler-rarity');
+                if(classSelect&&classSelect.options.length===1){[...new Set(state.brawlers.map(b=>typeof b.class==='object'?b.class?.name:b.class).filter(Boolean))].sort().forEach(value=>classSelect.add(new Option(value,value)));}
+                if(raritySelect&&raritySelect.options.length===1){[...new Set(state.brawlers.map(b=>typeof b.rarity==='object'?b.rarity?.name:b.rarity).filter(Boolean))].sort().forEach(value=>raritySelect.add(new Option(value,value)));}
+                $('#sp7-collection-caption').textContent=owned.length+' Brawlers detectados na última sincronização do seu perfil. A seleção é limitada à coleção e às regras de exclusividade.';
+                renderRepresentative();
+              }catch(error){$('#sp7-brawler-grid').innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+            }
+            function renderRepresentative(){
+              const host=$('#sp7-brawler-grid');if(!host)return;
+              const owned=Array.isArray(state.member?.brawlers)?state.member.brawlers:[];
+              const term=($('#sp7-brawler-search')?.value||'').toLowerCase(),cls=$('#sp7-brawler-class')?.value||'',rarity=$('#sp7-brawler-rarity')?.value||'',mode=$('#sp7-brawler-owned')?.value||'owned';
+              const list=state.brawlers.filter(b=>{
+                const own=owned.some(x=>String(x.id)===String(b.id)||String(x.name||'').toLowerCase()===String(b.name).toLowerCase());
+                const bClass=typeof b.class==='object'?b.class?.name:b.class,bRarity=typeof b.rarity==='object'?b.rarity?.name:b.rarity;
+                return b.name.toLowerCase().includes(term)&&(!cls||bClass===cls)&&(!rarity||bRarity===rarity)&&(mode==='all'||(mode==='owned'?own:own&&b.status==='AVAILABLE'));
+              }).slice(0,120);
+              host.innerHTML=list.map(b=>{
+                const own=owned.some(x=>String(x.id)===String(b.id)||String(x.name||'').toLowerCase()===String(b.name).toLowerCase()),current=state.member?.representedBrawlerName===b.name;
+                const available=b.status==='AVAILABLE'||current;
+                const src=b.modelImageUrl||b.imageUrl||'';
+                return `<article class="sp7-brawler-card ${own?'is-owned':'not-owned'}"><div class="sp7-brawler-art">${src?`<img src="${esc(src)}" alt="${esc(b.name)}" loading="lazy">`:''}</div><div class="sp7-brawler-info"><b>${esc(b.name)}</b><small>${esc(typeof b.class==='object'?b.class?.name:b.class||'Classe não informada')} · ${esc(typeof b.rarity==='object'?b.rarity?.name:b.rarity||'Raridade não informada')}</small><span>${own?'NA SUA COLEÇÃO':'NÃO SINCRONIZADO'} · ${current?'SEU ATUAL':available?'DISPONÍVEL':b.status==='RESERVED'?'RESERVADO':'REPRESENTADO'}</span><button type="button" data-sp-pick-brawler="${esc(b.id)}" ${!own||!available||current?'disabled':''}>${current?'REPRESENTANTE ATUAL':own&&available?'ESCOLHER COMO REPRESENTANTE':'INDISPONÍVEL'}</button></div></article>`;
+              }).join('')||'<div class="sp7-empty">Nenhum Brawler corresponde aos filtros.</div>';
+            }
+            async function loadCompare(){
+              const type=$('#sp7-compare-type')?.value||'players';
+              fillCompareOptions(type);
+            }
+            function fillCompareOptions(type){
+              const a=$('#sp7-compare-a'),b=$('#sp7-compare-b');if(!a||!b)return;
+              const items=type==='players'?state.members:state.brawlers;
+              const value=item=>type==='players'?item.id:item.id;
+              const name=item=>type==='players'?item.displayName:item.name;
+              const options=items.map(item=>`<option value="${esc(value(item))}">${esc(name(item))}</option>`).join('');
+              a.innerHTML=options;b.innerHTML=options;if(b.options.length>1)b.selectedIndex=1;
+              const query=new URLSearchParams(location.search).get('sp-compare');
+              if(query){const parts=query.split(',');if(a.querySelector('[value="'+CSS.escape(parts[0])+'"]'))a.value=parts[0];if(parts[1]&&b.querySelector('[value="'+CSS.escape(parts[1])+'"]'))b.value=parts[1];}
+            }
+            async function compare(){
+              const type=$('#sp7-compare-type').value,a=$('#sp7-compare-a').value,b=$('#sp7-compare-b').value,host=$('#sp7-compare-result');
+              if(!a||!b||a===b){host.innerHTML='<p class="sp7-muted">Escolha dois itens diferentes para comparar.</p>';return;}
+              if(type==='brawlers'){
+                const items=[a,b].map(id=>state.brawlers.find(x=>String(x.id)===String(id))).filter(Boolean);
+                host.innerHTML='<div class="sp7-compare-grid">'+items.map(item=>`<article class="sp7-compare-card">${(item.modelImageUrl||item.imageUrl)?`<img src="${esc(item.modelImageUrl||item.imageUrl)}" alt="${esc(item.name)}">`:''}<h3>${esc(item.name)}</h3><p>${esc(typeof item.class==='object'?item.class?.name:item.class||'Classe não informada')}</p><b>${esc(typeof item.rarity==='object'?item.rarity?.name:item.rarity||'Raridade não informada')}</b></article>`).join('')+'</div><p class="sp7-muted">Comparação baseada nos metadados presentes no catálogo atual. Nenhuma estatística ausente foi estimada.</p>';return;
+              }
+              host.textContent='Consultando perfis públicos…';
+              try{
+                const profiles=await Promise.all([api('/api/public/members/'+encodeURIComponent(a)),api('/api/public/members/'+encodeURIComponent(b))]);
+                host.innerHTML='<div class="sp7-compare-grid">'+profiles.map(data=>{
+                  const m=data.member||{},history=m.trophyHistory||[],gain=history.length>1?Number(history.at(-1).trophies)-Number(history[0].trophies):null,recent=data.recentBattles||[],recentWins=recent.filter(b=>b.result==='victory'||b.result==='win').length,recentRate=recent.length?Math.round(recentWins/recent.length*100):null;
+                  return `<article class="sp7-compare-card"><h3>${esc(m.displayName)}</h3><strong class="sp7-compare-number">${fmt(m.currentTrophies)}</strong><span>TROFÉUS ATUAIS</span><p>Representante: ${esc(m.representedBrawlerName||'Não informado')}</p><p>Evolução no histórico público: ${gain===null?'Dados insuficientes':(gain>=0?'+':'')+fmt(gain)}</p><p>Forma recente observada: ${recent.length?recentWins+'/'+recent.length+' vitórias · '+recentRate+'%': 'Sem partidas públicas suficientes'}</p><p>Partidas recentes listadas: ${fmt(recent.length)}</p><button class="sp7-button sp7-ghost" data-sp-share-profile="${esc(m.id)}">COPIAR LINK DO PERFIL</button></article>`;
+                }).join('')+'</div>';
+                const url=new URL(location.href);url.searchParams.set('sp-compare',a+','+b);history.replaceState({},'',url);
+              }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+            }
+            async function loadCaptain(){
+              if(!hasRole('ADMIN'))return;
+              try{
+                const data=await api('/api/admin/captain');state.captain=data.items||[];
+                if(Array.isArray(data.assignments)&&data.assignments.length){state.teams=data.assignments.map(g=>({...g,memberIds:[...(g.memberIds||[])]}));const assigned=new Set(state.teams.flatMap(team=>team.memberIds));const unassigned=state.captain.filter(member=>!assigned.has(member.id)).map(member=>member.id);if(unassigned.length)state.teams.push({name:'Sem equipe',memberIds:unassigned});}
+                else balanceTeams();
+                renderCaptain();
+              }catch(error){$('#sp7-retention').innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+            }
+            function balanceTeams(){
+              const count=Number($('#sp7-team-count')?.value||2),size=Math.max(2,Math.min(8,Number($('#sp7-team-size')?.value||3)));
+              const players=state.captain.slice().sort((a,b)=>(Number(b.trophies)||0)-(Number(a.trophies)||0));
+              const teams=Array.from({length:count},(_,i)=>({name:'Equipe '+(i+1),memberIds:[],total:0,classes:{},clubs:{}}));
+              for(const player of players){
+                const candidates=teams.filter(team=>team.memberIds.length<size).sort((a,b)=>{
+                  const ac=a.total+((a.classes[player.brawlerClass]||0)*650)+((a.clubs[player.club]||0)*400),bc=b.total+((b.classes[player.brawlerClass]||0)*650)+((b.clubs[player.club]||0)*400);
+                  return ac-bc||a.memberIds.length-b.memberIds.length;
+                });
+                if(!candidates.length)break;
+                const target=candidates[0];target.memberIds.push(player.id);target.total+=Number(player.trophies)||0;
+                if(player.brawlerClass)target.classes[player.brawlerClass]=(target.classes[player.brawlerClass]||0)+1;
+                if(player.club)target.clubs[player.club]=(target.clubs[player.club]||0)+1;
+              }
+              const assigned=new Set(teams.flatMap(team=>team.memberIds));const leftover=players.filter(player=>!assigned.has(player.id)).map(player=>player.id);state.teams=teams.map(({name,memberIds})=>({name,memberIds}));if(leftover.length)state.teams.push({name:'Sem equipe',memberIds:leftover});renderCaptain();
+            }
+            function renderCaptain(){
+              const host=$('#sp7-team-groups');if(!host)return;
+              host.innerHTML=state.teams.map(team=>{
+                const players=team.memberIds.map(id=>state.captain.find(p=>p.id===id)).filter(Boolean),total=players.reduce((sum,p)=>sum+(Number(p.trophies)||0),0);
+                return `<article class="sp7-team-card"><h3>${esc(team.name)}</h3><strong>${fmt(total)} <small>troféus</small></strong><div>${players.map(p=>{const current=state.teams.findIndex(t=>t.memberIds.includes(p.id));return `<div class="sp7-team-player"><p><b>${esc(p.name)}</b><span>${fmt(p.trophies)} troféus · ${esc(p.brawler||'Sem representante')} · ${esc(p.brawlerClass||'Classe desconhecida')} · clube ${esc(p.club||'não informado')}</span></p><select data-sp-team-move="${esc(p.id)}" aria-label="Mover ${esc(p.name)} para outra equipe">${state.teams.map((team,index)=>`<option value="${index}" ${index===current?'selected':''}>${esc(team.name)}</option>`).join('')}</select></div>`;}).join('')||'<p class="sp7-muted">Equipe vazia</p>'}</div></article>`;
+              }).join('');
+              const retention=$('#sp7-retention');if(retention)retention.innerHTML=state.captain.map(p=>{
+                const label=p.signal==='RECENT_DATA'?'DADOS RECENTES':p.signal==='OLD_DATA'?'SEM SINCRONIZAÇÃO RECENTE':'SEM HISTÓRICO SUFICIENTE';
+                return `<article class="sp7-retention-card"><b>${esc(p.name)}</b><span class="${p.signal==='OLD_DATA'?'is-old':''}">${label}</span><small>Último registro: ${p.lastObservedAt?esc(date(p.lastObservedAt)):'não disponível'} · partidas observadas em 30 dias: ${fmt(p.battlesObserved30d)}</small></article>`;
+              }).join('')||'<p class="sp7-muted">Não há membros ativos para analisar.</p>';
+            }
+            function lineupText(){
+              return 'STAR PARK — ESCALAÇÃO DA ARENA\n\n'+state.teams.map(team=>{
+                const players=team.memberIds.map(id=>state.captain.find(p=>p.id===id)).filter(Boolean);
+                return team.name+'\n'+(players.map((p,i)=>(i+1)+'. '+p.name+' — '+fmt(p.trophies)+' troféus — '+(p.brawler||'sem representante')).join('\n')||'Sem jogadores');
+              }).join('\n\n');
+            }
+            function globalSearch(){
+              const input=$('#sp7-global-search'),panel=$('#sp7-search-results');if(!input||!panel)return;
+              const q=input.value.trim().toLowerCase();
+              if(!q){panel.hidden=true;panel.innerHTML='';return;}
+              const results=[];
+              if(!state.clubsLoaded){state.clubsLoaded=true;api('/api/public/clubs').then(data=>{state.clubs=data.items||[];if($('#sp7-global-search')?.value.trim())globalSearch();}).catch(()=>{state.clubsLoaded=false;});}
+              for(const m of state.members.filter(x=>(x.displayName+' '+(x.gameNickname||'')+' '+(x.representedBrawlerName||'')).toLowerCase().includes(q)).slice(0,5))results.push({type:'JOGADOR',name:m.displayName,detail:m.representedBrawlerName||'Perfil público',action:'player',id:m.id});
+              for(const b of state.brawlers.filter(x=>(x.name+' '+(typeof x.class==='object'?x.class?.name:x.class||'')).toLowerCase().includes(q)).slice(0,5))results.push({type:'BRAWLER',name:b.name,detail:(typeof b.class==='object'?b.class?.name:b.class)||'Catálogo',action:'brawler',id:b.id});
+              for(const c of state.clubs.filter(x=>String(x.name||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'CLUBE',name:c.name,detail:'Rede de Clubes',action:'clubs',id:c.id});
+              for(const e of state.events.filter(x=>String(x.title||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'EVENTO',name:e.title,detail:date(e.date),action:'events'});
+              for(const n of state.announcements.filter(x=>String(x.title||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'COMUNICADO',name:n.title,detail:n.category||'Mural',action:'announcements'});
+              panel.hidden=false;panel.innerHTML=results.length?results.map((r,i)=>`<button type="button" class="sp7-search-result" data-sp-search-action="${r.action}" data-sp-search-id="${esc(r.id||'')}"><small>${esc(r.type)}</small><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></button>`).join(''):'<p class="sp7-search-none">Nenhum resultado encontrado.</p>';
+            }
+            function openPlayer(id){
+              const old=$('[data-page="directory"]');if(old)old.click();
+              setTimeout(()=>{
+                const card=$('[data-player-profile="'+CSS.escape(id)+'"]');
+                if(card)card.click();
+                else notify('Este perfil não está disponível publicamente.');
+              },450);
+            }
+            function addGlobalSearch(){
+              const host=$('.topbar-right');if(!host||$('#sp7-global-search'))return;
+              const wrap=document.createElement('div');wrap.className='sp7-search-wrap';wrap.innerHTML='<input id="sp7-global-search" type="search" placeholder="Buscar jogadores, Brawlers, clubes…" autocomplete="off" aria-label="Busca global"><div id="sp7-search-results" class="sp7-search-results" hidden></div>';
+              host.insertBefore(wrap,host.firstChild);
+            }
+            function addBrawlerManagementFilter(){
+              const list=$('#adminBrawlerList');if(!list||$('#sp7-admin-brawler-filter'))return;
+              list.insertAdjacentHTML('beforebegin','<label class="sp7-admin-filter">FILTRAR BRAWLERS<input id="sp7-admin-brawler-filter" type="search" placeholder="Nome, classe ou raridade"></label>');
+              const input=$('#sp7-admin-brawler-filter');
+              const apply=()=>{const q=input.value.toLowerCase();$$('.admin-row',list).forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(q));};
+              input.addEventListener('input',apply);
+              new MutationObserver(apply).observe(list,{childList:true,subtree:true});
+            }
+            function showCandidateCredentials(data){
+              const form=$('#applicationForm');if(!form)return;
+              let host=$('#sp7-new-credentials');
+              if(!host){host=document.createElement('section');host.id='sp7-new-credentials';host.className='sp7-panel sp7-credentials';form.insertAdjacentElement('afterend',host);}
+              host.innerHTML=`<span class="sp7-kicker">CANDIDATURA RECEBIDA</span><h2>Guarde seus dados de acompanhamento.</h2><p>O código é mostrado uma única vez. A STAR PARK guarda somente uma versão criptográfica para conferir o acesso.</p><div><small>PROTOCOLO</small><b>${esc(data.protocol)}</b><button type="button" data-sp-copy="${esc(data.protocol)}">COPIAR</button></div><div><small>CÓDIGO PRIVADO</small><b>${esc(data.accessCode)}</b><button type="button" data-sp-copy="${esc(data.accessCode)}">COPIAR</button></div><p>Entre na comunidade pelo WhatsApp após salvar os dois dados.</p><a class="sp7-button" href="${esc(data.whatsappCommunityUrl)}" target="_blank" rel="noopener noreferrer">ABRIR COMUNIDADE NO WHATSAPP</a>`;
+              host.scrollIntoView({behavior:'smooth',block:'center'});
+            }
+            function hookApplicationResponse(){
+              if(window.__sp7FetchHook)return;window.__sp7FetchHook=true;
+              const original=window.fetch.bind(window);
+              window.fetch=async function(input,init){
+                const response=await original(input,init);
+                const url=typeof input==='string'?input:input?.url||'';
+                const method=(init?.method||input?.method||'GET').toUpperCase();
+                if(method==='POST'&&url.includes('/api/applications')&&response.ok){
+                  response.clone().json().then(data=>{if(data.protocol&&data.accessCode)showCandidateCredentials(data);}).catch(()=>{});
+                }
+                return response;
+              };
+            }
+            async function trackCandidate(event){
+              event.preventDefault();const form=event.currentTarget,body=Object.fromEntries(new FormData(form)),host=$('#sp7-track-result');
+              host.textContent='Consultando protocolo…';
+              try{
+                const url='/api/application-status?protocol='+encodeURIComponent(body.protocol.trim())+'&code='+encodeURIComponent(body.code.trim());
+                const data=await api(url);host.innerHTML=`<article class="sp7-status-result"><span class="sp7-kicker">STATUS DO PROTOCOLO ${esc(data.protocol)}</span><h3>${esc(statusNames[data.status]||data.status)}</h3><p>${esc(data.message)}</p><small>Última atualização: ${esc(date(data.updatedAt))}</small></article>`;
+              }catch(error){host.innerHTML='<p class="sp7-feedback is-error">'+esc(error.message)+'</p>';}
+            }
+            async function copyProfileLink(id){
+              const url=new URL(location.href);url.searchParams.set('sp-profile',id);url.searchParams.delete('sp-compare');await copyText(url.toString());
+            }
+            async function handleClicks(event){
+              const nav=event.target.closest('[data-sp-route]');if(nav){event.preventDefault();route(nav.dataset.spRoute,nav.dataset.spRoute.startsWith('admin-')?'admin':nav.dataset.spRoute.startsWith('member-')?'member':'public');return;}
+              const action=event.target.closest('[data-sp-search-action]');
+              if(action){
+                $('#sp7-search-results').hidden=true;$('#sp7-global-search').value='';
+                const kind=action.dataset.spSearchAction,id=action.dataset.spSearchId;
+                if(kind==='player')openPlayer(id);
+                else if(kind==='brawler'){const nav=$('[data-page="brawlers"]');nav?.click();setTimeout(()=>{const item=state.brawlers.find(b=>String(b.id)===String(id)),input=$('#brawlerSearch');if(input){input.value=item?.name||'';input.dispatchEvent(new Event('input',{bubbles:true}));}},350);}
+                else $('[data-page="'+kind+'"]')?.click();
+                return;
+              }
+              const mapOwner=event.target.closest('[data-sp-map-owner]');
+              if(mapOwner){if(mapOwner.dataset.spMapOwner)openPlayer(mapOwner.dataset.spMapOwner);return;}
+              const pick=event.target.closest('[data-sp-pick-brawler]');
+              if(pick){
+                pick.disabled=true;
+                try{await api('/api/member/representative',{method:'POST',body:JSON.stringify({brawlerId:pick.dataset.spPickBrawler})});notify('Brawler representante atualizado.');await loadPublicData(true);await loadMemberSeason();await loadRepresentative();}
+                catch(error){notify(error.message);pick.disabled=false;}
+                return;
+              }
+              const copy=event.target.closest('[data-sp-copy]');
+              if(copy){await copyText(copy.dataset.spCopy);return;}
+              const share=event.target.closest('[data-sp-share-profile]');
+              if(share){await copyProfileLink(share.dataset.spShareProfile);return;}
+              if(event.target.closest('[data-story-prev]')){state.journalIndex=Math.max(0,state.journalIndex-1);renderJournalStory();return;}
+              if(event.target.closest('[data-story-next]')){
+                if(state.journalIndex<state.journalSlides.length-1){state.journalIndex++;renderJournalStory();}
+                else notify('Fim da edição. A Arena é nossa.');return;
+              }
+              if(event.target.closest('#sp7-journal-whatsapp')){await copyText(journalText());return;}
+              if(event.target.closest('#sp7-j-whatsapp')){await copyText('STAR PARK — JORNAL DA ARENA\n'+$('#sp7-j-title').value+'\n'+$('#sp7-j-intro').value+'\n\n'+$('#sp7-j-highlights').value+'\n\nA ARENA É NOSSA!');return;}
+              const edit=event.target.closest('[data-journal-edit]');
+              if(edit){
+                try{const item=(await api('/api/admin/journal')).items.find(x=>x.id===edit.dataset.journalEdit);if(!item)return;
+                  state.editingJournalId=item.id;$('#sp7-j-title').value=item.title;$('#sp7-j-subtitle').value=item.subtitle||'';$('#sp7-j-start').value=item.periodStart||'';$('#sp7-j-end').value=item.periodEnd||'';$('#sp7-j-intro').value=item.intro;$('#sp7-j-highlights').value=(item.highlights||[]).join('\n');$('#sp7-j-slides').value=(item.slides||[]).map(s=>[s.title,s.value,s.description].join(' | ')).join('\n');$('#sp7-j-hero').value=item.heroBrawlerId||'';$('#sp7-j-feedback').textContent='Edição carregada para revisão.';
+                }catch(error){notify(error.message);}return;
+              }
+              if(event.target.closest('#sp7-j-new')){startNewJournal();return;}
+              if(event.target.closest('#sp7-j-save')){await saveJournal('DRAFT');return;}
+              if(event.target.closest('#sp7-j-publish')){if(confirm('Publicar esta edição para toda a comunidade?'))await saveJournal('PUBLISHED');return;}
+              if(event.target.closest('#sp7-compare-go')){await compare();return;}
+              if(event.target.closest('#sp7-team-balance')){balanceTeams();return;}
+              if(event.target.closest('#sp7-team-save')){
+                try{const result=await api('/api/admin/team-assignments',{method:'POST',body:JSON.stringify({groups:state.teams})});state.teams=result.groups||state.teams;$('#sp7-team-feedback').textContent='Formações salvas no servidor.';}
+                catch(error){$('#sp7-team-feedback').textContent=error.message;}return;
+              }
+              if(event.target.closest('#sp7-team-copy')){await copyText(lineupText());return;}
+              if(event.target.closest('#sp7-mark-read')){markAnnouncementsRead();return;}
+            }
+            function bindEvents(){
+              document.addEventListener('click',handleClicks);
+              document.addEventListener('input',event=>{
+                if(event.target.id==='sp7-global-search')globalSearch();
+                if(event.target.id==='sp7-brawler-search')renderRepresentative();
+                if(event.target.id==='sp7-map-search')renderArenaMap();
+              });
+              document.addEventListener('change',event=>{
+                if(['sp7-brawler-class','sp7-brawler-rarity','sp7-brawler-owned'].includes(event.target.id))renderRepresentative();
+                if(['sp7-map-state','sp7-map-class','sp7-map-rarity'].includes(event.target.id))renderArenaMap();
+                if(event.target.id==='sp7-compare-type')fillCompareOptions(event.target.value);
+                if(event.target.hasAttribute('data-sp-team-move')){const memberId=event.target.dataset.spTeamMove,target=Number(event.target.value);state.teams.forEach(team=>team.memberIds=team.memberIds.filter(id=>id!==memberId));if(state.teams[target]&&!state.teams[target].memberIds.includes(memberId))state.teams[target].memberIds.push(memberId);renderCaptain();}
+                if(event.target.id==='sp7-team-count'||event.target.id==='sp7-team-size')balanceTeams();
+              });
+              document.addEventListener('submit',event=>{
+                if(event.target.id==='sp7-track-form')trackCandidate(event);
+              });
+              document.addEventListener('click',event=>{
+                if(event.target.closest('#page-announcements'))markAnnouncementsRead();
+                if(!event.target.closest('.sp7-search-wrap')){$('#sp7-search-results')?.setAttribute('hidden','');}
+              });
+            }
+            async function init(){
+              buildPages();insertHomeAndCandidatePanels();addGlobalSearch();addBrawlerManagementFilter();hookApplicationResponse();bindEvents();
+              await loadSession();await loadPublicData();populateJournalHero();
+              if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+              const directProfile=new URLSearchParams(location.search).get('sp-profile');
+              const duel=new URLSearchParams(location.search).get('sp-compare');
+              if(directProfile)setTimeout(()=>openPlayer(directProfile),800);
+              if(duel){route('compare');setTimeout(compare,500);}
+              window.addEventListener('starpark:auth-change',()=>loadSession().then(()=>{if(hasRole('ADMIN'))addBrawlerManagementFilter();}));
+            }
+            if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+          })();
+          """
+          JS = JS.replace(
+              "const state = {csrf:null,session:null,members:[],brawlers:[],events:[],announcements:[],clubs:[],clubsLoaded:false,journal:null,journalDraftSuggestion:null,journalSlides:[],journalIndex:0,member:null,captain:[],teams:[],queryTimer:null};",
+              "const state = {csrf:null,session:null,members:[],brawlers:[],events:[],announcements:[],clubs:[],clubsLoaded:false,journal:null,journalDraftSuggestion:null,journalSlides:[],journalIndex:0,member:null,captain:[],teams:[],queryTimer:null};\n            function brawlerPortraitMarkup(name,extraClass=''){const b=state.brawlers.find(item=>String(item.name||'').toLocaleLowerCase('pt-BR')===String(name||'').toLocaleLowerCase('pt-BR'));if(!name)return '<span class=\"sp7-portrait-fallback\">Sem representante</span>';const src=b&&(b.modelImageUrl||b.imageUrl2||b.imageUrl||b.imageUrl3);return src?`<img class=\"sp7-portrait ${extraClass}\" src=\"${esc(src)}\" alt=\"${esc(name)}\" loading=\"lazy\" decoding=\"async\">`:'<span class=\"sp7-portrait-fallback\">Imagem indisponível</span>'; }"
+          )
+          JS = JS.replace(
+              """<div class="sp7-brawler-art">${image?`<img src="${esc(image)}" alt="${esc(b.name)}" loading="lazy">`:''}</div>""",
+              """<div class="sp7-brawler-art">${image?`<img src="${esc(image)}" alt="${esc(b.name)}" loading="lazy">`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}</div>"""
+          )
+          JS = JS.replace(
+              """<div class="sp7-brawler-art">${src?`<img src="${esc(src)}" alt="${esc(b.name)}" loading="lazy">`:''}</div>""",
+              """<div class="sp7-brawler-art">${src?`<img src="${esc(src)}" alt="${esc(b.name)}" loading="lazy">`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}</div>"""
+          )
+          JS = JS.replace(
+              """<article class="sp7-compare-card">${(item.modelImageUrl||item.imageUrl)?`<img src="${esc(item.modelImageUrl||item.imageUrl)}" alt="${esc(item.name)}">`:''}<h3>""",
+              """<article class="sp7-compare-card">${(item.modelImageUrl||item.imageUrl)?`<img src="${esc(item.modelImageUrl||item.imageUrl)}" alt="${esc(item.name)}">`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}<h3>"""
+          )
+          JS = JS.replace(
+              """<div class="sp7-team-player"><p><b>${esc(p.name)}</b>""",
+              """<div class="sp7-team-player">${brawlerPortraitMarkup(p.brawler,'sp7-team-brawler')}<p><b>${esc(p.name)}</b>"""
+          )
+          JS = JS.replace(
+              """<span>${esc(b.name)}</span>`).join('')||'<p>Seu catálogo está completo""",
+              """<span class="sp7-missing-brawler">${brawlerPortraitMarkup(b.name,'sp7-missing-portrait')}${esc(b.name)}</span>`).join('')||'<p>Seu catálogo está completo"""
+          )
+          JS = JS.replace(
+              """<span>${esc(b.name)} · poder ${fmt(b.power)}</span>`).join('')||'<p class="sp7-muted">Nenhum Brawler""",
+              """<span class="sp7-missing-brawler">${brawlerPortraitMarkup(b.name,'sp7-missing-portrait')}${esc(b.name)} · poder ${fmt(b.power)}</span>`).join('')||'<p class="sp7-muted">Nenhum Brawler"""
+          )
+          JS = JS.replace(
+              """<article class="sp7-compare-card"><h3>${esc(m.displayName)}</h3>""",
+              """<article class="sp7-compare-card">${brawlerPortraitMarkup(m.representedBrawlerName,'sp7-compare-portrait')}<h3>${esc(m.displayName)}</h3>"""
+          )
+          JS = JS.replace(
+              """const hero=issue.heroBrawler?.modelImageUrl?`<img class="sp7-story-brawler" src="${esc(issue.heroBrawler.modelImageUrl)}" alt="${esc(issue.heroBrawler.name)}" loading="lazy">`:'';""",
+              """const hero=issue.heroBrawler?(issue.heroBrawler.modelImageUrl?`<img class="sp7-story-brawler" src="${esc(issue.heroBrawler.modelImageUrl)}" alt="${esc(issue.heroBrawler.name)}" loading="lazy">`:'<span class="sp7-portrait-fallback sp7-story-fallback">Imagem indisponível</span>'):'';"""
+          )
+          (root / "public" / "starpark-7.js").write_text(JS, encoding="utf-8")
+
+          CSS = r"""
+          .sp7-page{color:#17334b}
+          .sp7-page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:22px;margin:4px 0 20px;padding:25px 28px;border:1px solid #d8e5ee;border-radius:20px;background:linear-gradient(125deg,#fff 0%,#f0f7fb 100%);box-shadow:0 8px 28px #163c5510}
+          .sp7-page-head h1{margin:6px 0;color:#17334b;font:700 clamp(28px,4vw,42px)/1.05 'Space Grotesk',sans-serif;letter-spacing:-1.6px}
+          .sp7-page-head h1 em,.sp7-home-copy h2 em{color:#1684c2;font-style:normal}
+          .sp7-page-head p{max-width:720px;margin:0;color:#637b8f;font-size:13px;line-height:1.65}
+          .sp7-kicker{color:#1684c2;font-size:9px;font-weight:900;letter-spacing:1.8px}
+          .sp7-panel{margin:16px 0;padding:clamp(16px,3vw,24px);border:1px solid #dbe6ee;border-radius:18px;background:#fff;box-shadow:0 6px 20px #183b5308}
+          .sp7-panel h2{margin:5px 0 12px;font-size:20px}
+          .sp7-muted{color:#74899a;font-size:12px;line-height:1.55}
+          .sp7-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:10px 15px;border:1px solid #126fa5;border-radius:10px;background:#147fba;color:#fff;font-size:10px;font-weight:900;letter-spacing:.55px;text-decoration:none;cursor:pointer;transition:transform .16s ease,background .16s ease}
+          .sp7-button:hover{transform:translateY(-1px);background:#116b9f}
+          .sp7-button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+          .sp7-secondary{border-color:#c7dce9;background:#eaf4fa;color:#17557c}
+          .sp7-secondary:hover{background:#dceef8}
+          .sp7-ghost{border-color:#d3e0e9;background:#fff;color:#45647b}
+          .sp7-ghost:hover{background:#f2f7fa}
+          .sp7-home-journal{position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:180px;margin:20px 0;padding:clamp(20px,4vw,34px);overflow:hidden;border:1px solid #c9dfed;border-radius:20px;background:linear-gradient(105deg,#0f3554 0%,#176b9a 72%,#238bb7 100%);color:#fff;box-shadow:0 12px 30px #123d5a20}
+          .sp7-home-copy{position:relative;z-index:2;max-width:650px}.sp7-home-copy .sp7-kicker{color:#a9def5}
+          .sp7-home-copy h2{margin:7px 0;color:#fff;font:700 clamp(23px,3vw,34px)/1.1 'Space Grotesk',sans-serif}
+          .sp7-home-copy h2 em{color:#f6d476}.sp7-home-copy p{max-width:560px;color:#d7eaf5;font-size:12px;line-height:1.6}
+          .sp7-home-art{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 180px;min-height:150px}
+          .sp7-home-art img{position:absolute;max-width:190px;max-height:185px;object-fit:contain;filter:drop-shadow(0 12px 12px #051c3080)}
+          .sp7-home-art span{position:absolute;right:0;bottom:0;padding:6px 8px;border:1px solid #ffffff55;border-radius:6px;color:#e8f5fc;font-size:7px;font-weight:900;letter-spacing:1.5px}
+          .sp7-story{position:relative;min-height:520px;padding:clamp(18px,4vw,34px);overflow:hidden;border-radius:22px;background:linear-gradient(140deg,#09263c,#104a70 58%,#147eaa);color:#fff;box-shadow:0 18px 46px #123b5726}
+          .sp7-story-top,.sp7-story-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px}
+          .sp7-story-top{color:#b9dcef;font-size:8px;font-weight:900;letter-spacing:1.3px}
+          .sp7-story-stage{position:relative;display:flex;align-items:center;min-height:370px;padding:35px 0}
+          .sp7-story-copy{position:relative;z-index:2;max-width:650px}
+          .sp7-story-copy .sp7-kicker{color:#a9dff5}
+          .sp7-story-copy h2{max-width:700px;margin:14px 0;color:#fff;font:800 clamp(34px,7vw,74px)/.98 'Space Grotesk',sans-serif;letter-spacing:-2.5px}
+          .sp7-story-copy p{max-width:570px;color:#d7eaf5;font-size:15px;line-height:1.65}
+          .sp7-story-value{display:block;margin-top:22px;color:#ffdc77;font:800 clamp(36px,8vw,72px)/1 'Space Grotesk',sans-serif}
+          .sp7-story-brawler{position:absolute;right:0;bottom:-40px;max-width:48%;max-height:440px;object-fit:contain;filter:drop-shadow(0 18px 24px #001b2b90);opacity:.9}
+          .sp7-story-meter{display:flex;gap:6px;margin:0 0 18px}.sp7-story-meter i{height:4px;flex:1;border-radius:9px;background:#ffffff35}.sp7-story-meter i.is-active{background:#ffdc77}
+          .sp7-story-bottom{justify-content:flex-end}.sp7-story-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0;color:#8296a5;font-size:10px}
+          .sp7-journal-loading,.sp7-loading{padding:24px;border:1px dashed #cadbe7;border-radius:15px;color:#72889a;text-align:center}
+          .sp7-empty{padding:24px;border:1px dashed #cbdce7;border-radius:14px;background:#f9fbfd;color:#60788c;text-align:center}
+          .sp7-track-wrap{margin-top:20px}.sp7-track-wrap>p{color:#71869a;font-size:12px;line-height:1.5}
+          .sp7-track-form{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:10px}
+          .sp7-track-form label,.sp7-editor-grid label,.sp7-compare-controls label,.sp7-filter-grid label,.sp7-team-controls label{display:grid;gap:6px;color:#49647a;font-size:10px;font-weight:900;letter-spacing:.4px}
+          .sp7-track-form input,.sp7-editor-grid input,.sp7-editor-grid textarea,.sp7-editor-grid select,.sp7-compare-controls select,.sp7-filter-grid input,.sp7-filter-grid select,.sp7-team-controls select,.sp7-team-controls input{width:100%;min-height:40px;padding:9px 11px;border:1px solid #d5e2eb;border-radius:9px;background:#fff;color:#1b3b53;font:500 12px 'DM Sans',sans-serif;outline:none}
+          .sp7-track-form input:focus,.sp7-editor-grid input:focus,.sp7-editor-grid textarea:focus,.sp7-filter-grid input:focus{border-color:#1684c2;box-shadow:0 0 0 3px #1684c21a}
+          .sp7-status-result{margin-top:14px;padding:14px;border:1px solid #c9e2f0;border-radius:12px;background:#f2f9fd}.sp7-status-result h3{margin:5px 0}.sp7-status-result p{color:#60788c;font-size:12px}
+          .sp7-credentials{border-color:#88cdb4;background:#f2fbf7}.sp7-credentials>div{display:flex;align-items:center;gap:12px;margin:9px 0;padding:11px;border:1px solid #d7e9e0;border-radius:10px;background:#fff}.sp7-credentials>div small{width:110px;color:#688778;font-size:8px;font-weight:900}.sp7-credentials>div b{flex:1;font:800 18px 'Space Grotesk',sans-serif;letter-spacing:1px}.sp7-credentials>div button{border:0;background:#e9f5ef;color:#216c4c;border-radius:7px;padding:8px;font-size:9px;font-weight:900}.sp7-credentials p{color:#587c69;font-size:12px;line-height:1.5}
+          .sp7-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.sp7-editor-grid .sp7-full{grid-column:1/-1}.sp7-editor-grid textarea{resize:vertical;line-height:1.5}
+          .sp7-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:17px}.sp7-feedback{min-height:18px;color:#2e7e5b;font-size:11px}.sp7-feedback.is-error{color:#ad3d3d}
+          .sp7-archive{display:grid;gap:8px}.sp7-archive-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid #e0e9ef;border-radius:10px}.sp7-archive-item b,.sp7-archive-item small{display:block}.sp7-archive-item small{margin-top:4px;color:#8395a4;font-size:10px}
+          .sp7-form-panel{margin-bottom:16px}.sp7-form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.sp7-form-grid article{padding:11px;border:1px solid #e0e9ef;border-radius:10px;background:#f9fbfc}.sp7-form-grid b,.sp7-form-grid span{display:block}.sp7-form-grid b{color:#167bb3;font:800 22px 'Space Grotesk',sans-serif}.sp7-form-grid span{margin-top:4px;color:#8295a4;font-size:8px;font-weight:900}.sp7-form-grid i{display:block;height:6px;margin-top:8px;overflow:hidden;border-radius:9px;background:#e5edf2}.sp7-form-grid i em{display:block;height:100%;border-radius:9px;background:#2eaa83}.sp7-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}.sp7-stat-grid article{padding:15px;border:1px solid #dbe6ee;border-radius:13px;background:#fff}.sp7-stat-grid small{display:block;color:#758b9c;font-size:8px;font-weight:900;letter-spacing:.8px}.sp7-stat-grid strong{display:block;margin-top:7px;color:#173b55;font:800 clamp(22px,3vw,34px) 'Space Grotesk',sans-serif}
+          .sp7-season-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sp7-progress{height:9px;overflow:hidden;border-radius:99px;background:#e6eef3}.sp7-progress i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#1888c4,#43b78c)}
+          .sp7-medals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sp7-medals article{padding:11px;border:1px solid #e0e8ee;border-radius:10px;background:#f8fafc}.sp7-medals article.is-earned{border-color:#7dc9a8;background:#effaf4}.sp7-medals b,.sp7-medals small,.sp7-medals span{display:block}.sp7-medals small{margin:4px 0;color:#728799;font-size:10px}.sp7-medals span{font-size:8px;font-weight:900;color:#8295a4}.sp7-medals .is-earned span{color:#31845d}
+          .sp7-goal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.sp7-goal{padding:13px;border:1px solid #dce7ef;border-radius:12px}.sp7-goal>span{color:#1684c2;font-size:8px;font-weight:900;letter-spacing:1px}.sp7-goal b{display:block;margin:7px 0}.sp7-goal p{color:#758b9c;font-size:11px}.sp7-goal strong{display:block;margin:8px 0;font-size:13px}
+          .sp7-missing-grid{display:flex;flex-wrap:wrap;gap:7px}.sp7-missing-grid span{padding:7px 10px;border:1px solid #e0e9ef;border-radius:99px;background:#f7fafc;color:#587187;font-size:10px}
+          .sp7-filter-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}.sp7-collection-caption{margin:12px 0;color:#73899b;font-size:10px}.sp7-brawler-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px}
+          .sp7-brawler-card{display:grid;grid-template-rows:130px 1fr;overflow:hidden;border:1px solid #dce6ed;border-radius:13px;background:#fff}.sp7-brawler-card.not-owned{opacity:.56}.sp7-brawler-art{display:grid;place-items:center;overflow:hidden;background:linear-gradient(145deg,#eaf4f9,#d7e9f2)}.sp7-brawler-art img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 8px 8px #173b5522)}.sp7-brawler-info{display:grid;gap:5px;padding:11px}.sp7-brawler-info b{font-size:13px}.sp7-brawler-info small{color:#7a8e9e;font-size:9px}.sp7-brawler-info span{color:#6c8293;font-size:8px;font-weight:900}.sp7-brawler-info button{min-height:31px;border:1px solid #c8deeb;border-radius:8px;background:#eef7fb;color:#176d9c;font-size:8px;font-weight:900}.sp7-brawler-info button:disabled{background:#f5f7f9;color:#9aa9b5;border-color:#e4eaef}
+          .sp7-compare-controls{display:grid;grid-template-columns:1fr 1fr 1fr auto;align-items:end;gap:10px}.sp7-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}.sp7-compare-card{padding:18px;border:1px solid #dce7ef;border-radius:14px;background:#f9fbfd}.sp7-compare-card>img{width:100%;height:145px;object-fit:contain}.sp7-compare-card h3{margin:0 0 10px}.sp7-compare-number{display:block;font:800 36px 'Space Grotesk',sans-serif;color:#167bb3}.sp7-compare-card>span{font-size:8px;font-weight:900;color:#7a8fa0}.sp7-compare-card p{color:#5e778c;font-size:11px;line-height:1.5}
+          .sp7-team-controls{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}.sp7-team-controls label{min-width:130px}.sp7-team-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:16px}.sp7-team-card{padding:15px;border:1px solid #dbe6ed;border-radius:13px;background:#f9fbfc}.sp7-team-card h3{margin:0 0 7px}.sp7-team-card>strong{display:block;margin-bottom:10px;color:#147caf;font-size:18px}.sp7-team-card>strong small{font-size:9px;color:#71889a}.sp7-team-card p{padding:8px 0;margin:0;border-top:1px solid #e3ebf0}.sp7-team-card p b,.sp7-team-card p span{display:block}.sp7-team-card p span{margin-top:3px;color:#758b9b;font-size:9px}
+          .sp7-retention-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.sp7-retention-card{padding:11px;border:1px solid #dce6ee;border-radius:10px}.sp7-retention-card b,.sp7-retention-card span,.sp7-retention-card small{display:block}.sp7-retention-card span{margin:6px 0;color:#33855e;font-size:8px;font-weight:900}.sp7-retention-card span.is-old{color:#a36c24}.sp7-retention-card small{color:#7a8f9f;font-size:9px;line-height:1.45}
+          .sp7-search-wrap{position:relative;flex:0 1 280px;min-width:160px}.sp7-search-wrap>input{width:100%;height:38px;padding:8px 12px;border:1px solid #d6e4ed;border-radius:10px;background:#f8fbfd;color:#173b55;font:500 11px 'DM Sans',sans-serif}.sp7-search-results{position:absolute;z-index:1000;top:44px;left:0;right:0;max-height:390px;overflow:auto;padding:6px;border:1px solid #d7e4ec;border-radius:12px;background:#fff;box-shadow:0 14px 35px #153c5628}.sp7-search-result{display:grid;width:100%;padding:9px;text-align:left;border:0;border-bottom:1px solid #edf1f4;background:#fff;cursor:pointer}.sp7-search-result:hover{background:#f1f7fb}.sp7-search-result small{color:#1684c2;font-size:7px;font-weight:900;letter-spacing:1px}.sp7-search-result b{margin:3px 0;color:#173b55;font-size:11px}.sp7-search-result span,.sp7-search-none{color:#8294a2;font-size:9px}
+          .sp7-unread-badge{margin-left:auto;padding:2px 6px;border-radius:99px;background:#e8f4fa;color:#1678ad;font-size:8px}.sp7-read-strip{display:flex;align-items:center;gap:10px;margin:8px 0 14px;padding:9px 12px;border:1px solid #deebf2;border-radius:10px;background:#f5fafc;color:#5b768b;font-size:9px}.sp7-read-strip b{font-size:13px;color:#147caf}.sp7-read-strip button{margin-left:auto;border:0;background:transparent;color:#1679ae;font-size:8px;font-weight:900}
+          .sp7-admin-filter{display:grid;gap:6px;margin:12px 0;color:#71889a;font-size:9px;font-weight:900}.sp7-admin-filter input{min-height:38px;padding:8px 10px;border:1px solid #d8e5ed;border-radius:9px}
+          .sp7-map-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:13px 0}.sp7-map-summary span{padding:12px;border:1px solid #dce7ef;border-radius:10px;background:#f7fafc;color:#71869a;font-size:8px;font-weight:900}.sp7-map-summary b{display:block;margin-bottom:4px;color:#176f9f;font:800 22px 'Space Grotesk',sans-serif}.sp7-map-state{padding:5px 7px;border-radius:6px;background:#edf4f8;color:#557189}.sp7-map-UNAVAILABLE{background:#eaf6ef;color:#32805b}.sp7-map-RESERVED{background:#fff5e5;color:#9c702c}.sp7-map-vacant{color:#7b8f9f;font-size:8px;font-weight:900}.sp7-map-owner{border:0;background:transparent;color:#147bb2;text-align:left;font-size:9px;font-weight:900;padding:4px 0;cursor:pointer}.sp7-team-player{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(100px,130px);align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e3ebf0}.sp7-team-player p{border:0;padding:0}.sp7-team-player select{max-width:130px;min-height:30px;border:1px solid #d6e4ed;border-radius:7px;background:#fff;color:#526c80;font-size:9px}
+          .sp7-portrait{width:52px;height:52px;flex:none;object-fit:contain;filter:drop-shadow(0 3px 5px #173b5522)}.sp7-compare-portrait{width:86px;height:86px}.sp7-missing-brawler{display:inline-flex!important;align-items:center;gap:7px}.sp7-missing-portrait{width:34px;height:34px;min-width:34px;min-height:34px}.sp7-story-fallback{position:absolute;right:8%;bottom:14%;width:120px;height:100px}.sp7-team-brawler{width:44px;height:44px}.sp-monitor-member-head .sp-monitor-brawler{width:48px;height:48px;object-fit:contain;flex:none}.sp7-portrait-fallback{display:grid;place-items:center;min-width:70px;min-height:42px;padding:8px;border:1px dashed #a9bdcb;border-radius:9px;background:#f4f8fb;color:#718596;font:700 8px 'DM Sans',sans-serif;text-align:center}
+                    @media(max-width:850px){.sp7-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sp7-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sp7-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sp7-compare-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.sp7-search-wrap{flex-basis:180px}}
+          @media(max-width:620px){.sp7-page-head{padding:18px;align-items:flex-start}.sp7-home-journal{min-height:210px}.sp7-home-art{flex-basis:90px;min-height:120px}.sp7-home-art img{max-width:130px;max-height:150px}.sp7-track-form{grid-template-columns:1fr}.sp7-editor-grid,.sp7-season-grid,.sp7-compare-grid{grid-template-columns:1fr}.sp7-editor-grid .sp7-full{grid-column:auto}.sp7-medals{grid-template-columns:1fr}.sp7-filter-grid,.sp7-compare-controls{grid-template-columns:1fr}.sp7-story{min-height:470px}.sp7-story-stage{min-height:320px;align-items:flex-start;padding-top:50px}.sp7-story-brawler{right:-25px;bottom:-20px;max-width:65%;max-height:260px;opacity:.45}.sp7-story-copy h2{font-size:42px}.sp7-story-copy p{font-size:12px}.sp7-story-actions{align-items:flex-start;flex-direction:column}.sp7-credentials>div{flex-wrap:wrap}.sp7-credentials>div small{width:100%}.sp7-search-wrap{order:5;flex:1 1 100%;min-width:100%}.topbar-right{flex-wrap:wrap}.sp7-home-copy h2{font-size:25px}.sp7-team-player{grid-template-columns:1fr}.sp7-team-player select{max-width:none;width:100%}.sp7-map-summary{grid-template-columns:1fr 1fr 1fr}}
+          """
+          CSS += r"""
+          /* Regra visual global de retratos: fallback textual discreto, sem emojis, iniciais ou símbolos. */
+          .brawler-character-fallback.unavailable,.player-card-unknown.unavailable,.sp-rank-no-image.unavailable{display:grid;place-items:center;max-width:100%;padding:10px;border:1px dashed #a9bdcb;border-radius:12px;background:linear-gradient(145deg,#f5f9fc,#eaf1f6);color:#718596;font:700 9px 'DM Sans',sans-serif;letter-spacing:.15px;text-align:center;text-shadow:none;line-height:1.35}
+          .brawler-character-fallback.unavailable{width:100%;height:100%;min-height:54px;margin:auto}
+          .brawler-character-fallback.standalone.unavailable{width:92px;height:92px}
+          .player-card-unknown.unavailable{width:88px;height:88px;margin:auto auto 18px}
+          .sp-rank-no-image.unavailable{width:100%;height:100%;font-size:8px}
+          """
+          (root / "public" / "starpark-7.css").write_text(CSS, encoding="utf-8")
+
+          # --- Instalação PWA: só arquivos públicos e estáticos entram no cache ---
+          manifest = {
+              "id": "/",
+              "name": "STAR PARK — A arena é nossa",
+              "short_name": "STAR PARK",
+              "description": "Comunidade independente de Brawl Stars.",
+              "lang": "pt-BR",
+              "start_url": "/",
+              "scope": "/",
+              "display": "standalone",
+              "background_color": "#f6fafc",
+              "theme_color": "#137ed1",
+              "icons": [{"src": "/assets/starpark-7-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+          }
+          (root / "public" / "manifest.webmanifest").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+          sw = r"""
+          const CACHE='star-park-public-shell-7.0.0';
+          const STATIC=['/','/index.html','/styles.css','/starpark-next.css','/starpark-7.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg'];
+          self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(STATIC)).then(()=>self.skipWaiting())));
+          self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('star-park-public-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+          self.addEventListener('fetch',event=>{
+            const request=event.request,url=new URL(request.url);
+            if(request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/api/')||url.pathname.includes('/admin')||url.pathname.includes('/member'))return;
+            if(!STATIC.includes(url.pathname))return;
+            event.respondWith(fetch(request).then(response=>{
+              if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}
+              return response;
+            }).catch(()=>caches.match(request,{ignoreSearch:true}).then(cached=>cached||caches.match('/index.html'))));
+          });
+          """
+          (root / "public" / "sw.js").write_text(sw, encoding="utf-8")
+          icon_svg = r"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#137ed1"/><path d="M256 56 305 188 446 194 339 284 373 425 256 350 139 425 173 284 66 194 207 188Z" fill="#ffdc70" stroke="#102f4d" stroke-width="18" stroke-linejoin="round"/><circle cx="256" cy="256" r="42" fill="#102f4d"/></svg>"""
+          (root / "public" / "assets" / "starpark-7-icon.svg").write_text(icon_svg, encoding="utf-8")
+
+          # --- HTML: carrega o módulo e o PWA sem remover as telas existentes ---
+          index = index_path.read_text(encoding="utf-8")
+          if 'rel="manifest"' not in index:
+              index = index.replace('<meta name="theme-color" content="#137ed1">', '<meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest">', 1)
+          if 'starpark-7.css' not in index:
+              index = index.replace('</head>', '<link rel="stylesheet" href="/starpark-7.css?v=7.0.0">\n</head>', 1)
+          if 'starpark-7.js' not in index:
+              index = index.replace('</body>', '<script src="/starpark-7.js?v=7.0.0" defer></script>\n</body>', 1)
+          index_path.write_text(index, encoding="utf-8")
+
+          # --- Versão do pacote e lockfile, quando presente ---
+          package = json.loads(package_path.read_text(encoding="utf-8"))
+          package["version"] = "7.0.0"
+          package_path.write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          lock_path = root / "package-lock.json"
+          if lock_path.exists():
+              lock = json.loads(lock_path.read_text(encoding="utf-8"))
+              lock["version"] = "7.0.0"
+              if isinstance(lock.get("packages"), dict) and isinstance(lock["packages"].get(""), dict):
+                  lock["packages"][""]["version"] = "7.0.0"
+              lock_path.write_text(json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          print("STAR PARK 7.0.0 aplicado: módulos visuais, rotas do servidor, Jornal da Arena, candidatura rastreável, seleção de representante, Temporada da House, comparação, Painel do Capitão e PWA.")
+          PY
+
+      - name: Preparar Node.js e executar verificações
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          node --check server.mjs
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          npm test
+
+      - name: Registrar a atualização no repositório
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server.mjs package.json public/index.html public/app.js public/starpark-next.js public/starpark-7.js public/starpark-7.css public/manifest.webmanifest public/sw.js public/assets/starpark-7-icon.svg
+          if git diff --cached --quiet; then
+            echo "Os arquivos já estão atualizados. Nenhum commit adicional é necessário."
+            exit 0
+          fi
+          git commit -m "STAR PARK 7.0.0 — Atualização completa da plataforma"
+          BRANCH="update/star-park-7.0.0-${GITHUB_RUN_NUMBER}"
+          git switch -c "$BRANCH"
+          git push --set-upstream origin "$BRANCH"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+
+      - name: Abrir revisão para aprovação
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh pr create --base main --head "$BRANCH" \
+            --title "STAR PARK 7.0.0 — Atualização completa" \
+            --body "## Atualização STAR PARK 7.0.0\n\nEsta atualização foi construída sobre a base 6.2.1. O workflow executou verificações de sintaxe e testes antes de abrir esta revisão.\n\n- Jornal da Arena e revisão administrativa antes de publicar.\n- Mapa Vivo, perfis, comparação e busca global.\n- Temporada da House e acompanhamento privado de candidatura.\n- Painel do Capitão e formação de equipes.\n- PWA com cache somente de arquivos públicos estáticos.\n- Regra global: retratos reais dos Brawlers sempre que forem representantes ou destaques; sem emojis, iniciais ou símbolos substitutos.\n\n**Não houve alteração direta na branch main nem publicação automática no Render.**" || echo "A branch foi enviada, mas a abertura automática do PR falhou. Crie a PR manualmente usando a branch $BRANCH."
