@@ -11,7 +11,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.1.0';
+const APP_VERSION = '7.1.1';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';

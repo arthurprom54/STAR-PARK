@@ -407,9 +407,9 @@ after(async () => {
   if (tempData) await fs.rm(tempData, { recursive: true, force: true });
 });
 
-test('integração: versão 7.1.0, allowlist do replay e textos sem provedor', async () => {
+test('integração: versão 7.1.1, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.1.0');
+  assert.equal(health.appVersion, '7.1.1');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));

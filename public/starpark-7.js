@@ -85,10 +85,11 @@
   }
   function insertHomeAndCandidatePanels(){
     const home=$('#page-home .hero-panel');
-    if(home&&!$('#sp7-home-journal'))home.insertAdjacentHTML('afterend',`<section id="sp7-home-journal" class="sp7-home-journal"><div class="sp7-home-copy"><span class="sp7-kicker">RETROSPECTIVA DA HOUSE</span><h2>O que aconteceu <em>na Arena?</em></h2><p>Conquistas, evolução, Brawlers mais observados e os próximos encontros, reunidos em uma edição semanal.</p><button class="sp7-button" data-sp-route="journal">LER JORNAL DA ARENA</button></div><div class="sp7-home-art"><img id="sp7-home-brawler" alt="" loading="lazy"><span>EDIÇÃO SEMANAL</span></div></section>`);
+    if(home&&!$('#sp7-home-journal'))home.insertAdjacentHTML('afterend',`<section id="sp7-home-journal" class="sp7-replay-entry" aria-labelledby="sp7-entry-title"><div class="sp7-entry-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sp7-entry-star" aria-hidden="true">★</div><div class="sp7-entry-copy"><div class="sp7-entry-topline"><span class="sp7-entry-seal">ARENA REPLAY</span><span class="sp7-entry-period" id="sp7-entry-period">EDIÇÃO DA SEMANA</span></div><p class="sp7-entry-presenter">STAR PARK APRESENTA</p><h2 id="sp7-entry-title">JORNAL<br><span>STAR PARK</span></h2><p class="sp7-entry-subtitle" id="sp7-entry-subtitle">A semana da House em números reais.</p><div class="sp7-entry-stat" id="sp7-entry-stat" hidden><strong id="sp7-entry-stat-value"></strong><span id="sp7-entry-stat-label"></span></div><div class="sp7-entry-chips" id="sp7-entry-chips" aria-label="Destaques da edição"></div><button class="sp7-entry-button" type="button" data-sp-route="journal"><span>ABRIR A RETROSPECTIVA</span><b aria-hidden="true">▶</b></button></div><div class="sp7-entry-art"><span class="sp7-entry-stamp" id="sp7-entry-stamp">EDIÇÃO<br>SEMANAL</span><img id="sp7-home-brawler" alt="" loading="lazy" decoding="async"><span class="sp7-entry-art-name" id="sp7-entry-art-name"></span></div></section>`);
     const form=$('#applicationForm');
     if(form&&!$('#sp7-track-wrap'))form.insertAdjacentHTML('afterend',`<section id="sp7-track-wrap" class="sp7-panel sp7-track-wrap"><span class="sp7-kicker">JÁ ENVIOU SUA CANDIDATURA?</span><h2>Acompanhe seu protocolo.</h2><p>Use o protocolo e o código privado recebidos ao concluir a inscrição. A consulta não revela seus dados pessoais.</p><form id="sp7-track-form" class="sp7-track-form"><label>Protocolo<input name="protocol" placeholder="SP-2026-XXXXXXXX" required maxlength="32" autocomplete="off"></label><label>Código de acesso<input name="code" placeholder="32 caracteres" required maxlength="32" autocomplete="off"></label><button class="sp7-button" type="submit">CONSULTAR</button></form><div id="sp7-track-result" aria-live="polite"></div></section>`);
     const memberHome=$('#page-member-home');
+    if(memberHome&&!$('#sp7-member-replay-entry'))memberHome.insertAdjacentHTML('beforeend',`<section id="sp7-member-replay-entry" class="sp7-replay-entry sp7-replay-entry-personal" aria-labelledby="sp7-member-entry-title"><div class="sp7-entry-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sp7-entry-star" aria-hidden="true">★</div><div class="sp7-entry-copy"><div class="sp7-entry-topline"><span class="sp7-entry-seal">MEU REPLAY</span><span class="sp7-entry-period">SÓ SEUS REGISTROS</span></div><p class="sp7-entry-presenter">SUA SEMANA NA ARENA</p><h2 id="sp7-member-entry-title">SEU<br><span>REPLAY</span></h2><p class="sp7-entry-subtitle">Seu representante, sua subida, sua coleção e o próximo marco.</p><div class="sp7-entry-chips"><span>REPRESENTANTE</span><span>EVOLUÇÃO</span><span>COLEÇÃO</span></div><button class="sp7-entry-button" type="button" data-sp-route="member-journal"><span>REVER MINHA SEMANA</span><b aria-hidden="true">▶</b></button></div><div class="sp7-entry-art"><span class="sp7-entry-stamp">EDIÇÃO<br>PESSOAL</span><img id="sp7-member-entry-brawler" alt="" loading="lazy" decoding="async"><span class="sp7-entry-art-name" id="sp7-member-entry-art-name"></span></div></section>`);
     if(memberHome&&!$('#sp7-member-season-teaser'))memberHome.insertAdjacentHTML('beforeend',`<section id="sp7-member-season-teaser" class="sp7-home-journal"><div class="sp7-home-copy"><span class="sp7-kicker">SEU PRÓXIMO MARCO</span><h2>Temporada da <em>House.</em></h2><p>Acompanhe sua evolução, metas coletivas e Brawlers ainda não registrados na sua coleção.</p><button class="sp7-button" data-sp-route="member-season">ABRIR MINHA TEMPORADA</button></div></section>`);
   }
   async function loadPublicData(forceRefresh=false){
@@ -120,11 +121,36 @@
   function renderJournalTeaser(){
     const host=$('#sp7-home-journal');if(!host)return;
     const issue=state.journal;
-    const title=host.querySelector('h2');
-    if(issue&&title)title.innerHTML=esc(issue.title);
-    const img=$('#sp7-home-brawler');
-    if(img&&issue?.heroBrawler?.modelImageUrl){img.src=issue.heroBrawler.modelImageUrl;img.alt=issue.heroBrawler.name;}
-    if(!issue&&title)title.textContent='A próxima edição está sendo preparada.';
+    const chapters=Array.isArray(issue?.chapters)?issue.chapters:[];
+    const cover=chapters.find(chapter=>chapter.type==='cover')||chapters[0]||null;
+    const numbers=chapters.find(chapter=>chapter.type==='house-numbers')||null;
+    const growth=chapters.find(chapter=>chapter.type==='house-growth')||null;
+    const period=cover?.items?.find(item=>item.label==='Período')?.value||(issue?.periodStart&&issue?.periodEnd?`${date(issue.periodStart)} a ${date(issue.periodEnd)}`:null);
+    const periodEl=$('#sp7-entry-period');if(periodEl)periodEl.textContent=period?String(period).toUpperCase():'EDIÇÃO DA SEMANA';
+    const subtitle=$('#sp7-entry-subtitle');
+    if(subtitle)subtitle.textContent=issue?.subtitle||cover?.description||'A próxima edição está sendo preparada com os registros reais da House.';
+    const stat=$('#sp7-entry-stat'),statValue=$('#sp7-entry-stat-value'),statLabel=$('#sp7-entry-stat-label');
+    const headline=growth&&Number(growth.value)>0?growth:numbers;
+    if(stat&&headline&&headline.value!=null){stat.hidden=false;statValue.textContent=(headline===growth?'+':'')+fmt(headline.value);statLabel.textContent=headline===growth?'TROFÉUS DE EVOLUÇÃO NA SEMANA':String(headline.unit||'NA HOUSE').toUpperCase();}
+    else if(stat)stat.hidden=true;
+    const chips=$('#sp7-entry-chips');
+    if(chips){
+      const labels=[];
+      if(cover?.value!=null)labels.push(`${fmt(cover.value)} MEMBROS ATIVOS`);
+      const battles=cover?.items?.find(item=>/registros de batalha/i.test(item.label||''))?.value;
+      if(battles!=null)labels.push(`${fmt(battles)} REGISTROS OBSERVADOS`);
+      if(chapters.length)labels.push(`${fmt(chapters.length)} CAPÍTULOS`);
+      chips.innerHTML=labels.slice(0,3).map(label=>`<span>${esc(label)}</span>`).join('');
+    }
+    const hero=issue?.heroBrawler||cover?.brawler||numbers?.brawler||null;
+    const img=$('#sp7-home-brawler'),artName=$('#sp7-entry-art-name');
+    if(img&&hero&&(hero.modelImageUrl||hero.imageUrl)){img.src=hero.modelImageUrl||hero.imageUrl;img.alt=hero.name||'Brawler de capa do Jornal';}
+    if(artName)artName.textContent=hero?.name?String(hero.name).toUpperCase():'';
+    const memberImg=$('#sp7-member-entry-brawler'),memberName=$('#sp7-member-entry-art-name');
+    const repName=state.member?.representedBrawlerName||state.session?.user?.representedBrawlerName||null;
+    const rep=state.brawlers.find(item=>String(item.name||'').toLocaleLowerCase('pt-BR')===String(repName||'').toLocaleLowerCase('pt-BR'))||hero;
+    if(memberImg&&rep&&(rep.modelImageUrl||rep.imageUrl)){memberImg.src=rep.modelImageUrl||rep.imageUrl;memberImg.alt=rep.name||'Seu representante';}
+    if(memberName)memberName.textContent=rep?.name?String(rep.name).toUpperCase():'';
   }
   function populateJournalHero(){
     const select=$('#sp7-j-hero');if(!select)return;
