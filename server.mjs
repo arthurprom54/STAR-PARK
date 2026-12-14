@@ -8,9 +8,10 @@ import {loadStoreFromFirestore, mutateStoreInFirestore, refreshStoreFromFirestor
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
+import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.0.0';
+const APP_VERSION = '7.1.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -18,7 +19,7 @@ const API_TOKEN_RAW = String(process.env.BRAWL_STARS_API_TOKEN || '').trim();
 const API_TOKEN = API_TOKEN_RAW.replace(/^Bearer\s+/i, '').replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1').trim();
 const API_TOKEN_VALID = API_TOKEN.length > 0 && !/\s/.test(API_TOKEN);
 const SESSION_SECRET = process.env.STAR_PARK_SESSION_SECRET || '';
-const WHATSAPP_COMMUNITY_URL = process.env.STAR_PARK_WHATSAPP_COMMUNITY_URL || 'https://chat.whatsapp.com/L5n55x9ad4e3IFxSx5wE7Z';
+const WHATSAPP_COMMUNITY_URL = (()=>{try{const url=new URL(process.env.STAR_PARK_WHATSAPP_COMMUNITY_URL||'');return url.protocol==='https:'&&url.hostname==='chat.whatsapp.com'?url.href:null;}catch{return null;}})();
 const OWNER_USERNAME = (process.env.STAR_PARK_OWNER_USERNAME || '').trim().toLowerCase();
 const OWNER_EMAIL = (process.env.STAR_PARK_OWNER_EMAIL || '').trim().toLowerCase(); // compatibilidade temporária para o OWNER legado
 const OWNER_PASSWORD = process.env.STAR_PARK_OWNER_PASSWORD || '';
@@ -79,7 +80,7 @@ const defaultStore = () => ({
 });
 let store = defaultStore();
 
-const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};
+const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2'};
 const nowISO = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
 const fmtError = (e) => e?.message || 'Não foi possível concluir a solicitação.';
@@ -200,7 +201,7 @@ async function initStore(){
   }else if(STORAGE_DRIVER==='json'){
     await fs.mkdir(DATA_DIR,{recursive:true});
     const loaded=await readJSON(STORE_FILE,null);
-    if(loaded&&typeof loaded==='object')syncStoreObject(store,{...defaultStore(),...loaded,settings:{...defaultStore().settings,...(loaded.settings||{})}});
+    if(loaded&&typeof loaded==='object'){syncStoreObject(store,{...defaultStore(),...loaded,settings:{...defaultStore().settings,...(loaded.settings||{})}});store.weeklyJournal=Array.isArray(loaded.weeklyJournal)?loaded.weeklyJournal:[];reconcileJournalStore();}
     else await saveStore();
   }else{
     throw new Error('STAR_PARK_STORAGE_DRIVER inválido. Use json ou firestore.');
@@ -293,10 +294,10 @@ function normalizeRoster(payload){
     const imageUrl2=safeAssetUrl(item?.imageUrl2);
     const imageUrl3=safeAssetUrl(item?.imageUrl3);
     const releaseNumber=Number.isFinite(Number(item?.releaseNumber))?Number(item.releaseNumber):(brawlerId?brawlerId-16000000:null);
-    const imageId=brawlerId||(releaseNumber!=null?16000000+releaseNumber:null);
+    const imageId=brawlerId||(releaseNumber!=null?16000000+Math.max(0,releaseNumber-1):null);
     const modelImageUrl=imageId?`https://cdn.brawlify.com/brawlers/model/${imageId}.png`:null;
     return {
-      id:brawlerId,key,name,releaseNumber,sortOrder:brawlerId??(releaseNumber!=null?16000000+releaseNumber:99999999),
+      id:brawlerId,key,name,releaseNumber,sortOrder:brawlerId??(releaseNumber!=null?16000000+Math.max(0,releaseNumber-1):99999999),
       rarity,rarityColor:/^#[0-9a-fA-F]{6}$/.test(item?.rarity?.color||'')?item.rarity.color:null,
       class:brawlerClass,description:safeText(item?.description,1200),
       imageUrl,imageUrl2,imageUrl3,modelImageUrl,
@@ -557,7 +558,7 @@ function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);
 function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
 async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio excede o tamanho permitido.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
 function sendJSON(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(JSON.stringify(data));}
-async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
 
 async function fetchOfficialClub(tag) {
   const encoded = encodeURIComponent('#' + cleanTag(tag));
@@ -703,51 +704,122 @@ function aggregateHouseBattleStats(members){
 function getBrawlerUsage(){return aggregateHouseBattleStats(store.members.filter(m=>m.status==='ACTIVE')).brawlers;}
 function getBrawlerTrophyTotals(){const counts=new Map();for(const m of store.members.filter(x=>x.status==='ACTIVE'))for(const b of (m.brawlers||[])){if(validNumber(b.trophies))counts.set(b.name,(counts.get(b.name)||0)+Number(b.trophies));}return [...counts].map(([name,trophies])=>({name,trophies})).sort((a,b)=>b.trophies-a.trophies||a.name.localeCompare(b.name));}
 
-function parseJournalBattleTime(value){
-  const raw=String(value||''),match=raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3}))?Z$/);
-  if(match)return Date.parse(match[1]+'-'+match[2]+'-'+match[3]+'T'+match[4]+':'+match[5]+':'+match[6]+'.'+String(match[7]||'000').padEnd(3,'0')+'Z');
-  return Date.parse(raw);
+// A lista de coleções persistidas não inclui weeklyJournal, então as edições
+// são espelhadas (sanitizadas e com teto de tamanho) em settings.journalIssues,
+// que já é persistido, e reconciliadas na leitura. Sem isso, uma edição
+// publicada sumiria ao reiniciar o servidor.
+function reconcileJournalStore(){
+  const mirror=Array.isArray(store.settings?.journalIssues)?store.settings.journalIssues:[];
+  if(!mirror.length)return;
+  const byId=new Map((store.weeklyJournal||[]).filter(issue=>issue&&issue.id).map(issue=>[String(issue.id),issue]));
+  for(const issue of mirror){
+    if(!issue||!issue.id)continue;
+    const current=byId.get(String(issue.id));
+    if(!current||String(issue.updatedAt||issue.publishedAt||'')>String(current.updatedAt||current.publishedAt||''))byId.set(String(issue.id),issue);
+  }
+  store.weeklyJournal=[...byId.values()];
 }
-function buildJournalDraft(){
-  const active=store.members.filter(m=>m.status==='ACTIVE'&&!m.hiddenAt),windowStart=Date.now()-7*86400000;
-  const gains=active.map(member=>{
-    const points=(member.trophyHistory||[]).filter(p=>validNumber(p.trophies)&&p.capturedAt&&Date.parse(p.capturedAt)>=windowStart).slice().sort((a,b)=>String(a.capturedAt).localeCompare(String(b.capturedAt)));
-    return points.length>=2?{id:member.id,name:member.displayName,gain:Number(points.at(-1).trophies)-Number(points[0].trophies),samples:points.length}:null;
-  }).filter(Boolean);
-  const coverage=active.length?gains.length/active.length:0;
-  const weeklyGrowth=active.length&&gains.length===active.length?gains.reduce((sum,item)=>sum+item.gain,0):null;
-  const topGain=gains.slice().sort((a,b)=>b.gain-a.gain)[0]||null;
-  const weeklyBattleRecords=active.flatMap(member=>(member.battleHistory||[]).filter(battle=>{const at=parseJournalBattleTime(battle.battleTime)||Date.parse(battle.observedAt||'');return Number.isFinite(at)&&at>=windowStart;}));
-  const weeklyBrawlerCounts=new Map();for(const battle of weeklyBattleRecords)if(battle.brawlerName)weeklyBrawlerCounts.set(battle.brawlerName,(weeklyBrawlerCounts.get(battle.brawlerName)||0)+1);
-  const usage=[...weeklyBrawlerCounts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-  const clubs=(store.clubs||[]).filter(c=>!c.archivedAt).map(club=>{
-    const history=(club.trophyHistory||[]).filter(p=>(p.capturedAt||p.at)&&Date.parse(p.capturedAt||p.at)>=windowStart&&validNumber(p.trophies)).slice().sort((a,b)=>String(a.capturedAt||a.at).localeCompare(String(b.capturedAt||b.at)));
-    return history.length>=2?{name:club.name,gain:Number(history.at(-1).trophies)-Number(history[0].trophies)}:null;
-  }).filter(Boolean).sort((a,b)=>b.gain-a.gain);
-  const upcoming=store.events.filter(e=>e.status==='PUBLISHED'&&e.date&&e.date>=nowISO().slice(0,10)).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))[0]||null;
-  const goals=(Array.isArray(store.settings.collectiveGoals)?store.settings.collectiveGoals:[]).filter(g=>g.status==='ACTIVE');
-  const total=active.length&&active.every(m=>validNumber(m.currentTrophies))?active.reduce((sum,m)=>sum+Number(m.currentTrophies),0):null;
-  const goal=goals[0]||null,goalCurrent=goal?(goal.metric==='members'?active.length:total):null,goalProgress=goal&&goalCurrent!==null?Math.min(100,Math.round(goalCurrent/Math.max(1,Number(goal.target))*100)):null;
-  const battles=weeklyBattleRecords.length;
-  const highlights=[
-    total===null?'Total de troféus indisponível: nem todos os perfis ativos têm leitura válida.':'A House soma '+total.toLocaleString('pt-BR')+' troféus nos perfis ativos.',
-    weeklyGrowth===null?'A evolução semanal total não pode ser fechada: faltam pelo menos dois registros válidos em parte dos perfis.':'Evolução semanal registrada: '+(weeklyGrowth>0?'+':'')+weeklyGrowth.toLocaleString('pt-BR')+' troféus.',
-    goal?'Meta coletiva em andamento: '+goal.title+' ('+(goalCurrent===null?'dados insuficientes':goalCurrent.toLocaleString('pt-BR')+' / '+Number(goal.target).toLocaleString('pt-BR')+' · '+goalProgress+'%')+').':'Nenhuma meta coletiva ativa foi configurada.',
-    topGain?topGain.name+' teve a maior evolução observada: '+(topGain.gain>0?'+':'')+topGain.gain.toLocaleString('pt-BR')+' troféus.':'Não há registros suficientes para destacar evolução individual nesta semana.',
-    usage[0]?usage[0].name+' foi o Brawler mais observado em '+usage[0].count+' partidas registradas.':'Sem partidas observadas suficientes para apontar o Brawler mais usado.',
-    clubs[0]?clubs[0].name+' liderou a movimentação observada de clubes, com '+(clubs[0].gain>0?'+':'')+clubs[0].gain.toLocaleString('pt-BR')+' troféus.':'Movimentação de clubes não disponível em dois registros da semana.',
-    upcoming?'Próximo evento: '+upcoming.title+', em '+upcoming.date+'.':'Nenhum próximo evento publicado no calendário.'
-  ];
-  return {periodStart:new Date(windowStart).toISOString().slice(0,10),periodEnd:new Date().toISOString().slice(0,10),generatedAt:nowISO(),activeMembers:active.length,totalTrophies:total,weeklyGrowth,growthCoverage:Math.round(coverage*100),topGain,mostUsedBrawler:usage[0]||null,clubMovement:clubs[0]||null,nextEvent:upcoming?{title:upcoming.title,date:upcoming.date}:null,collectiveGoal:goal?{...goal,current:goalCurrent,progress:goalProgress}:null,observedBattles:battles,highlights};
+function mirrorJournalToSettings(){
+  const sorted=(store.weeklyJournal||[]).slice().sort((a,b)=>String(b.updatedAt||b.publishedAt||'').localeCompare(String(a.updatedAt||a.publishedAt||'')));
+  const kept=[];let bytes=0;
+  for(const issue of sorted.slice(0,24)){
+    const clean=sanitizeJournalIssue(issue,{admin:true});
+    if(!clean)continue;
+    const size=Buffer.byteLength(JSON.stringify(clean),'utf8');
+    if(kept.length&&bytes+size>600000)break;
+    kept.push(clean);bytes+=size;
+  }
+  store.settings={...store.settings,journalIssues:kept};
 }
-function publicJournalItem(issue){
-  if(!issue)return null;
-  const hero=roster.find(item=>String(item.id)===String(issue.heroBrawlerId))||null;
-  return {id:issue.id,title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,intro:issue.intro,highlights:Array.isArray(issue.highlights)?issue.highlights:[],slides:Array.isArray(issue.slides)?issue.slides:[],heroBrawler:hero?{id:hero.id,name:hero.name,modelImageUrl:hero.modelImageUrl||null,imageUrl:hero.imageUrl||null}:null,publishedAt:issue.publishedAt||null};
+function journalSeasonState(){return getSeasonState(store);}
+function journalArchiveSummary(){
+  reconcileJournalStore();
+  return (store.weeklyJournal||[])
+    .filter(issue=>issue&&issue.status==='PUBLISHED')
+    .map(issue=>sanitizeJournalIssue(issue))
+    .filter(Boolean)
+    .sort((a,b)=>String(b.publishedAt||b.updatedAt||'').localeCompare(String(a.publishedAt||a.updatedAt||'')))
+    .map(issue=>({id:issue.id,schemaVersion:issue.schemaVersion,type:issue.type,status:issue.status,statusLabel:translateStatus(issue.status),title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,heroBrawlerId:issue.heroBrawlerId,heroBrawler:issue.heroBrawler,publishedAt:issue.publishedAt,updatedAt:issue.updatedAt,chapterCount:issue.chapters.length,legacy:Boolean(issue.receipt?.legacy)}));
 }
+function latestPublishedSchema2Journal(){
+  reconcileJournalStore();
+  const published=(store.weeklyJournal||[])
+    .filter(issue=>issue&&issue.status==='PUBLISHED'&&Number(issue.schemaVersion)===2&&Array.isArray(issue.chapters))
+    .slice()
+    .sort((a,b)=>String(b.publishedAt||b.updatedAt||'').localeCompare(String(a.publishedAt||a.updatedAt||'')))[0]||null;
+  return published?sanitizeJournalIssue(published):null;
+}
+function liveGeneratedJournal(editorial=null){
+  return sanitizeJournalIssue(buildWeeklyJournal(store,roster,{now:nowISO(),status:'GENERATED',editorial:editorial||undefined}));
+}
+function journalEditorialFromBody(body){
+  const source=isPlainObject(body?.editorial)?body.editorial:body;
+  const rejectBarLines=(value,label)=>{
+    const check=(item)=>{
+      if(typeof item==='string'&&(item.includes('|')||/[\r\n]/.test(item)))throw httpError(400,`O campo ${label} não aceita linhas com barra. Edite um capítulo por vez, sem separar valores com barra.`);
+      if(Array.isArray(item))item.forEach(check);
+      else if(isPlainObject(item))Object.values(item).forEach(check);
+    };
+    check(value);
+  };
+  const editorial={
+    title:source?.title===undefined?null:safeText(source.title,120)||null,
+    subtitle:source?.subtitle===undefined?null:safeText(source.subtitle,200),
+    periodStart:source?.periodStart===undefined?null:safeText(source.periodStart,10)||null,
+    periodEnd:source?.periodEnd===undefined?null:safeText(source.periodEnd,10)||null,
+    heroBrawlerId:source?.heroBrawlerId===undefined?null:source.heroBrawlerId,
+    chapterOrder:Array.isArray(source?.chapterOrder)?source.chapterOrder.slice(0,30).map(value=>safeText(value,80)).filter(Boolean):[],
+    hiddenChapterIds:Array.isArray(source?.hiddenChapterIds)?source.hiddenChapterIds.slice(0,30).map(value=>safeText(value,80)).filter(Boolean):[],
+    customTitles:isPlainObject(source?.customTitles)?Object.fromEntries(Object.entries(source.customTitles).slice(0,30).map(([key,value])=>[safeText(key,80),safeText(value,140)]).filter(([key,value])=>key&&value)):{},
+    customDescriptions:isPlainObject(source?.customDescriptions)?Object.fromEntries(Object.entries(source.customDescriptions).slice(0,30).map(([key,value])=>[safeText(key,80),safeText(value,600)]).filter(([key,value])=>key&&value)):{},
+  };
+  if(Array.isArray(body?.chapters)){
+    const shaped=body.chapters.filter(isPlainObject).slice(0,30);
+    if(!editorial.chapterOrder.length)editorial.chapterOrder=shaped.map(chapter=>safeText(chapter.id,80)).filter(Boolean);
+    if(!editorial.hiddenChapterIds.length)editorial.hiddenChapterIds=shaped.filter(chapter=>chapter.enabled===false||chapter.hidden===true).map(chapter=>safeText(chapter.id,80)).filter(Boolean);
+    for(const chapter of shaped){
+      const chapterId=safeText(chapter.id,80);
+      if(!chapterId)continue;
+      if(editorial.customTitles[chapterId]===undefined&&safeText(chapter.title,140))editorial.customTitles[chapterId]=safeText(chapter.title,140);
+      if(editorial.customDescriptions[chapterId]===undefined&&safeText(chapter.description,600))editorial.customDescriptions[chapterId]=safeText(chapter.description,600);
+    }
+  }
+  if(editorial.heroBrawlerId===null||editorial.heroBrawlerId===undefined){
+    editorial.heroBrawlerId=body?.heroBrawlerId??body?.heroBrawler?.id??body?.heroBrawler?.name??null;
+  }
+  if(!editorial.title&&body?.title)editorial.title=safeText(body.title,120)||null;
+  if(editorial.subtitle===null&&body?.subtitle!==undefined)editorial.subtitle=safeText(body.subtitle,200);
+  if(!editorial.periodStart&&body?.periodStart)editorial.periodStart=safeText(body.periodStart,10)||null;
+  if(!editorial.periodEnd&&body?.periodEnd)editorial.periodEnd=safeText(body.periodEnd,10)||null;
+  rejectBarLines([editorial.title,editorial.subtitle,editorial.chapterOrder,editorial.hiddenChapterIds,editorial.customTitles,editorial.customDescriptions],'editorial');
+  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+  for(const [label,value] of [['início do período',editorial.periodStart],['fim do período',editorial.periodEnd]]){
+    if(value!==null&&(!datePattern.test(value)||Number.isNaN(Date.parse(`${value}T00:00:00Z`))||new Date(Date.parse(`${value}T00:00:00Z`)).toISOString().slice(0,10)!==value))throw httpError(400,`Informe uma data válida para o ${label}.`);
+  }
+  if(editorial.periodStart&&editorial.periodEnd){
+    if(editorial.periodStart>editorial.periodEnd)throw httpError(400,'O início do período não pode ser depois do fim.');
+    const days=(Date.parse(editorial.periodEnd)-Date.parse(editorial.periodStart))/86400000+1;
+    if(days>92)throw httpError(400,'O período da edição pode ter no máximo 92 dias.');
+  }
+  const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  if(editorial.periodEnd&&editorial.periodEnd>tomorrow)throw httpError(400,'O fim do período não pode estar no futuro.');
+  if(editorial.heroBrawlerId!==null&&editorial.heroBrawlerId!==''&&!rosterEntry(editorial.heroBrawlerId))throw httpError(400,'Brawler de capa não encontrado no catálogo.');
+  if(editorial.heroBrawlerId==='')editorial.heroBrawlerId=null;
+  return editorial;
+}
+function isPlainObject(value){return Boolean(value)&&typeof value==='object'&&!Array.isArray(value);}
 
-function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:m.displayName,gameNickname:store.settings.showNickname&&settings.showNickname!==false?m.gameNickname:null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null};}
+function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:cleanDisplayName(m.displayName,60),gameNickname:store.settings.showNickname&&settings.showNickname!==false?(cleanDisplayName(m.gameNickname,60)||null):null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName?cleanDisplayName(m.representedBrawlerName,80):null,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,baselineStatusLabel:translateStatus(m.baselineStatus),joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',apiSyncStatusLabel:translateStatus(m.apiSyncStatus||'PENDING'),avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null};}
+
 function sumStat(members,key){const values=members.map(m=>m.playerStats?.[key]);return members.length&&values.every(validNumber)?values.reduce((sum,n)=>sum+Number(n),0):null;}
+
+function publicClub(club){
+  const members=(Array.isArray(club.members)?club.members:[]).slice().sort((a,b)=>(Number(b.trophies)||0)-(Number(a.trophies)||0)).map(member=>({name:cleanDisplayName(member.name,60)||'Jogador',role:translateStatus(member.role||'member'),trophies:validNumber(member.trophies)?Number(member.trophies):null,icon:member.icon||null}));
+  return {id:club.id,name:cleanDisplayName(club.name,80)||'Clube sem nome',badgeId:club.badgeId??null,description:cleanDisplayName(club.description,240)||'',type:translateStatus(club.type||''),requiredTrophies:validNumber(club.requiredTrophies)?Number(club.requiredTrophies):null,trophies:validNumber(club.trophies)?Number(club.trophies):null,memberCount:validNumber(club.memberCount)?Number(club.memberCount):members.length,memberCapacity:30,members,trophyHistory:(club.trophyHistory||[]).filter(item=>validNumber(item.trophies)).slice(-60),lastSyncedAt:club.lastSyncedAt||null,lastSyncError:club.lastSyncError?'A última atualização automática não foi concluída.':null};
+}
+function publicRecentBattles(member){
+  return (member.battleHistory||[]).slice().sort((a,b)=>String(b.battleTime||b.observedAt||'').localeCompare(String(a.battleTime||a.observedAt||''))).slice(0,25).map(battle=>({brawlerName:cleanDisplayName(battle.brawlerName,80)||null,mode:translateMode(battle.mode||''),map:cleanDisplayName(battle.map,80)||null,result:cleanDisplayName(battle.result,40)||null,rank:validNumber(battle.rank)?Number(battle.rank):null,trophyChange:validNumber(battle.trophyChange)?Number(battle.trophyChange):null,battleTime:battle.battleTime||battle.observedAt||null}));
+}
 function publicSummary(){
   const members=store.members.filter(m=>m.status==='ACTIVE');
   const valid=members.filter(m=>validNumber(m.currentTrophies));
@@ -778,8 +850,8 @@ function publicSummary(){
     totalBrawlersOwned:members.length&&brawlerCountValues.every(validNumber)?brawlerCountValues.reduce((sum,n)=>sum+Number(n),0):null,
     profileStatsCoverage:statsMembers.length,
     profileStatsTotal:members.length,brawlerCount:roster.length,representedBrawlers:occupied,reservedBrawlers:reserved,availableBrawlers:roster.length-occupied-reserved,
-    mostUsedBrawler:usage[0]||null,mostTrophyBrawler:trophyTotals[0]||null,usage,trophyTotals,
-    battleStats:{...battleStats,modes:battleStats.modes},clubs,
+    mostUsedBrawler:usage[0]?{...usage[0],name:cleanDisplayName(usage[0].name,80)}:null,mostTrophyBrawler:trophyTotals[0]?{...trophyTotals[0],name:cleanDisplayName(trophyTotals[0].name,80)}:null,usage:usage.map(item=>({...item,name:cleanDisplayName(item.name,80)})),trophyTotals:trophyTotals.map(item=>({...item,name:cleanDisplayName(item.name,80)})),
+    battleStats:{...battleStats,modes:battleStats.modes.map(item=>({...item,name:translateMode(item.name)})),brawlers:battleStats.brawlers.map(item=>({...item,name:cleanDisplayName(item.name,80)}))},clubs:clubs.map(item=>({...item,name:cleanDisplayName(item.name,80)})),
     topPlayers:valid.sort((a,b)=>b.currentTrophies-a.currentTrophies).slice(0,5).map(publicMember),
     updatedAt:valid.reduce((max,m)=>!max||String(m.currentTrophiesCapturedAt)>max?m.currentTrophiesCapturedAt:max,null),
     playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
@@ -867,11 +939,24 @@ const server=http.createServer(async(req,res)=>{
   try{
     if(firestoreDb&&url.pathname.startsWith('/api/')&&url.pathname!=='/api/health')await refreshStoreIfNeeded();
     if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,apiConfigured:API_TOKEN_VALID,brawlerCount:roster.length,catalogSource:rosterSource,catalogCount:roster.length,catalogLastSuccessfulSync:lastSuccessfulSync,catalogLastSyncError:lastSyncError,catalogAutomaticSyncHours:process.env.STAR_PARK_DISABLE_CATALOG_SYNC==='1'?null:CATALOG_SYNC_INTERVAL_HOURS,playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,activeMembers:store.members.filter(m=>m.status==='ACTIVE').length,updatedMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='OK').length,partialMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='PARTIAL').length,staleMembers:store.members.filter(m=>m.status==='ACTIVE'&&['STALE','RATE_LIMITED'].includes(m.apiSyncStatus)).length,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET),storageDriver:STORAGE_DRIVER,storage:{configured:STORAGE_DRIVER==='firestore'?Boolean(firestoreDb):true,revision:store.__firestoreRevision??null,lastWriteAt:lastStorePersistenceAt,lastWriteHadError:Boolean(lastStorePersistenceError)},clubSync:{registered:(store.clubs||[]).filter(club=>!club.archivedAt).length,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES,lastSyncAt:lastClubSyncAt,lastError:lastClubSyncError,inProgress:clubSyncInProgress}});
-    if(req.method==='GET'&&url.pathname==='/api/brawlers')return sendJSON(res,200,{items:roster.map(b=>({...b,status:brawlerState(b.key),representative:memberForBrawler(b.key)?.displayName||null})),count:roster.length,source:rosterSource,lastSuccessfulSync,apiConfigured:API_TOKEN_VALID,catalogApiUrl:'https://api.brawlapi.com/v1/brawlers',lastSyncError});
+    if(req.method==='GET'&&url.pathname==='/api/brawlers')return sendJSON(res,200,{items:roster.map(b=>({...b,rarity:translateRarity(b.rarity),class:translateClass(b.class),status:brawlerState(b.key),statusLabel:translateStatus(brawlerState(b.key)),representative:memberForBrawler(b.key)?cleanDisplayName(memberForBrawler(b.key).displayName,60):null})),count:roster.length,source:rosterSource,lastSuccessfulSync,apiConfigured:API_TOKEN_VALID,catalogApiUrl:'https://api.brawlapi.com/v1/brawlers',lastSyncError});
 
     if(req.method==='GET'&&url.pathname==='/api/public/journal'){
-      const latest=(store.weeklyJournal||[]).filter(issue=>issue.status==='PUBLISHED').slice().sort((a,b)=>String(b.publishedAt||b.updatedAt).localeCompare(String(a.publishedAt||a.updatedAt)))[0]||null;
-      return sendJSON(res,200,{issue:publicJournalItem(latest),available:Boolean(latest)});
+      const archive=journalArchiveSummary();
+      const season=journalSeasonState();
+      const requestedId=safeText(url.searchParams.get('id'),100);
+      if(requestedId){
+        reconcileJournalStore();
+        const found=(store.weeklyJournal||[]).find(issue=>issue&&String(issue.id)===requestedId&&issue.status==='PUBLISHED');
+        if(!found)throw httpError(404,'Edição publicada não encontrada no arquivo do Jornal.');
+        const issue=sanitizeJournalIssue(found);
+        return sendJSON(res,200,{issue,available:Boolean(issue?.chapters?.length),archive,season});
+      }
+      // Edição schema 2 publicada é congelada. Sem ela (só edição antiga ou
+      // nenhuma), o Jornal novo aparece gerado ao vivo, sem republicar nada.
+      const published=latestPublishedSchema2Journal();
+      const issue=published||liveGeneratedJournal();
+      return sendJSON(res,200,{issue,available:Boolean(issue?.chapters?.length),generated:!published,archive,season});
     }
     if(req.method==='GET'&&url.pathname==='/api/application-status'){
       rateLimit(req,'application-status',12,15*60*1000);
@@ -887,9 +972,12 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&url.pathname==='/api/public/summary')return sendJSON(res,200,publicSummary());
     if(req.method==='GET'&&url.pathname==='/api/public/goals'){const active=store.members.filter(m=>m.status==='ACTIVE');const items=(Array.isArray(store.settings.collectiveGoals)?store.settings.collectiveGoals:[]).map(g=>{const current=g.metric==='members'?active.length:(active.length&&active.every(m=>validNumber(m.currentTrophies))?active.reduce((sum,m)=>sum+Number(m.currentTrophies),0):null);return {...g,current,progress:current===null?null:Math.min(100,Math.round(current/Math.max(1,Number(g.target))*100))};});return sendJSON(res,200,{items});}
     if(req.method==='GET'&&url.pathname==='/api/public/members')return sendJSON(res,200,{items:store.members.filter(m=>m.status==='ACTIVE'&&m.publicProfileSettings?.public!==false).map(publicMember)});
+    const publicMemberMatch=url.pathname.match(/^\/api\/public\/members\/([^/]+)$/);
+    if(req.method==='GET'&&publicMemberMatch){const memberId=decodeURIComponent(publicMemberMatch[1]);const member=store.members.find(m=>String(m.id)===memberId&&m.status==='ACTIVE'&&m.publicProfileSettings?.public!==false);if(!member)throw httpError(404,'Perfil público não encontrado.');return sendJSON(res,200,{member:publicMember(member),recentBattles:publicRecentBattles(member)});}
+    if(req.method==='GET'&&url.pathname==='/api/public/clubs')return sendJSON(res,200,{items:(store.clubs||[]).filter(club=>!club.archivedAt).map(publicClub),lastSyncAt:lastClubSyncAt||(store.clubs||[]).map(club=>club.lastSyncedAt).filter(Boolean).sort().at(-1)||null});
     if(req.method==='GET'&&url.pathname==='/api/public/events')return sendJSON(res,200,{items:store.events.filter(e=>e.status==='PUBLISHED').sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(({registrations,...e})=>({...e,registrationsCount:registrations?.length||0}))});
     if(req.method==='GET'&&url.pathname==='/api/public/announcements')return sendJSON(res,200,{items:store.announcements.filter(a=>a.status==='PUBLISHED'&&a.visibility==='PUBLIC').sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.createdAt.localeCompare(a.createdAt))});
-    if(req.method==='GET'&&url.pathname==='/api/public/settings')return sendJSON(res,200,{recruitmentOpen:store.settings.recruitmentOpen,recruitmentClosedMessage:store.settings.recruitmentClosedMessage,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL});
+    if(req.method==='GET'&&url.pathname==='/api/public/settings')return sendJSON(res,200,{recruitmentOpen:store.settings.recruitmentOpen,recruitmentClosedMessage:store.settings.recruitmentClosedMessage});
     if(req.method==='POST'&&url.pathname==='/api/applications'){
   const body=await bodyJSON(req,12000);
   if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');
@@ -904,10 +992,10 @@ const server=http.createServer(async(req,res)=>{
   const trackingProtocol='SP-'+new Date().getFullYear()+'-'+crypto.randomBytes(4).toString('hex').toUpperCase();
   const trackingCode=crypto.randomBytes(16).toString('hex').toUpperCase();
   const trackingCodeHash=crypto.createHash('sha256').update(trackingCode).digest('hex');
-  const application={id:id(),trackingProtocol,trackingCodeHash,displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL};
+  const application={id:id(),trackingProtocol,trackingCodeHash,displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:null};
   await mutate(()=>{if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado durante o envio. Escolha outro.');if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');store.applications.unshift(application);audit(null,'Candidatura recebida',`${displayName} • ${tag} • ${brawler.name}`);});
   setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura:',fmtError(error))));
-  return sendJSON(res,201,{ok:true,applicationId:application.id,protocol:trackingProtocol,accessCode:trackingCode,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:'Candidatura recebida. Guarde o protocolo e o código de acesso para acompanhar o andamento.'});
+  return sendJSON(res,201,{ok:true,applicationId:application.id,protocol:trackingProtocol,accessCode:trackingCode,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL||null,message:'Candidatura recebida. Guarde o protocolo e o código de acesso para acompanhar o andamento.'});
 }
 if(req.method==='POST'&&url.pathname==='/api/login'){
       rateLimit(req,'login',12,15*60*1000);const body=await bodyJSON(req,5000);const identifier=safeText(body.identifier||body.username,180).toLowerCase();const password=String(body.password||'');const user=store.users.find(u=>(String(u.username||'').toLowerCase()===identifier||(u.usernameSetupRequired&&String(u.legacyLoginEmail||'').toLowerCase()===identifier))&&!u.disabled);if(!user||!user.passwordHash)throw httpError(401,'Nome de usuário ou senha incorretos.');const hash=await scrypt(password,user.salt,64);if(!crypto.timingSafeEqual(hash,Buffer.from(user.passwordHash,'hex')))throw httpError(401,'Nome de usuário ou senha incorretos.');if(!SESSION_SECRET)throw httpError(503,'O login ainda não foi ativado. Configure STAR_PARK_SESSION_SECRET no servidor.');const sessionId=crypto.randomBytes(32).toString('hex');const csrf=crypto.randomBytes(24).toString('hex');sessions.set(sessionId,{userId:user.id,csrf,expiresAt:Date.now()+12*60*60*1000});setCookie(res,'sp_session',`${sessionId}.${sessionSignature(sessionId)}`,{httpOnly:true});setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user),csrf});
@@ -955,6 +1043,15 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
 
     if(req.method==='GET'&&url.pathname==='/api/member/me'){requirePermission(user,'member.self');const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE');if(!member)throw httpError(404,'Perfil de membro não encontrado.');const battles=member.battleHistory||[];const trophies=validNumber(member.currentTrophies)?Number(member.currentTrophies):null;const observed=Number(member.battleUsage?.totalObserved)||battles.length;const achievements=[{id:'profile-sync',title:'Primeira sincronizacao',description:'Perfil consultado pela API oficial.',earned:Boolean(member.currentTrophiesCapturedAt)},{id:'five-thousand',title:'5 mil trofeus',description:'Alcance 5.000 trofeus atuais.',earned:trophies!==null&&trophies>=5000},{id:'twenty-five-thousand',title:'25 mil trofeus',description:'Alcance 25.000 trofeus atuais.',earned:trophies!==null&&trophies>=25000},{id:'ten-battles',title:'Dez batalhas observadas',description:'Dez partidas registradas pelo Star Park.',earned:observed>=10}];const timeline=[...(member.joinedAt?[{id:'joined',type:'joined',title:'Entrada na Star Park',at:member.joinedAt}]:[]),...(member.trophyHistory||[]).slice(-8).map((x,i)=>({id:'trophy-'+i,type:'trophy',title:'Registro de trofeus: '+x.trophies,at:x.capturedAt})),...battles.slice(-8).map((x,i)=>({id:'battle-'+i,type:'battle',title:(x.brawlerName||'Batalha')+' · '+(x.result||'resultado indisponivel'),at:x.battleTime||x.observedAt}))].filter(x=>x.at).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,15);const notifications=[...(store.announcements||[]).filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC').slice(0,5).map(a=>({id:'announcement-'+a.id,type:'announcement',title:a.title,at:a.createdAt})),...(store.events||[]).filter(e=>e.status==='PUBLISHED'&&String(e.date)>=nowISO().slice(0,10)).slice(0,5).map(e=>({id:'event-'+e.id,type:'event',title:'Evento: '+e.title,at:e.date})),...(member.apiSyncStatus&&member.apiSyncStatus!=='OK'?[{id:'api-status',type:'system',title:'Sincronizacao do perfil: '+member.apiSyncStatus,at:member.lastSyncAttemptAt||nowISO()}]:[])].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,10);return sendJSON(res,200,{member:{...publicMember(member),profileTitle:member.profileTitle||'',bio:member.bio||'',avatar:member.avatar||null,profileTheme:member.profileTheme||'blue',gameNickname:member.gameNickname,playerTag:member.playerTag,baselineTrophies:member.baselineTrophies,baselineCapturedAt:member.baselineCapturedAt,baselineStatus:member.baselineStatus,apiSyncStatus:member.apiSyncStatus,apiSyncError:member.apiSyncError||null,playerStats:member.playerStats||null,brawlers:member.brawlers||[],trophyHistory:(member.trophyHistory||[]).slice(-60),battleStats:member.battleUsage?{...member.battleUsage,brawlers:Object.entries(member.battleUsage.brawlers||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count),modes:Object.entries(member.battleUsage.modes||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count)}:aggregateBattleStats(battles),recentBattleHistory:battles.slice().sort((a,b)=>String(b.battleTime||b.observedAt).localeCompare(String(a.battleTime||a.observedAt))).slice(0,12),publicProfileSettings:member.publicProfileSettings||{}},events:store.events.filter(e=>e.status==='PUBLISHED').map(({registrations,...e})=>({...e,registrationsCount:registrations?.length||0,isRegistered:Array.isArray(store.events.find(x=>x.id===e.id)?.registrations)&&store.events.find(x=>x.id===e.id).registrations.includes(user.memberId)})),announcements:store.announcements.filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC'),achievements,timeline,notifications});}
 
+    if(req.method==='GET'&&url.pathname==='/api/member/journal'){
+      requirePermission(user,'member.self');
+      const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE'&&!m.hiddenAt);
+      if(!member)throw httpError(404,'Perfil de membro não encontrado.');
+      const personal=sanitizeJournalIssue(buildPersonalJournal(member,{store,roster,now:nowISO()}));
+      const season=journalSeasonState();
+      const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()})):null;
+      return sendJSON(res,200,{issue:personal,personal,available:Boolean(personal?.chapters?.length),season,seasonIssue});
+    }
     if(req.method==='POST'&&url.pathname==='/api/member/representative'){
       checkCsrf(req);requirePermission(user,'member.self');
       const body=await bodyJSON(req,2000),member=store.members.find(item=>item.id===user.memberId&&item.status==='ACTIVE'&&!item.hiddenAt);
@@ -985,26 +1082,51 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
 
        if(req.method==='GET'&&url.pathname==='/api/admin/journal'){
         requirePermission(user,'announcements.write');
-        return sendJSON(res,200,{items:(store.weeklyJournal||[]).slice().sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))),suggested:buildJournalDraft()});
+        reconcileJournalStore();
+        const items=(store.weeklyJournal||[])
+          .map(issue=>sanitizeJournalIssue(issue,{admin:true}))
+          .filter(Boolean)
+          .sort((a,b)=>String(b.updatedAt||b.publishedAt||'').localeCompare(String(a.updatedAt||a.publishedAt||'')));
+        const suggested=sanitizeJournalIssue(buildWeeklyJournal(store,roster,{now:nowISO(),status:'GENERATED'}),{admin:true});
+        const season=journalSeasonState();
+        const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()}),{admin:true}):null;
+        return sendJSON(res,200,{items,suggested,season,seasonIssue,archive:journalArchiveSummary()});
        }
        if(req.method==='POST'&&url.pathname==='/api/admin/journal'){
         checkCsrf(req);requirePermission(user,'announcements.write');
-        const body=await bodyJSON(req,16000),issueId=safeText(body.id,80),existing=(store.weeklyJournal||[]).find(item=>item.id===issueId);
-        const title=safeText(body.title,100),subtitle=safeText(body.subtitle,160),intro=safeText(body.intro,900),status=body.status==='PUBLISHED'?'PUBLISHED':'DRAFT';
-        if(!title||!intro)throw httpError(400,'Informe o título e a abertura da edição.');
-        const highlights=(Array.isArray(body.highlights)?body.highlights:[]).slice(0,8).map(value=>safeText(value,280)).filter(Boolean);
-        const slides=(Array.isArray(body.slides)?body.slides:[]).slice(0,8).map(slide=>({title:safeText(slide.title,70),value:safeText(slide.value,45),description:safeText(slide.description,280)})).filter(slide=>slide.title||slide.description);
-        const heroBrawler=body.heroBrawlerId?rosterEntry(body.heroBrawlerId):null;
-        if(body.heroBrawlerId&&!heroBrawler)throw httpError(400,'Brawler de capa não encontrado.');
-        const issue={...(existing||{}),id:existing&&existing.id?existing.id:id(),title,subtitle,intro,periodStart:safeText(body.periodStart,10),periodEnd:safeText(body.periodEnd,10),highlights,slides,heroBrawlerId:heroBrawler?heroBrawler.id:null,status,updatedAt:nowISO(),updatedBy:user.id};
-        if(status==='PUBLISHED'){issue.publishedAt=nowISO();issue.publishedBy=user.id;}
+        // Só o editorial é aceito do cliente. Capítulos, slides, destaques e
+        // valores enviados no corpo são ignorados: o servidor reconstrói o
+        // snapshot a partir dos dados reais e aplica o editorial por cima.
+        const body=await bodyJSON(req,16000);
+        const requestedStatus=String(body.status||body.action||body.editorial?.status||'DRAFT').toUpperCase();
+        const status=['PUBLISHED','PUBLISH','PUBLICAR'].includes(requestedStatus)?'PUBLISHED':'DRAFT';
+        const editorial=journalEditorialFromBody(body);
+        const requestedId=safeText(body.id,100);
+        let savedIssue=null;
         await mutate(()=>{
           store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
-          const index=store.weeklyJournal.findIndex(item=>item.id===issue.id);
+          reconcileJournalStore();
+          const existing=requestedId?store.weeklyJournal.find(item=>item&&String(item.id)===requestedId):null;
+          const issueId=existing?.id||(/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)?requestedId:id());
+          const rebuilt=buildWeeklyJournal(store,roster,{now:nowISO(),status,editorial,id:issueId});
+          const frozenAt=nowISO();
+          const issue=sanitizeJournalIssue({
+            ...rebuilt,
+            id:issueId,
+            status,
+            snapshotAt:status==='PUBLISHED'?frozenAt:rebuilt.snapshotAt,
+            publishedAt:status==='PUBLISHED'?frozenAt:null,
+            updatedAt:frozenAt,
+          },{admin:true});
+          const validation=validateJournalIssue(issue);
+          if(!validation.valid)throw httpError(400,`A edição não passou na validação: ${validation.errors.join(' ')}`);
+          const index=store.weeklyJournal.findIndex(item=>item&&String(item.id)===String(issue.id));
           if(index>=0)store.weeklyJournal[index]=issue;else store.weeklyJournal.unshift(issue);
-          audit(user,status==='PUBLISHED'?'Edição do Jornal da Arena publicada':'Rascunho do Jornal da Arena salvo',title);
+          mirrorJournalToSettings();
+          audit(user,status==='PUBLISHED'?'Edição do Jornal STAR PARK publicada':'Rascunho do Jornal STAR PARK salvo',issue.title);
+          savedIssue=issue;
         });
-        return sendJSON(res,200,{ok:true,issue:publicJournalItem(issue),status:issue.status});
+        return sendJSON(res,200,{ok:true,issue:sanitizeJournalIssue(savedIssue,{admin:true}),status:savedIssue.status});
        }
        if(req.method==='GET'&&url.pathname==='/api/admin/captain'){
         requirePermission(user,'members.read');
@@ -1038,13 +1160,13 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
             const tag=cleanTag(player.tag);if(tag)clubTagSet.add(tag);
             const linked=activeByTag.get(tag)||null;
             const application=linked?(applicationsById.get(linked.applicationId)||store.applications.find(item=>cleanTag(item.playerTag)===tag)||null):null;
-            return {...player,registered:Boolean(linked),starParkMember:linked?{
+            return {...player,name:cleanDisplayName(player.name,60),roleLabel:translateStatus(player.role),registered:Boolean(linked),starParkMember:linked?{
               displayName:safeText(linked.displayName,80)||'Membro',
               brawlerName:safeText(linked.representedBrawlerName,80)||null,
               contactPhone:canReadPhones?safeText(application?.phone,32)||null:null,
             }:null};
           });
-          return {...club,members,memberCount:currentMembers.length,memberCapacity:30,vacancies:Math.max(0,30-currentMembers.length)};
+          return {...club,name:cleanDisplayName(club.name,80),typeLabel:translateStatus(club.type),members,memberCount:currentMembers.length,memberCapacity:30,vacancies:Math.max(0,30-currentMembers.length)};
         });
         const siteMembersWithoutClub=activeMembers.filter(member=>!clubTagSet.has(cleanTag(member.playerTag))).map(member=>({
           id:member.id,displayName:member.displayName,playerTag:member.playerTag,
@@ -1069,7 +1191,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
        }
        if(req.method==='POST'&&url.pathname==='/api/admin/clubs/sync'){
         checkCsrf(req);requirePermission(user,'clubs.write');
-        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no Render antes de atualizar a Rede de Clubes.');
+        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no servidor antes de atualizar a Rede de Clubes.');
         if(clubSyncInProgress)throw httpError(409,'A atualização da Rede de Clubes já está em andamento.');
         if(!(store.clubs||[]).some(club=>!club.archivedAt))throw httpError(400,'Cadastre pelo menos um clube antes de atualizar.');
         if(Date.now()<apiCooldownUntil)throw httpError(429,'A API oficial está em pausa de segurança. Aguarde a liberação antes de atualizar os clubes.');
@@ -1079,7 +1201,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
        }
        if(req.method==='POST'&&url.pathname==='/api/admin/clubs'){
         checkCsrf(req);requirePermission(user,'clubs.write');
-        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no Render antes de cadastrar clubes.');
+        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no servidor antes de cadastrar clubes.');
         const body=await bodyJSON(req,3000),tag=cleanTag(body.tag);
         if(!tagIsValid(tag))throw httpError(400,'Informe uma tag de clube válida do Brawl Stars.');
         if((store.clubs||[]).some(club=>cleanTag(club.tag)===tag))throw httpError(409,'Este clube já está cadastrado na Rede de Clubes.');
@@ -1275,7 +1397,7 @@ if(req.method==='POST'&&manageUser){
       }
 
       if(req.method==='GET'&&url.pathname==='/api/admin/privacy'){requirePermission(user,'privacy.read');return sendJSON(res,200,{items:store.privacyRequests});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');return sendJSON(res,200,{settings:store.settings});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');const {journalIssues,...visibleSettings}=store.settings||{};return sendJSON(res,200,{settings:visibleSettings});}
       const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
       if(req.method==='POST'&&regularizeMember){
         checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
@@ -1430,7 +1552,7 @@ if(req.method==='POST'&&manageUser){
       if(req.method==='POST'&&url.pathname==='/api/admin/messages/log'){checkCsrf(req);requirePermission(user,'messages.write');const body=await bodyJSON(req);const state=safeText(body.state,40);if(!['PREPARED','CHAT_OPENED','SENT_CONFIRMED_MANUALLY','CONTACT_CONFIRMED'].includes(state))throw httpError(400,'Estado de comunicação inválido.');const recipientType=body.recipientType==='member'?'member':'application';const recipientId=safeText(body.recipientId,80);const log={id:id(),recipientType,recipientId,state,template:safeText(body.template,40),createdAt:nowISO(),createdBy:user.id};await mutate(()=>{store.messageLogs.unshift(log);audit(user,`WhatsApp: ${state}`,`${recipientType} • ${recipientId}`);});return sendJSON(res,201,{ok:true});}
       if(req.method==='POST'&&url.pathname==='/api/admin/sync-players'){
         checkCsrf(req);requirePermission(user,'api.sync');
-        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no Render antes de sincronizar jogadores.');
+        if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no servidor antes de sincronizar jogadores.');
         if(playerSyncInProgress)throw httpError(409,'Já existe uma sincronização de jogadores em andamento.');
         if(Date.now()<apiCooldownUntil)throw httpError(429,'A API oficial está em pausa de segurança. Tente novamente após o horário informado no painel.');
         syncAllMembers().then(result=>console.log('[STAR PARK] Sincronização manual finalizada:',result)).catch(error=>console.error('[STAR PARK] Sincronização manual falhou:',fmtError(error)));

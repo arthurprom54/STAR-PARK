@@ -70,3 +70,117 @@
 .brawler-character-fallback.standalone.unavailable{width:92px;height:92px}
 .player-card-unknown.unavailable{width:88px;height:88px;margin:auto auto 18px}
 .sp-rank-no-image.unavailable{width:100%;height:100%;font-size:8px}
+
+/* 7.1.0: correções da auditoria visual, preservando a identidade arcade */
+html,body{max-width:100%;overflow-x:hidden}
+img.sp-image-failed{display:none!important}
+.sp-name-color{display:inline-block;width:.85em;height:.85em;margin-left:.35em;border:2px solid #102b4b;border-radius:50%;vertical-align:-.08em;background:var(--name-color,#ffd23f)}
+.bar-mode-mark{display:grid;place-items:center;width:42px;height:42px;border:3px solid #102b4b;border-radius:12px;background:#ffd23f;color:#102b4b;font-family:'Lilita One',sans-serif;box-shadow:3px 3px 0 #102b4b}
+.sidebar{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.sidebar-bottom{position:sticky;bottom:0;z-index:3;background:inherit;padding-bottom:env(safe-area-inset-bottom)}
+.nav-item{min-height:44px;align-items:center}
+.nav-item>span:first-child{flex:0 0 1.35em;text-align:center}
+.sp7-nav-item>span:first-child{font-size:1rem}
+.topbar{gap:.75rem}
+.topbar-right{min-width:0;flex:1 1 auto;justify-content:flex-end}
+.sp7-search-wrap{position:relative;flex:1 1 280px;max-width:460px;min-width:min(280px,100%)}
+.sp7-search-wrap input{width:100%;min-height:44px;text-overflow:ellipsis}
+.sp7-search-results{max-height:min(70dvh,560px);overflow:auto}
+.hero-panel,.hero-copy,.hero-scene{min-width:0}
+.hero-tags{display:flex;flex-wrap:wrap;gap:.5rem}
+.hero-tags>*{position:static!important;transform:none!important}
+.hero-brawler-cast img,.hero-crew img{max-width:100%;object-fit:contain}
+.empty-box,.small-empty{min-height:0!important;padding:1rem!important}
+.player-grid,.brawler-grid{align-items:stretch}
+.player-card,.brawler-card{min-width:0;overflow:hidden}
+.player-card[role="button"]{cursor:pointer}
+.player-card[role="button"]:focus-visible,.nav-item:focus-visible,button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ff8a00;outline-offset:2px}
+.brawler-character,.brawler-art,.player-art{overflow:hidden}
+.brawler-character img,.brawler-art img,.player-art img{width:100%;height:100%;object-fit:contain}
+.rank-controls,.toolbar{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+.rank-search,.search-control{flex:1 1 240px;min-width:min(240px,100%)}
+.rank-page-size{flex:0 1 auto}
+.admin-list{gap:.7rem}
+.admin-row{min-height:0!important;align-items:center}
+.admin-row-main{min-width:0}
+.admin-row-main small,.admin-row small{font-size:.86rem;line-height:1.35}
+.audit-toolbar{display:flex;flex-wrap:wrap;gap:.65rem;margin:0 0 1rem}
+.audit-toolbar label{flex:1 1 220px}
+.audit-toolbar input,.audit-toolbar select{width:100%;min-height:44px}
+.sp-monitor-pagination{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:center;margin:1rem 0}
+.sp-monitor-pagination button{min-height:44px}
+.player-profile-modal{max-width:min(680px,calc(100vw - 2rem))}
+.sp7-journal-host{min-height:100dvh}
+.sp7-journal-loading,.sp7-empty{padding:2rem 1rem;text-align:center;font-weight:800;color:#102b4b}
+.sp7-compare-grid{align-items:stretch}
+.sp7-compare-card img,.sp7-team-brawler img{object-fit:contain}
+.event-grid,.news-list{align-items:start}
+.form-card,.settings-form{min-width:0}
+@media (max-width:760px){
+  .topbar{flex-wrap:wrap}
+  .topbar-left,.topbar-right{width:100%}
+  .sp7-search-wrap{order:3;flex-basis:100%;max-width:none}
+  .sidebar{width:min(88vw,340px);max-width:88vw}
+  .hero-panel{overflow:hidden}
+  .hero-copy h1{overflow-wrap:anywhere}
+  .admin-row{grid-template-columns:1fr!important}
+  .row-actions{flex-wrap:wrap}
+  .rank-controls>*{flex:1 1 100%}
+  .sp7-journal-host{margin-inline:-.75rem}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+.hero-brawler .brawler-character-fallback,.hero-brawler-cast .brawler-character-fallback{display:none!important}
+.brawler-character-fallback.unavailable{max-width:160px;max-height:120px;margin:auto}
+.sp7-portrait-fallback{max-width:150px;max-height:110px;margin:auto}
+
+/* Fallback compacto e proporcional: nunca retângulo branco gigante */
+.brawler-character-fallback.unavailable,
+.player-card-unknown.unavailable,
+.sp7-portrait-fallback{
+  position:relative;z-index:2;display:grid;place-items:center;align-content:center;gap:5px;
+  width:min(118px,72%)!important;height:auto!important;min-height:0!important;aspect-ratio:1.25;
+  max-width:118px!important;max-height:96px!important;margin:auto!important;padding:10px 8px!important;
+  border:3px solid #102b4b!important;border-radius:18px!important;
+  background:radial-gradient(circle at 50% 28%,#fff 0 18%,transparent 19%),linear-gradient(145deg,#ffd23f,#ff8a3d)!important;
+  color:#102b4b!important;font:700 10px/1.25 'DM Sans',sans-serif!important;text-align:center;
+  box-shadow:4px 4px 0 #102b4b;text-shadow:none!important;
+}
+.brawler-character-fallback.unavailable::before,
+.player-card-unknown.unavailable::before,
+.sp7-portrait-fallback::before{content:"★";display:grid;place-items:center;width:34px;height:34px;border:3px solid #102b4b;border-radius:50%;background:#fff;color:#ff7a1a;font:400 22px/1 'Lilita One',sans-serif;box-shadow:2px 2px 0 #102b4b}
+.brawler-character-fallback.standalone.unavailable{width:96px!important;max-width:96px!important}
+.player-card-art .brawler-character-fallback.unavailable{margin-bottom:22px!important}
+.brawler-card-art .brawler-character-fallback.unavailable,
+.sp7-brawler-art .sp7-portrait-fallback{width:min(104px,76%)!important;max-width:104px!important;max-height:84px!important}
+.sp7-image-fallback{display:none!important}
+img.sp-image-failed + .sp7-image-fallback{display:grid!important}
+.sp7-brawler-art{position:relative}
+.sp7-brawler-art img{position:relative;z-index:1}
+.home-rank-avatar .brawler-character-fallback.unavailable,
+.rank-entry-art .brawler-character-fallback.unavailable,
+.sp-rank-row-art .brawler-character-fallback.unavailable{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;aspect-ratio:auto;border:0!important;border-radius:0!important;box-shadow:none!important;font-size:8px!important}
+.home-rank-avatar .brawler-character-fallback.unavailable::before,
+.rank-entry-art .brawler-character-fallback.unavailable::before,
+.sp-rank-row-art .brawler-character-fallback.unavailable::before{width:20px;height:20px;font-size:13px;border-width:2px}
+img.brawler-character:not(.sp-image-failed)+.brawler-character-fallback{display:none!important}
+@media(max-width:720px){.topbar{height:auto;min-height:72px;padding:10px 0;flex-wrap:wrap}.topbar-left,.topbar-right{width:100%}.sp7-search-wrap{order:3;flex:1 1 100%;max-width:none;min-width:100%}}
+.toolbar .search-control{flex:1 1 240px;height:48px;min-height:48px}
+@media(max-width:720px){.toolbar .search-control{flex:none;width:100%}}
+
+/* 7.1.0 revisão: gráfico e rótulo cabem no cartão do jogador */
+.player-card-trend{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.player-card-trend svg{width:100%;min-width:0;height:32px;overflow:hidden}
+.player-card-trend small{max-width:76px;line-height:1.25;text-align:right;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){.player-card-trend{grid-template-columns:minmax(0,1fr) 62px;gap:6px}.player-card-trend small{max-width:62px;font-size:8px}}
+
+/* 7.1.0 auditoria final: topo celular e pódio sem barras vazias */
+@media(max-width:760px){
+  .topbar{height:auto!important;min-height:0!important;align-items:flex-start!important;flex-wrap:wrap!important;margin-bottom:18px!important;padding:10px 0 14px!important}
+  .topbar-left,.topbar-right{width:100%!important;min-width:0}
+  .topbar-right{flex-wrap:wrap!important;justify-content:flex-start!important}
+  .sp7-search-wrap{order:3;flex:1 1 100%!important;max-width:none!important;min-width:100%!important}
+  .topbar-right .btn,.topbar-right button{min-height:44px}
+  .api-pill{max-width:100%;white-space:normal}
+}
+#page-rankings .sp-rank-featured::before,#page-rankings .sp-rank-featured::after,
+#page-rankings .sp-rank-top-card::before,#page-rankings .sp-rank-top-card::after{content:none!important;display:none!important}
