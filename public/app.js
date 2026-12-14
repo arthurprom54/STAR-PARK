@@ -123,6 +123,8 @@ async function loadBrawlerCatalog(serverResult){
  })();
 }
 
+let starParkPublicDataReady=false;
+window.starPark7GetPublicSnapshot=()=>({ready:starParkPublicDataReady,members,brawlers:roster,events,announcements});
 async function loadPublic(){
  const results=await Promise.allSettled([api('/api/brawlers'),api('/api/public/summary'),api('/api/public/members'),api('/api/public/events'),api('/api/public/announcements'),api('/api/public/settings')]);
  const catalogResult=results[0].status==='fulfilled'?results[0].value:null;
@@ -134,6 +136,7 @@ async function loadPublic(){
  if(results[4].status==='fulfilled')announcements=results[4].value.items||[];else announcements=[];
  if(results[5].status==='fulfilled')updateRecruitSettings(results[5].value);
  renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();
+ starParkPublicDataReady=true;window.starPark7RefreshPublicData=loadPublic;window.dispatchEvent(new Event('starpark:public-data'));
 }
 function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',!h.apiConfigured);pill.querySelector('span').textContent=h.apiConfigured?'API de jogadores conectada':'API de jogadores pendente';pill.title='O catálogo de Brawlers funciona independentemente da chave privada da API de jogadores.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='Servidor indisponível';});}
 function renderHome(){
@@ -156,7 +159,7 @@ function renderHome(){
  const top=summary.topPlayers||[];
  $('#homeTopPlayers').innerHTML=top.length?`<div class="home-rank-list">${top.slice(0,5).map((m,i)=>{
    const b=roster.find(x=>x.name===m.representedBrawlerName);
-   return `<article class="home-rank-row"><span class="home-rank-place">${['🥇','🥈','🥉'][i]||String(i+1).padStart(2,'0')}</span><span class="home-rank-avatar">${b?brawlerImageMarkup(b):esc(initials(m.displayName))}</span><span class="home-rank-meta"><b>${esc(m.displayName)}</b><small>${esc(m.representedBrawlerName||'Sem Brawler informado')}</small></span><strong>${fmt(m.currentTrophies)} <small>🏆</small></strong></article>`;
+   return `<article class="home-rank-row"><span class="home-rank-place">${['🥇','🥈','🥉'][i]||String(i+1).padStart(2,'0')}</span><span class="home-rank-avatar">${b?brawlerImageMarkup(b):`<span class="brawler-character-fallback standalone unavailable">${m.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`}</span><span class="home-rank-meta"><b>${esc(m.displayName)}</b><small>${esc(m.representedBrawlerName||'Sem Brawler informado')}</small></span><strong>${fmt(m.currentTrophies)} <small>🏆</small></strong></article>`;
  }).join('')}</div>`:'<div class="empty-box"><span>♛</span><b>O pódio está esperando por vocês.</b><p>Quando os primeiros membros forem cadastrados e sincronizados, o ranking aparece aqui.</p></div>';
  $('#homeNews').innerHTML=announcements.slice(0,2).map(newsMarkup).join('')||'<div class="empty-box small-empty"><span>▤</span><b>Nenhum comunicado publicado.</b><p>Os avisos da House aparecerão aqui.</p></div>';
  $('#homeEvents').innerHTML=events.slice(0,2).map(eventMarkup).join('')||'<div class="empty-box small-empty"><span>◷</span><b>A agenda está livre.</b><p>Os próximos desafios aparecerão aqui.</p></div>';
@@ -171,7 +174,7 @@ function renderDirectory(){
    const b=roster.find(x=>x.name===m.representedBrawlerName);
    const [a1,a2]=brawlerColor(b?.id||m.displayName?.length||1);
    const evolution=m.currentTrophies!=null&&m.baselineTrophies!=null?m.currentTrophies-m.baselineTrophies:null;const history=(m.trophyHistory||[]).filter(point=>point.trophies!==null&&point.trophies!==undefined&&Number.isFinite(Number(point.trophies))).slice(-24);const values=history.map(point=>Number(point.trophies)),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):0,span=Math.max(1,max-min),coords=values.map((value,index)=>`${(index/(values.length-1||1)*100).toFixed(2)},${(38-(value-min)/span*30).toFixed(2)}`).join(' '),trend=history.length>=2?`<svg viewBox="0 0 100 42" role="img" aria-label="Histórico público de troféus"><polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><small>${history.length} registros públicos</small>`:'<small>Histórico público indisponível</small>';
-   return `<article class="player-card"><div class="player-card-art" style="--card-a:${a1};--card-b:${a2}">${b?brawlerImageMarkup(b,'player-card-character'):`<span class="player-card-unknown">${esc(initials(m.displayName))}</span>`}<span class="player-card-flag">STAR PARK MEMBER</span></div><div class="player-card-body"><div class="player-card-name">${esc(m.displayName)}</div><div class="player-card-nickname">${esc(m.gameNickname||'Jogador da House')}</div><div class="player-card-brawler">${esc(m.representedBrawlerName||'Brawler não informado')}</div><div class="player-card-stats"><span><small>TROFÉUS</small><b>${fmt(m.currentTrophies)}</b></span><span><small>EVOLUÇÃO</small><b>${evolution==null?'—':`${evolution>0?'+':''}${fmt(evolution)}`}</b></span></div><div class="player-card-trend">${trend}</div><div class="player-card-foot"><span>${m.playerTag?`#${esc(m.playerTag)}`:'Tag privada'}</span><span>DESDE ${esc(dateLabel(String(m.joinedAt||'').slice(0,10)))}</span></div></div></article>`;
+   return `<article class="player-card"><div class="player-card-art" style="--card-a:${a1};--card-b:${a2}">${b?brawlerImageMarkup(b,'player-card-character'):`<span class="player-card-unknown unavailable">${m.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`}<span class="player-card-flag">STAR PARK MEMBER</span></div><div class="player-card-body"><div class="player-card-name">${esc(m.displayName)}</div><div class="player-card-nickname">${esc(m.gameNickname||'Jogador da House')}</div><div class="player-card-brawler">${esc(m.representedBrawlerName||'Brawler não informado')}</div><div class="player-card-stats"><span><small>TROFÉUS</small><b>${fmt(m.currentTrophies)}</b></span><span><small>EVOLUÇÃO</small><b>${evolution==null?'—':`${evolution>0?'+':''}${fmt(evolution)}`}</b></span></div><div class="player-card-trend">${trend}</div><div class="player-card-foot"><span>${m.playerTag?`#${esc(m.playerTag)}`:'Tag privada'}</span><span>DESDE ${esc(dateLabel(String(m.joinedAt||'').slice(0,10)))}</span></div></div></article>`;
  }).join(''):`<div class="empty-box" style="grid-column:1/-1"><span>♟</span><b>${term?'Nenhum jogador encontrado.':'Nenhum membro público por enquanto.'}</b><p>${term?'Tente outro nome ou Brawler.':'Os jogadores aparecem após a ativação administrativa e autorização do perfil.'}</p></div>`;
 }
 $('#directorySearch').addEventListener('input',renderDirectory);
@@ -211,9 +214,11 @@ function brawlerImageMarkup(b,extraClass=''){
  const hubPortrait=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;
  const candidates=[b.modelImageUrl,b.imageUrl2,b.imageUrl,b.imageUrl3,hubPortrait].map(safeImageUrl).filter(Boolean);
  const unique=[...new Set(candidates)];
- if(!unique.length)return `<span class="brawler-character-fallback standalone">${esc(initials(b.name))}</span>`;
- return `<img class="brawler-character ${extraClass}" src="${esc(unique[0])}"${unique.length>1?` data-fallbacks="${esc(JSON.stringify(unique.slice(1)))}"`:''} alt="${esc(b.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="brawler-character-fallback" aria-hidden="true">${esc(initials(b.name))}</span>`;
+ const fallback=`<span class="brawler-character-fallback unavailable" role="img" aria-label="Retrato de ${esc(b.name)} indisponível">Imagem indisponível</span>`;
+ if(!unique.length)return `<span class="brawler-character-fallback standalone unavailable" role="img" aria-label="Retrato de ${esc(b.name)} indisponível">Imagem indisponível</span>`;
+ return `<img class="brawler-character ${extraClass}" src="${esc(unique[0])}"${unique.length>1?` data-fallbacks="${esc(JSON.stringify(unique.slice(1)))}"`:''} alt="${esc(b.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">${fallback}`;
 }
+window.starParkBrawlerPortraitMarkup=(name,extraClass='')=>{const b=findRosterBrawler(name);return b?brawlerImageMarkup(b,extraClass):`<span class="brawler-character-fallback unavailable">${name?'Retrato indisponível':'Sem representante'}</span>`;};
 function brawlerCard(b){
  const [c1,c2]=brawlerColor(b.id||b.releaseNumber||b.name.length),state=b.status||'AVAILABLE',rarityColor=/^#[0-9a-fA-F]{6}$/.test(b.rarityColor||'')?b.rarityColor:'#f6bd4e';
  return `<article class="brawler-card-v2" style="--card-a:${c1};--card-b:${c2};--rarity-color:${rarityColor}"><button class="brawler-card-hit" type="button" data-brawler-detail="${esc(b.key)}" aria-label="Ver detalhes de ${esc(b.name)}"><span class="brawler-card-top"><span class="brawler-rarity-chip">${esc(b.rarity||'BRAWLER')}</span><span class="brawler-card-number">${b.id?`#${b.id}`:'★'}</span></span><span class="brawler-card-art">${brawlerImageMarkup(b)}<i class="brawler-art-glow"></i></span><span class="brawler-card-bottom"><span class="brawler-card-name">${esc(b.name)}</span><span class="brawler-card-class">${esc(b.class||'Classe não informada')}</span><span class="brawler-card-state state-${state.toLowerCase()}"><i></i>${brawlerStateLabel(state)}</span></span><span class="brawler-open-label">VER PERSONAGEM ↗</span></button></article>`;
@@ -306,7 +311,7 @@ function renderRankings(){
 
  const artFor=item=>{
   const b=findRosterBrawler(kind==='brawlers'?item.name:item.representedBrawlerName);
-  return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class="sp-rank-no-image">${esc(initials(item.displayName||item.name))}</span>`;
+  return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class="sp-rank-no-image unavailable">${kind==='brawlers'||item.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`;
  };
  const scoreFor=item=>{
   if(!hasScore(item))return currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas';
@@ -373,7 +378,7 @@ function renderBars(selector,rows,key){
  el.innerHTML=top.map(item=>{
   const value=Number(item[key])||0;
   const brawler=showBrawlerArt?findRosterBrawler(item.name):null;
-  const portrait=brawler?`<span class="bar-brawler-art">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:'';
+  const portrait=brawler?`<span class="bar-brawler-art">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:`<span class="bar-brawler-art"><span class="brawler-character-fallback unavailable">Retrato indisponível</span></span>`;
   return `<div class="bar-row"><span class="bar-label">${portrait}<span class="bar-label-name">${esc(item.name)}</span></span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(value/max)*100)}%"></div></div><strong>${fmt(value)}</strong></div>`;
  }).join('');
 }
