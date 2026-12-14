@@ -1,7 +1,11 @@
 name: STAR PARK 7.0.0 — Atualização completa
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - executar-7-0-0-temp
+  paths:
+    - .github/workflows/STAR-PARK-7.0.0-BASE-6.2.1-REVISADA.yml
 
 permissions:
   contents: write
