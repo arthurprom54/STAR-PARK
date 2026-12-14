@@ -1,13 +1,6 @@
-# STAR PARK 6.3.0
+# STAR PARK 6.0.0
 
 Plataforma comunitária independente para organizar a House STAR PARK de Brawl Stars. Não é produto oficial, não possui vínculo, patrocínio nem aprovação da Supercell.
-
-## STAR PARK 6.3.0 — Central de membros, Rede de Clubes pública e desempenho
-
-- **Central de membros** na administração: Candidaturas, Membros ativos e Monitoramento e histórico agrupados. A aba de candidaturas some quando não há candidatura pendente ou em andamento e volta automaticamente quando surge uma nova; o histórico é preservado e continua acessível em Membros ativos.
-- **Membros ativos** com busca, filtro por situação e ficha completa por pessoa: nome, nickname, tag, Brawler representante, troféus, faixa etária, telefone (somente com permissão), situação da conta e sincronização. Cadastro manual e exportação preservados.
-- **Rede de Clubes pública** (`/api/public/clubs`): indicadores, cartões completos, integrantes ordenados por troféus com posição, gráficos de evolução por clube e da rede com histórico real (em formação quando insuficiente), botão de atualização manual limitado e cache com ETag. Nenhum dado privado é exposto.
-- **Desempenho**: sincronização de jogadores a cada 300 s (antes 60 s), verificação de clubes a cada 60 s (antes 8 s), atualização global da interface a cada 180 s (antes 60 s), acompanhamento manual a cada 2,5 s (antes 1,2 s), deduplicação de requisições por jogador/clube, checagem de revisão do Firestore a cada 15 s, cache de arquivos estáticos com ETag/gzip e renderização somente da página visível.
 
 ## Organização dos arquivos
 
@@ -30,7 +23,7 @@ A aplicação possui três áreas separadas:
 - Enciclopédia de Brawlers com imagens, pesquisa, filtros por raridade/classe/estado e ficha de detalhes.
 - Rankings de troféus e evolução desde o baseline.
 - Estatísticas agregadas, eventos, comunicados e recrutamento.
-- Atualização visual automática de perfis e indicadores a cada 180 segundos por padrão (6.3.0).
+- Atualização visual automática de perfis e indicadores a cada 60 segundos por padrão.
 - Histórico próprio deduplicado das batalhas que a API forneceu durante a coleta.
 - Aviso de privacidade e aviso de independência da Supercell.
 

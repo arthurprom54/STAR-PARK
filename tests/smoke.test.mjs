@@ -14,7 +14,7 @@ async function waitForServer(){for(let i=0;i<60;i++){try{const r=await fetch(`${
 before(async()=>{const port=await freePort();base=`http://127.0.0.1:${port}`;tempData=await fs.mkdtemp(path.join(os.tmpdir(),'starpark-test-'));child=spawn(process.execPath,['server.mjs'],{cwd:ROOT,env:{...process.env,PORT:String(port),STAR_PARK_DATA_DIR:tempData,BRAWL_STARS_API_TOKEN:'',STAR_PARK_OWNER_EMAIL:'',STAR_PARK_OWNER_PASSWORD:'',STAR_PARK_SESSION_SECRET:'',STAR_PARK_DISABLE_CATALOG_SYNC:'1',STAR_PARK_RECRUITMENT_OPEN_ON_BOOT:'true'},stdio:'ignore'});await waitForServer();});
 after(async()=>{if(child&&!child.killed)child.kill('SIGTERM');if(tempData)await fs.rm(tempData,{recursive:true,force:true});});
 
-test('servidor inicia com catálogo inicial e API explicitamente desativada',async()=>{const r=await fetch(`${base}/api/health`);const h=await r.json();assert.equal(h.ok,true);assert.equal(h.apiConfigured,false);assert.equal(h.appVersion,JSON.parse(await fs.readFile(path.join(ROOT,'package.json'),'utf8')).version);assert.equal(h.playerSync.intervalSeconds,300);assert.equal(h.playerSync.minRequestIntervalMs,300);assert.ok(h.brawlerCount>0);});
+test('servidor inicia com catálogo inicial e API explicitamente desativada',async()=>{const r=await fetch(`${base}/api/health`);const h=await r.json();assert.equal(h.ok,true);assert.equal(h.apiConfigured,false);assert.equal(h.appVersion,JSON.parse(await fs.readFile(path.join(ROOT,'package.json'),'utf8')).version);assert.equal(h.playerSync.intervalSeconds,60);assert.equal(h.playerSync.minRequestIntervalMs,300);assert.ok(h.brawlerCount>0);});
 
 test('catálogo público inclui o snapshot e os três lançamentos de novembro de 2026 sem duplicatas',async()=>{const r=await fetch(`${base}/api/brawlers`);assert.equal(r.status,200);const data=await r.json();assert.ok(data.items.length>=111);assert.equal(new Set(data.items.map(x=>x.key)).size,data.items.length);assert.ok(data.items.every(x=>x.name&&x.key));for(const name of ['Thunder Frogs','Rey','Ruby'])assert.ok(data.items.some(x=>x.name===name),`Faltou ${name}`);assert.ok(!data.items.some(x=>x.name==='Buzz Lightyear'));assert.ok(data.items.filter(x=>['Thunder Frogs','Rey','Ruby'].includes(x.name)).every(x=>x.imageUrl2));assert.ok(data.items.filter(x=>!['Thunder Frogs','Rey','Ruby'].includes(x.name)).every(x=>x.modelImageUrl&&x.modelImageUrl.includes('/brawlers/model/')));});
 
@@ -66,22 +66,4 @@ test('arquivos internos do servidor, configuração e documentação não são s
  }
  const html=await fetch(`${base}/`);
  assert.equal(html.status,200);
-});
-
-test('Rede de Clubes pública responde sem login, sem dados privados e com cache',async()=>{
- const r=await fetch(`${base}/api/public/clubs`);
- assert.equal(r.status,200);
- assert.match(r.headers.get('cache-control')||'',/public/);
- const data=await r.json();
- assert.equal(data.appVersion,'6.3.0');
- assert.ok(Array.isArray(data.items));
- assert.ok(data.summary&&'availableSpots' in data.summary);
- const body=JSON.stringify(data);
- for(const forbidden of ['contactPhone','ageRange','"phone"'])assert.ok(!body.includes(forbidden),`dado privado na rota pública: ${forbidden}`);
- const etag=r.headers.get('etag');
- assert.ok(etag);
- const cached=await fetch(`${base}/api/public/clubs`,{headers:{'if-none-match':etag}});
- assert.equal(cached.status,304);
- const admin=await fetch(`${base}/api/admin/clubs`);
- assert.equal(admin.status,401);
 });
