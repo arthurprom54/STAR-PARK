@@ -1,0 +1,168 @@
+name: STAR PARK voltar tudo para 6.2.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-voltar-6-2-1
+  cancel-in-progress: false
+
+jobs:
+  voltar-6-2-1:
+    name: Restaurar árvore exata da 6.2.1 em um commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE_COMMIT: 9f7b9190af866d6e2ec267d2e6134458e47dd927
+      TARGET_COMMIT: ab7a8be574116d11bee62560ffb6d808f4b591e4
+      TARGET_TREE: c27b36cfa97642084f3cf9885300c0f6658fcdb0
+    steps:
+      - name: Recusar execução a partir da main
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            echo "Execute este workflow a partir da branch temporária, não da main."
+            exit 1
+          fi
+
+      - name: Baixar a main com histórico completo
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Conferir base e detectar volta já feita
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          current_commit="$(git rev-parse HEAD)"
+          current_tree="$(git rev-parse 'HEAD^{tree}')"
+          remote_main="$(git rev-parse origin/main)"
+
+          if [ "${current_commit}" != "${remote_main}" ]; then
+            echo "A main local da execução não coincide com origin/main."
+            exit 1
+          fi
+
+          git cat-file -e "${TARGET_COMMIT}^{commit}"
+          target_tree="$(git rev-parse "${TARGET_COMMIT}^{tree}")"
+          if [ "${target_tree}" != "${TARGET_TREE}" ]; then
+            echo "A árvore do commit alvo não coincide com a árvore esperada."
+            exit 1
+          fi
+
+          if [ "${current_tree}" = "${TARGET_TREE}" ]; then
+            echo "already=true" >> "${GITHUB_OUTPUT}"
+            echo "A main já está com a árvore exata da 6.2.1. Nada será commitado."
+            exit 0
+          fi
+
+          if [ "${current_commit}" != "${BASE_COMMIT}" ]; then
+            echo "Base recusada. Esperado ${BASE_COMMIT}, encontrado ${current_commit}."
+            exit 1
+          fi
+
+          echo "already=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Restaurar exatamente a árvore da 6.2.1
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git read-tree --reset -u "${TARGET_COMMIT}"
+          staged_tree="$(git write-tree)"
+          if [ "${staged_tree}" != "${TARGET_TREE}" ]; then
+            echo "A árvore preparada não é exatamente a árvore da 6.2.1."
+            exit 1
+          fi
+          git diff --cached --stat
+
+      - name: Preparar Node 22
+        if: steps.base.outputs.already != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validar versão, sintaxe e JSON
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "const fs=require('fs'); const pkg=JSON.parse(fs.readFileSync('package.json','utf8')); if(pkg.version!=='6.2.1'){throw new Error('Versão inesperada: '+pkg.version)}"
+          while IFS= read -r -d '' file; do
+            node --check "${file}"
+          done < <(git ls-files -z '*.js' '*.mjs')
+          node -e "const fs=require('fs'); for(const file of ['package.json','public/brawlers.json','public/brawlers-supplement.json']){JSON.parse(fs.readFileSync(file,'utf8'))}"
+
+      - name: Instalar dependências sem scripts
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Rodar testes isolados sem Firestore real
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/star-park-home" "${RUNNER_TEMP}/star-park-data"
+          env -i \
+            PATH="${PATH}" \
+            HOME="${RUNNER_TEMP}/star-park-home" \
+            CI="true" \
+            NODE_ENV="test" \
+            STAR_PARK_STORAGE_DRIVER="json" \
+            STAR_PARK_DATA_DIR="${RUNNER_TEMP}/star-park-data" \
+            BRAWL_STARS_API_TOKEN="" \
+            STAR_PARK_DISABLE_CATALOG_SYNC="1" \
+            npm test
+
+      - name: Limpar artefatos de validação e reconferir árvore
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf node_modules data package-lock.json
+          staged_tree="$(git write-tree)"
+          if [ "${staged_tree}" != "${TARGET_TREE}" ]; then
+            echo "A árvore mudou durante as validações."
+            exit 1
+          fi
+          if [ -n "$(git diff --name-only)" ] || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+            echo "Existem alterações fora do índice preparado:"
+            git status --short
+            exit 1
+          fi
+
+      - name: Criar um único commit na main
+        if: steps.base.outputs.already != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "STAR PARK: voltar tudo para 6.2.1"
+
+          parent_commit="$(git rev-parse 'HEAD^')"
+          result_tree="$(git rev-parse 'HEAD^{tree}')"
+          if [ "${parent_commit}" != "${BASE_COMMIT}" ]; then
+            echo "O pai do commit não é a base esperada."
+            exit 1
+          fi
+          if [ "${result_tree}" != "${TARGET_TREE}" ]; then
+            echo "O commit não contém exatamente a árvore da 6.2.1."
+            exit 1
+          fi
+
+          git fetch --no-tags origin main
+          if [ "$(git rev-parse origin/main)" != "${BASE_COMMIT}" ]; then
+            echo "A main mudou durante a execução. Nada será enviado."
+            exit 1
+          fi
+
+          git push origin HEAD:main
