@@ -1,7 +1,11 @@
 name: STAR PARK voltar tudo para 6.2.1
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - voltar-6-2-1-temp
+    paths:
+      - .github/workflows/star-park-voltar-6-2-1-unico.yml
 
 permissions:
   contents: write
@@ -20,12 +24,20 @@ jobs:
       TARGET_COMMIT: ab7a8be574116d11bee62560ffb6d808f4b591e4
       TARGET_TREE: c27b36cfa97642084f3cf9885300c0f6658fcdb0
     steps:
-      - name: Recusar execução a partir da main
+      - name: Recusar execução fora da branch temporária
         shell: bash
         run: |
           set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" != "push" ]; then
+            echo "Evento recusado. Esperado push, encontrado ${GITHUB_EVENT_NAME}."
+            exit 1
+          fi
           if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            echo "Execute este workflow a partir da branch temporária, não da main."
+            echo "Execução a partir da main recusada."
+            exit 1
+          fi
+          if [ "${GITHUB_REF}" != "refs/heads/voltar-6-2-1-temp" ]; then
+            echo "Branch recusada. Esperado voltar-6-2-1-temp, encontrado ${GITHUB_REF}."
             exit 1
           fi
 
