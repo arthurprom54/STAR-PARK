@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "STAR PARK — A arena é nossa",
+  "short_name": "STAR PARK",
+  "description": "Comunidade independente de Brawl Stars.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6fafc",
+  "theme_color": "#137ed1",
+  "icons": [
+    {
+      "src": "/assets/starpark-7-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
