@@ -11,7 +11,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.2.1';
+const APP_VERSION = '7.2.2';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -279,7 +279,8 @@ function normalizeRoster(payload){
     if(positions.has(key)){
       const index=positions.get(key);
       // A hand-maintained launch supplement enriches a snapshot entry when the live source is late.
-      entries[index]={...entries[index],...Object.fromEntries(Object.entries(extra).filter(([field,value])=>value!==undefined&&value!==null&&value!==''))};
+      const fill=Object.fromEntries(Object.entries(extra).filter(([field,value])=>value!==undefined&&value!==null&&value!==''&&(entries[index][field]===undefined||entries[index][field]===null||entries[index][field]==='')));
+      entries[index]={...entries[index],...fill};
     }else{positions.set(key,entries.length);entries.push(extra);}
   }
   const seenIds=new Set(),seenKeys=new Set();
@@ -291,13 +292,14 @@ function normalizeRoster(payload){
     const rarity=item?.rarity?.name||item?.rarity||null;
     const brawlerClass=item?.class?.name||item?.class||null;
     const imageUrl=safeAssetUrl(item?.imageUrl);
-    const imageUrl2=safeAssetUrl(item?.imageUrl2);
+    const imageUrl2=safeAssetUrl(item?.imageUrl2)||(key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${key}.webp`:null);
     const imageUrl3=safeAssetUrl(item?.imageUrl3);
-    const releaseNumber=Number.isFinite(Number(item?.releaseNumber))?Number(item.releaseNumber):(brawlerId?brawlerId-16000000:null);
-    const imageId=brawlerId||(releaseNumber!=null?16000000+Math.max(0,releaseNumber-1):null);
-    const modelImageUrl=imageId?`https://cdn.brawlify.com/brawlers/model/${imageId}.png`:null;
+    const releaseNumber=Number.isFinite(Number(item?.releaseNumber))?Number(item.releaseNumber):null;
+    // Corpo inteiro só com ID oficial real. Derivar do número de lançamento
+    // aponta para o ID de outro Brawler (Rey cairia no Cosmo) e quebra a arte.
+    const modelImageUrl=brawlerId?`https://cdn.brawlify.com/brawlers/model/${brawlerId}.png`:null;
     return {
-      id:brawlerId,key,name,releaseNumber,sortOrder:brawlerId??(releaseNumber!=null?16000000+Math.max(0,releaseNumber-1):99999999),
+      id:brawlerId,key,name,releaseNumber,sortOrder:brawlerId??(releaseNumber!=null?17000000+releaseNumber:99999999),
       rarity,rarityColor:/^#[0-9a-fA-F]{6}$/.test(item?.rarity?.color||'')?item.rarity.color:null,
       class:brawlerClass,description:safeText(item?.description,1200),
       imageUrl,imageUrl2,imageUrl3,modelImageUrl,
@@ -306,7 +308,8 @@ function normalizeRoster(payload){
       released:item?.released!==false,
       source:item?.source||((item?.imageUrl||item?.imageUrl2||item?.imageUrl3)?'brawlapi-catalog':'local-snapshot')
     };
-  }).filter(Boolean).sort((a,b)=>(a.sortOrder??99999999)-(b.sortOrder??99999999)||a.name.localeCompare(b.name));
+  }).filter(Boolean).sort((a,b)=>(a.sortOrder??99999999)-(b.sortOrder??99999999)||a.name.localeCompare(b.name))
+    .map((item,index)=>({...item,orderNumber:index+1}));
 }
 /* STAR_PARK_API_RESILIENCE_V1 */
 async function officialFetch(endpoint, options = {}) {
@@ -556,7 +559,7 @@ function revokeUserSessions(userId){
 }
 function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);if(!s||!cookies.sp_csrf||req.headers['x-csrf-token']!==cookies.sp_csrf||cookies.sp_csrf!==s.csrf)throw httpError(403,'Verificação de segurança inválida. Atualize a página e tente novamente.');}
 function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
-async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio excede o tamanho permitido.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
+async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio é grande demais para salvar. Reduza os textos e tente de novo.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
 function sendJSON(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(JSON.stringify(data));}
 async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self)','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
 
@@ -808,7 +811,7 @@ function journalEditorialFromBody(body){
   // Música da edição: só link do YouTube aceito, ID seguro e URL canônica.
   // Sem campo ou com link vazio, a edição fica sem música (edições antigas
   // continuam válidas). Link inválido é rejeitado aqui, antes de salvar.
-  const soundtrackInput=source?.soundtrack!==undefined?source.soundtrack:body?.soundtrack;
+  const soundtrackInput=source?.soundtrack??body?.soundtrack;
   const parsedSoundtrack=parseJournalSoundtrack(soundtrackInput??null);
   if(parsedSoundtrack.error)throw httpError(400,parsedSoundtrack.error);
   editorial.soundtrack=parsedSoundtrack.soundtrack;
@@ -962,6 +965,9 @@ const server=http.createServer(async(req,res)=>{
       // Edição schema 2 publicada é congelada. Sem ela (só edição antiga ou
       // nenhuma), o Jornal novo aparece gerado ao vivo, sem republicar nada.
       const published=latestPublishedSchema2Journal();
+      if(!published&&store.settings?.journalSuppressedAt){
+        return sendJSON(res,200,{issue:null,available:false,generated:false,suppressed:true,archive,season});
+      }
       const issue=published||liveGeneratedJournal();
       return sendJSON(res,200,{issue,available:Boolean(issue?.chapters?.length),generated:!published,archive,season});
     }
@@ -1088,7 +1094,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         // Só o editorial é aceito do cliente. Capítulos, slides, destaques e
         // valores enviados no corpo são ignorados: o servidor reconstrói o
         // snapshot a partir dos dados reais e aplica o editorial por cima.
-        const body=await bodyJSON(req,16000);
+        const body=await bodyJSON(req,120000);
         const requestedStatus=String(body.status||body.action||body.editorial?.status||'DRAFT').toUpperCase();
         const status=['PUBLISHED','PUBLISH','PUBLICAR'].includes(requestedStatus)?'PUBLISHED':'DRAFT';
         const editorial=journalEditorialFromBody(body);
@@ -1113,11 +1119,32 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
           if(!validation.valid)throw httpError(400,`A edição não passou na validação: ${validation.errors.join(' ')}`);
           const index=store.weeklyJournal.findIndex(item=>item&&String(item.id)===String(issue.id));
           if(index>=0)store.weeklyJournal[index]=issue;else store.weeklyJournal.unshift(issue);
+          if(status==='PUBLISHED')delete store.settings.journalSuppressedAt;
           mirrorJournalToSettings();
           audit(user,status==='PUBLISHED'?'Edição do Jornal STAR PARK publicada':'Rascunho do Jornal STAR PARK salvo',issue.title);
           savedIssue=issue;
         });
         return sendJSON(res,200,{ok:true,issue:sanitizeJournalIssue(savedIssue,{admin:true}),status:savedIssue.status});
+       }
+       const journalDeleteMatch=url.pathname.match(/^\/api\/admin\/journal\/([^/]+)$/);
+       if(req.method==='DELETE'&&journalDeleteMatch){
+        checkCsrf(req);requirePermission(user,'announcements.write');
+        const deleteId=safeText(decodeURIComponent(journalDeleteMatch[1]),100);
+        let deleted=null;
+        await mutate(()=>{
+          store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
+          reconcileJournalStore();
+          const index=store.weeklyJournal.findIndex(item=>item&&String(item.id)===deleteId);
+          if(index<0)throw httpError(404,'Edição do Jornal não encontrada. Ela pode já ter sido apagada.');
+          deleted=store.weeklyJournal[index];
+          store.weeklyJournal.splice(index,1);
+          if(deleted.status==='PUBLISHED'&&!store.weeklyJournal.some(item=>item&&item.status==='PUBLISHED'&&Number(item.schemaVersion)===2)){
+            store.settings.journalSuppressedAt=nowISO();
+          }
+          mirrorJournalToSettings();
+          audit(user,'Edição do Jornal STAR PARK apagada',`${deleted.title||'Edição sem título'} (${deleted.status==='PUBLISHED'?'publicada':'rascunho'})`);
+        });
+        return sendJSON(res,200,{ok:true,deleted:{id:deleted.id,status:deleted.status,title:deleted.title||null},suppressed:Boolean(store.settings.journalSuppressedAt)});
        }
        if(req.method==='GET'&&url.pathname==='/api/admin/captain'){
         requirePermission(user,'members.read');

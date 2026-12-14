@@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
   const [pkg, server, html, sw] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.2.1');
-  assert.match(server, /APP_VERSION = '7\.2\.1'/);
-  assert.match(html, /replay-7-2\.css\?v=7\.2\.1/);
-  assert.match(sw, /star-park-public-shell-7\.2\.1/);
+  assert.equal(JSON.parse(pkg).version, '7.2.2');
+  assert.match(server, /APP_VERSION = '7\.2\.2'/);
+  assert.match(html, /replay-7-2\.css\?v=7\.2\.2/);
+  assert.match(sw, /star-park-public-shell-7\.2\.2/);
 });
 
 test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
@@ -67,11 +67,11 @@ test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
     read('public/starpark-7.js'), read('public/app.js'), read('public/replay-7-2.css'), read('public/index.html'),
   ]);
   // artes dos cartoes da Temporada carregam de imediato, sem esperar rolagem
-  assert.match(sp7, /season-portrait \$\{extraClass\}[^>]*loading="eager"/);
-  assert.doesNotMatch(sp7, /season-portrait \$\{extraClass\}[^>]*loading="lazy"/);
+  assert.match(sp7, /season-portrait \$\{extraClass\}"[\s\S]{0,220}?loading="eager"/);
+  assert.doesNotMatch(sp7, /season-portrait \$\{extraClass\}"[\s\S]{0,220}?loading="lazy"/);
   // fallback em cadeia e letra bonita se todas as fontes falharem
-  assert.match(sp7, /data-season-fallbacks/);
-  assert.match(css, /\.season-portrait\.is-broken \+ \.season-portrait-fallback-hidden\{display:grid\}/);
+  assert.match(sp7, /data-fallbacks/);
+  assert.match(css, /\.season-portrait\.is-broken \+ \.season-portrait-fallback-hidden\{display:grid\}/); assert.match(app, /contains\('season-portrait'\)\|\|img\.classList\.contains\('sp7-portrait'\)\)\{img\.classList\.add\('sp-image-failed'\)/);
   // acessorio, poder de estrela e equipamento com imagem natural do jogo
   assert.match(app, /brawler-ability-icon/);
   assert.match(app, /member-brawler-icons/);

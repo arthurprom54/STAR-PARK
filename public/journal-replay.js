@@ -377,14 +377,32 @@
   installJournalOriginWatcher();
 
   /* ------------------------------------------------------------- normalizar */
+  function slugOf(value) {
+    return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+  /* Cadeia de arte única: corpo inteiro, retrato sem borda, retrato com
+     borda, retrato real do catálogo pelo nome e emoji por último. Snapshot
+     congelado com corpo inteiro quebrado cai para o retrato, nunca vazio. */
+  function artCandidates(b) {
+    if (!b) return [];
+    var key = slugOf(b.key || b.name);
+    var hub = key ? 'https://cdn.brawlhub.gg/assets/brawler-portraits/' + key + '.webp' : '';
+    var list = [b.modelImageUrl, b.imageUrl2, b.imageUrl, hub, b.imageUrl3]
+      .map(safeUrl).filter(Boolean);
+    return list.filter(function (url, i) { return list.indexOf(url) === i; });
+  }
   function normBrawler(b) {
     if (!b) return null;
-    if (typeof b === 'string') return { name: b, imageUrl: '', modelImageUrl: '' };
+    if (typeof b === 'string') return { name: b, key: slugOf(b), imageUrl: '', imageUrl2: '', imageUrl3: '', modelImageUrl: '' };
     if (!isObj(b)) return null;
     return {
       name: str(b.name || b.title),
+      key: slugOf(b.key || b.name || b.title),
       imageUrl: safeUrl(b.imageUrl || b.iconUrl || b.avatarUrl),
-      modelImageUrl: safeUrl(b.modelImageUrl || b.modelUrl || b.fullImageUrl || b.imageUrl)
+      imageUrl2: safeUrl(b.imageUrl2),
+      imageUrl3: safeUrl(b.imageUrl3),
+      modelImageUrl: safeUrl(b.modelImageUrl || b.modelUrl || b.fullImageUrl)
     };
   }
   function normItem(it) {
@@ -395,8 +413,11 @@
       label: str(it.label),
       value: it.value == null ? '' : it.value,
       detail: str(it.detail || it.description || it.subtitle),
+      key: slugOf(it.key || (it.brawler && it.brawler.key) || ''),
       imageUrl: safeUrl(it.imageUrl || it.iconUrl || it.avatarUrl || (it.brawler && (it.brawler.imageUrl || it.brawler.iconUrl))),
-      modelImageUrl: safeUrl(it.modelImageUrl || it.modelUrl || it.fullImageUrl || (it.brawler && (it.brawler.modelImageUrl || it.brawler.modelUrl || it.brawler.fullImageUrl || it.brawler.imageUrl))),
+      imageUrl2: safeUrl(it.imageUrl2 || (it.brawler && it.brawler.imageUrl2)),
+      imageUrl3: safeUrl(it.imageUrl3 || (it.brawler && it.brawler.imageUrl3)),
+      modelImageUrl: safeUrl(it.modelImageUrl || it.modelUrl || it.fullImageUrl || (it.brawler && (it.brawler.modelImageUrl || it.brawler.modelUrl || it.brawler.fullImageUrl))),
       rank: it.rank == null ? '' : it.rank
     };
   }
@@ -549,17 +570,19 @@
       '" data-decimals="' + p.decimals + '">' + esc(p.raw) + '</span>' + unit + '</p>';
   }
   function imgHtml(url, alt, cls) {
-    if (!url) return '';
+    var list = Array.isArray(url) ? url.filter(Boolean) : (url ? [url] : []);
+    if (!list.length) return '';
     var eager = /ar-hero-img|ar-card-img|ar-portrait-img/.test(cls);
-    return '<img class="' + cls + '" src="' + esc(url) + '" alt="' + esc(alt) +
+    return '<img class="' + cls + '" src="' + esc(list[0]) + '"' +
+      (list.length > 1 ? ' data-fallbacks="' + esc(JSON.stringify(list.slice(1))) + '"' : '') +
+      ' alt="' + esc(alt) +
       '" loading="' + (eager ? 'eager' : 'lazy') + '" decoding="async"' +
       (eager ? ' fetchpriority="high"' : '') + ' data-ar-img>';
   }
   function heroImg(issue, ch, cls) {
     var b = ch.brawler || issue.heroBrawler;
     if (!b) return '';
-    var url = b.modelImageUrl || b.imageUrl;
-    return imgHtml(url, b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    return imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
   }
   function itemValue(it) {
     if (it.value === '' || it.value == null) return '';
@@ -628,7 +651,7 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      var img = imgHtml(it.modelImageUrl || it.imageUrl || (rep && (rep.modelImageUrl || rep.imageUrl)), name ? 'Retrato de ' + name : 'Membro em destaque', 'ar-portrait-img');
+      var img = imgHtml(artCandidates(it).length ? artCandidates(it) : artCandidates(rep), name ? 'Retrato de ' + name : 'Membro em destaque', 'ar-portrait-img');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
         '<div class="ar-portrait">' + (img || '<span class="ar-portrait-fallback" aria-hidden="true">?</span>') +
         '<span class="ar-portrait-ring" aria-hidden="true"></span></div>' +
@@ -649,7 +672,7 @@
         var w = n == null ? 30 : Math.max(12, Math.round((Math.abs(n) / max) * 100));
         return '<li class="ar-lane ar-lane--' + (i + 1) + '">' +
           '<span class="ar-lane-rank">' + esc(it.rank === '' ? i + 1 : it.rank) + '</span>' +
-          imgHtml(it.modelImageUrl || it.imageUrl, '', 'ar-lane-img') +
+          imgHtml(artCandidates(it), '', 'ar-lane-img') +
           '<span class="ar-lane-main"><span class="ar-lane-name">' + esc(it.name) + '</span>' +
           '<span class="ar-lane-bar"><i style="--w:' + w + '%"></i></span>' +
           (it.detail ? '<small>' + esc(it.detail) + '</small>' : '') + '</span>' +
@@ -662,7 +685,7 @@
     },
     'brawler-spotlight': function (issue, ch) {
       var b = ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler;
-      var img = b ? imgHtml(b.modelImageUrl || b.imageUrl, b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
+      var img = b ? imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
         '<span class="ar-card-shine" aria-hidden="true"></span>' +
@@ -676,7 +699,7 @@
     },
     'top-brawlers': function (issue, ch) {
       var cards = ch.items.slice(0, 5).map(function (it, i) {
-        var img = imgHtml(it.modelImageUrl || it.imageUrl, it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
+        var img = imgHtml(artCandidates(it), it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
         return '<li><button type="button" class="ar-flip" data-ar-flip aria-pressed="false" ' +
           'aria-label="Carta ' + (i + 1) + ': toque para virar">' +
           '<span class="ar-flip-inner">' +
@@ -688,7 +711,7 @@
           '<span class="ar-flip-hint">toque para virar</span></span>' +
           '<span class="ar-flip-face ar-flip-back">' +
           '<span class="ar-flip-rank ar-flip-rank--back">' + esc(it.rank === '' ? i + 1 : it.rank) + '</span>' +
-          (img ? imgHtml(it.modelImageUrl || it.imageUrl, '', 'ar-flip-back-img') : '<span class="ar-flip-star" aria-hidden="true">★</span>') +
+          (img ? imgHtml(artCandidates(it), '', 'ar-flip-back-img') : '<span class="ar-flip-star" aria-hidden="true">★</span>') +
           '<b>' + esc(it.name) + '</b>' +
           (itemValue(it) ? '<span class="ar-flip-value">' + itemValue(it) + '</span>' : '') +
           '<small>' + esc(it.detail || (ch.personal ? 'Troféus na sua coleção' : 'Registros observados na semana')) + '</small>' +
@@ -748,7 +771,7 @@
       var stickers = ch.items.slice(0, 8).map(function (it, i) {
         var initial = esc((it.name || '?').trim().charAt(0).toUpperCase() || '?');
         return '<li class="ar-sticker" style="--tilt:' + ((i % 4) - 1.5) * 2.4 + 'deg;--c:' + ACCENT_CYCLE[i % 6] + '">' +
-          ((it.modelImageUrl || it.imageUrl) ? imgHtml(it.modelImageUrl || it.imageUrl, '', 'ar-sticker-img')
+          (artCandidates(it).length ? imgHtml(artCandidates(it), '', 'ar-sticker-img')
             : '<span class="ar-sticker-initial" aria-hidden="true">' + initial + '</span>') +
           '<b>' + esc(it.name) + '</b>' +
           (it.detail ? '<small>' + esc(it.detail) + '</small>' : '') + '</li>';
@@ -1007,7 +1030,7 @@
   /* Cartaz PNG 1080x1920 (9:16) ou 1080x1350 (4:5), desenhado do zero. */
   function drawCard(issue, ch, w, h) {
     var b = ch.brawler || issue.heroBrawler;
-    var imgUrl = b ? (b.modelImageUrl || b.imageUrl) : '';
+    var imgUrls = artCandidates(b);
     var fonts = (document.fonts && document.fonts.load)
       ? Promise.all([
           document.fonts.load('120px "Lilita One"').catch(function () {}),
@@ -1015,7 +1038,10 @@
           document.fonts.load('600 40px "DM Sans"').catch(function () {})
         ])
       : Promise.resolve();
-    return Promise.all([fonts, loadImage(imgUrl)]).then(function (res) {
+    var loadChain = imgUrls.reduce(function (chain, url) {
+      return chain.then(function (img) { return img || loadImage(url); });
+    }, Promise.resolve(null));
+    return Promise.all([fonts, loadChain]).then(function (res) {
       var img = res[1];
       var canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
@@ -1314,10 +1340,18 @@
         img.setAttribute('alt', '');
       });
     });
-    /* imagem quebrada some sem deixar retângulo */
+    /* corpo inteiro quebrado cai para o retrato real; só some sem arte */
     host.querySelectorAll('[data-ar-img]').forEach(function (img) {
-      img.addEventListener('error', function () { img.remove(); }, sig);
-      if (img.complete && img.naturalWidth === 0 && img.src) img.remove();
+      var advance = function () {
+        var list = [];
+        try { list = JSON.parse(img.getAttribute('data-fallbacks') || '[]'); } catch (e) { list = []; }
+        if (list.length) {
+          img.setAttribute('data-fallbacks', JSON.stringify(list.slice(1)));
+          img.src = list[0];
+        } else img.remove();
+      };
+      img.addEventListener('error', advance, sig);
+      if (img.complete && img.naturalWidth === 0 && img.src) advance();
     });
 
     var state = {
@@ -1706,9 +1740,13 @@
       if (typeof b === 'string') return { name: b, imageUrl: '', modelImageUrl: '' };
       b = isObj(b) ? b : {};
       return {
+        id: b.id == null ? null : b.id,
+        key: slugOf(b.key || b.name || b.title),
         name: str(b.name || b.title),
         imageUrl: safeUrl(b.imageUrl || b.iconUrl),
-        modelImageUrl: safeUrl(b.modelImageUrl || b.modelUrl || b.imageUrl)
+        imageUrl2: safeUrl(b.imageUrl2),
+        imageUrl3: safeUrl(b.imageUrl3),
+        modelImageUrl: safeUrl(b.modelImageUrl || b.modelUrl)
       };
     }).filter(function (b) { return b.name; });
     var archive = arr(options.archive).filter(isObj);
@@ -1774,10 +1812,12 @@
         '<select data-ae-archive><option value="">Escolher uma edição…</option>' +
         archive.map(function (a, i) {
           var label = str(a.title, 'Edição ' + (i + 1)) +
-            (periodLabel(a) ? ' · ' + periodLabel(a) : '');
+            (periodLabel(a) ? ' · ' + periodLabel(a) : '') +
+            (a.status === 'PUBLISHED' ? ' · publicada' : a.status === 'DRAFT' ? ' · rascunho' : '');
           return '<option value="' + i + '">' + esc(label) + '</option>';
         }).join('') + '</select></label>' +
-        '<button type="button" class="ae-btn ae-btn--ghost" data-ae-load-archive>Usar como modelo</button>';
+        '<button type="button" class="ae-btn ae-btn--ghost" data-ae-load-archive>Usar como modelo</button>' +
+        '<button type="button" class="ae-btn ae-btn--danger" data-ae-delete-archive>Apagar edição escolhida</button>';
     }
 
     host.innerHTML =
@@ -1961,22 +2001,38 @@
         return;
       }
       delete issue.soundtrackError;
-      var editorial = clone(issue);
-      editorial.editorial = {
-        status: statusName,
-        season: seasonLabel || null,
-        updatedAt: new Date().toISOString(),
-        soundtrack: issue.soundtrack || null
+      var coverName = issue.heroBrawler && issue.heroBrawler.name;
+      var coverEntry = null;
+      brawlers.forEach(function (b) { if (b.name === coverName) coverEntry = b; });
+      /* Só o editorial viaja: título, período, capa, ordem, textos e música.
+         Capítulos inteiros com valores estouravam o limite do servidor e o
+         salvar falhava sempre. O servidor reconstrói os números reais. */
+      var editorial = {
+        title: issue.title,
+        subtitle: issue.subtitle || '',
+        periodStart: issue.periodStart || null,
+        periodEnd: issue.periodEnd || null,
+        heroBrawlerId: coverEntry ? (coverEntry.id != null ? coverEntry.id : coverEntry.key) : (coverName || null),
+        soundtrack: issue.soundtrack || null,
+        chapters: issue.chapters.map(function (ch) {
+          return { id: ch.id, enabled: ch.enabled !== false, title: ch.title || '', description: ch.description || '' };
+        }),
+        editorial: {
+          status: statusName,
+          season: seasonLabel || null,
+          updatedAt: new Date().toISOString(),
+          soundtrack: issue.soundtrack || null
+        }
       };
       if (typeof options.onSave === 'function') {
         var result;
         try { result = options.onSave(editorial, statusName); }
-        catch (e) { status('Não deu para salvar agora. Tente de novo.'); return; }
+        catch (e) { status('Não foi possível salvar: ' + (e && e.message ? e.message : 'erro inesperado no editor.')); return; }
         if (result && typeof result.then === 'function') {
           status(statusName === 'published' ? 'Publicando…' : 'Salvando rascunho…');
           result.then(function () {
             status(statusName === 'published' ? 'Edição publicada.' : 'Rascunho salvo.');
-          }).catch(function () { status('Não deu para salvar agora. Tente de novo.'); });
+          }).catch(function (e) { status('Não foi possível ' + (statusName === 'published' ? 'publicar' : 'salvar o rascunho') + ': ' + (e && e.message ? e.message : 'o servidor não respondeu. Confira a conexão e tente de novo.')); });
           return;
         }
       }
@@ -2109,6 +2165,24 @@
       }
       var saveBtn = t.closest('[data-ae-save]');
       if (saveBtn) save(saveBtn.getAttribute('data-ae-save'));
+      if (t.closest('[data-ae-delete-archive]')) {
+        var delSel = host.querySelector('[data-ae-archive]');
+        var pickedDel = delSel && delSel.value !== '' ? archive[Number(delSel.value)] : null;
+        if (!pickedDel || !pickedDel.id) { status('Escolha uma edição na lista para apagar.'); return; }
+        var isPublished = pickedDel.status === 'PUBLISHED';
+        var labelDel = str(pickedDel.title, 'esta edição');
+        var sure = window.confirm(isPublished
+          ? 'Apagar a edição publicada "' + labelDel + '"? Ela some da home e da página do Jornal para todo mundo. Os dados dos membros não são apagados. Você pode criar e publicar uma nova edição depois.'
+          : 'Apagar o rascunho "' + labelDel + '"? Ele some da administração. Os dados dos membros não são apagados.');
+        if (!sure) { status('Apagar cancelado. A edição continua como está.'); return; }
+        if (typeof options.onDelete !== 'function') { status('Apagar edição não está disponível nesta tela.'); return; }
+        status('Apagando edição…');
+        Promise.resolve(options.onDelete(pickedDel)).then(function () {
+          status(isPublished ? 'Edição publicada apagada. O Jornal saiu do site público.' : 'Rascunho apagado.');
+        }).catch(function (e) {
+          status('Não foi possível apagar: ' + (e && e.message ? e.message : 'o servidor não respondeu. Confira a conexão e tente de novo.'));
+        });
+      }
     }, sig);
 
     renderChapters();
