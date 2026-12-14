@@ -11,7 +11,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.2.0';
+const APP_VERSION = '7.2.1';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -1062,24 +1062,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
     }
     if(req.method==='POST'&&url.pathname==='/api/member/representative'){
       checkCsrf(req);requirePermission(user,'member.self');
-      const body=await bodyJSON(req,2000),member=store.members.find(item=>item.id===user.memberId&&item.status==='ACTIVE'&&!item.hiddenAt);
-      if(!member)throw httpError(404,'Perfil de membro não encontrado.');
-      const brawler=rosterEntry(body.brawlerId);
-      if(!brawler)throw httpError(400,'Brawler não encontrado no catálogo.');
-      const owned=(member.brawlers||[]).some(item=>(validNumber(item.id)&&String(item.id)===String(brawler.id))||String(item.name||'').toLowerCase()===String(brawler.name).toLowerCase());
-      if(!owned)throw httpError(403,'Escolha apenas um Brawler que aparece na sua coleção sincronizada.');
-      const reservation=applicationForBrawler(brawler.key);
-      if(store.members.some(item=>item.id!==member.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key)||(reservation&&reservation.id!==member.applicationId))throw httpError(409,'Este Brawler já está representado ou reservado.');
-      await mutate(()=>{
-        const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE');
-        if(!current)throw httpError(404,'Perfil não encontrado.');
-        const currentReservation=applicationForBrawler(brawler.key);
-        if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key)||(currentReservation&&currentReservation.id!==current.applicationId))throw httpError(409,'Este Brawler deixou de estar disponível.');
-        const previous=current.representedBrawlerName||'não informado';
-        current.representedBrawlerId=brawler.id;current.representedBrawlerKey=brawler.key;current.representedBrawlerName=brawler.name;current.representativeUpdatedAt=nowISO();current.representativeUpdatedBy=user.id;
-        audit(user,'Brawler representante alterado pelo membro',current.displayName+': '+previous+' → '+brawler.name);
-      });
-      return sendJSON(res,200,{ok:true,brawler:brawler.name});
+      throw httpError(403,'O Brawler representante só pode ser alterado pela administração. Fale com a administração da House se precisar de ajuste.');
     }
 
     if(req.method==='POST'&&url.pathname==='/api/member/profile'){checkCsrf(req);requirePermission(user,'member.self');const body=await bodyJSON(req);const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE');if(!member)throw httpError(404,'Perfil de membro não encontrado.');const displayName=safeText(body.displayName,40);if(!displayName)throw httpError(400,'Informe o nome de exibição.');await mutate(()=>{member.displayName=displayName;member.profileTitle=safeText(body.profileTitle,40);member.bio=safeText(body.bio,180);if(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(body.avatar))member.avatar=body.avatar;if(['blue','purple','gold','green'].includes(body.profileTheme))member.profileTheme=body.profileTheme;member.publicProfileSettings={...(member.publicProfileSettings||{}),public:body.public===true,showNickname:body.showNickname===true,showTag:body.showTag===true,showEvolution:body.showEvolution===true};audit(user,'Perfil pessoal atualizado',member.displayName);});return sendJSON(res,200,{ok:true});}

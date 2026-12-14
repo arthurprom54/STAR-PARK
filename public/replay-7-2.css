@@ -611,3 +611,235 @@ img.brawler-character:not(.image-unavailable):not(.sp-image-failed) + .brawler-c
 .brawler-card-owner{flex-direction:column;align-items:flex-start;gap:3px;box-sizing:border-box}
 
 @media(max-width:760px){.sp7-replay-entry-personal .sp7-entry-confetti i:nth-child(3){right:27%;top:18px}.sp7-replay-entry-personal .sp7-entry-confetti i:nth-child(5){right:34%;top:8px}}
+
+/* ============ 7.2.1 TEMPORADA DA HOUSE: Arena Replay ============ */
+#page-member-season{--season-navy:#102b4b}
+.season-hero{position:relative;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(300px,.92fr);gap:12px;
+  min-height:452px;margin:4px 0 18px;padding:24px 28px;overflow:hidden;border:4px solid var(--rp-navy);border-radius:26px;
+  background:radial-gradient(circle at 91% 8%,#ffd23f 0 126px,transparent 128px),
+    radial-gradient(#ffffff33 1.6px,transparent 1.7px),
+    repeating-linear-gradient(115deg,transparent 0 34px,#ffffff14 34px 48px),
+    linear-gradient(125deg,#00a6e8 0%,#1769d6 48%,#5b2ee5 100%);
+  background-size:auto,18px 18px,auto,auto;box-shadow:9px 9px 0 var(--rp-navy);color:#fff}
+.season-hero:after{content:"";position:absolute;left:-4%;right:-4%;bottom:-150px;height:190px;
+  background:var(--rp-navy);transform:rotate(-3deg);pointer-events:none}
+.season-confetti{position:absolute;inset:0;pointer-events:none}
+.season-confetti i{position:absolute;width:12px;height:26px;border:3px solid var(--rp-navy);border-radius:4px;z-index:1}
+.season-confetti i:nth-child(1){top:26px;left:47%;background:var(--rp-pink);transform:rotate(24deg)}
+.season-confetti i:nth-child(2){top:64px;left:56%;background:var(--rp-yellow);transform:rotate(-18deg)}
+.season-confetti i:nth-child(3){top:34px;right:24%;background:#fff;transform:rotate(38deg)}
+.season-confetti i:nth-child(4){bottom:120px;left:44%;background:var(--rp-green);transform:rotate(-28deg)}
+.season-confetti i:nth-child(5){bottom:64px;right:38%;background:var(--rp-orange);transform:rotate(16deg)}
+.season-confetti i:nth-child(6){top:130px;left:3%;background:var(--rp-green);transform:rotate(-34deg)}
+.season-hero-copy{position:relative;z-index:2;align-self:center;min-width:0}
+.season-topline{display:flex;flex-wrap:wrap;gap:9px}
+.season-seal,.season-period{padding:7px 12px;border:3px solid var(--rp-navy);border-radius:99px;
+  font:900 11px 'DM Sans',sans-serif;letter-spacing:1px;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-seal{background:var(--rp-yellow);color:var(--rp-navy)}
+.season-period{background:var(--rp-navy);color:#fff}
+.season-presenter{margin:16px 0 2px;font:900 14px 'DM Sans',sans-serif;letter-spacing:3px}
+.season-hero-copy h1{margin:0;font:400 clamp(54px,4.7vw,68px)/.92 'Lilita One',sans-serif;
+  letter-spacing:.5px;text-shadow:5px 5px 0 var(--rp-navy)}
+.season-hero-copy h1 span{color:var(--rp-yellow)}
+.season-subtitle{max-width:560px;margin:14px 0 0;font-size:16px;font-weight:700;line-height:1.45;text-shadow:2px 2px 0 #102b4b66}
+.season-hero-stat{display:flex;align-items:center;gap:14px;margin-top:18px}
+.season-hero-stat strong{font:400 clamp(46px,4vw,62px)/1 'Lilita One',sans-serif;color:var(--rp-yellow);text-shadow:4px 4px 0 var(--rp-navy)}
+.season-hero-stat span{font:900 11px/1.35 'DM Sans',sans-serif;letter-spacing:1.4px}
+.season-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.season-chips span{padding:7px 11px;border:3px solid var(--rp-navy);border-radius:99px;background:#fff;color:var(--rp-navy);
+  font:900 10px 'DM Sans',sans-serif;letter-spacing:.6px;box-shadow:3px 3px 0 var(--rp-navy)}
+.season-chips span:nth-child(2){background:var(--rp-green)}
+.season-chips span:nth-child(3){background:#ff9ec4}
+.season-hero-art{position:relative;z-index:2;display:grid;place-items:end center;min-height:380px}
+.season-hero-brawler{width:min(100%,380px);height:400px;object-fit:contain;object-position:bottom center;
+  filter:drop-shadow(10px 12px 0 #102b4b55)}
+.season-hero-brawler.is-broken,.season-portrait.is-broken{visibility:hidden}
+.season-hero-star{font-size:190px;line-height:1;color:var(--rp-yellow);-webkit-text-stroke:6px var(--rp-navy);
+  text-shadow:8px 8px 0 var(--rp-navy);align-self:center}
+.season-stamp{position:absolute;top:8px;right:6px;z-index:3;padding:9px 13px;border:3px solid var(--rp-navy);border-radius:14px;
+  background:var(--rp-pink);color:#fff;font:900 12px/1.2 'DM Sans',sans-serif;letter-spacing:1px;text-align:center;
+  box-shadow:4px 4px 0 var(--rp-navy);transform:rotate(5deg)}
+.season-art-name{position:absolute;right:10px;bottom:22px;z-index:3;padding:7px 14px;border:3px solid var(--rp-navy);border-radius:99px;
+  background:#fff;color:var(--rp-navy);font:400 17px 'Lilita One',sans-serif;letter-spacing:1px;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-section{position:relative;margin:18px 0;padding:22px;border:4px solid var(--rp-navy);border-radius:24px;background:#fff;
+  box-shadow:7px 7px 0 var(--rp-navy);overflow:hidden}
+.season-section:before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(#1769d614 1.6px,transparent 1.7px);background-size:18px 18px}
+.season-section>*{position:relative}
+.season-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.season-kicker{color:#d63384;font:900 10px 'DM Sans',sans-serif;letter-spacing:2px}
+.season-section-head h2{margin:3px 0 0;font:400 clamp(30px,3vw,42px)/1 'Lilita One',sans-serif;color:var(--rp-navy)}
+.season-section-head h2 em{font-style:normal;color:var(--rp-orange)}
+.season-head-seal{flex:none;padding:8px 12px;border:3px solid var(--rp-navy);border-radius:99px;background:var(--rp-yellow);
+  color:var(--rp-navy);font:900 10px 'DM Sans',sans-serif;letter-spacing:.8px;box-shadow:3px 3px 0 var(--rp-navy);transform:rotate(2deg)}
+.season-form{background:linear-gradient(135deg,#102b4b,#1769d6 70%,#5b2ee5);color:#fff}
+.season-form .season-section-head h2{color:#fff}
+.season-form .season-kicker{color:var(--rp-yellow)}
+.season-form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.season-number-card{padding:18px 14px;border:3px solid var(--rp-navy);border-radius:18px;background:#fff;color:var(--rp-navy);
+  box-shadow:5px 5px 0 var(--rp-navy);text-align:center}
+.season-number-card strong{display:block;font:400 clamp(38px,3.4vw,52px)/1 'Lilita One',sans-serif}
+.season-number-card span{display:block;margin-top:7px;font:900 9px 'DM Sans',sans-serif;letter-spacing:1.2px}
+.season-number-card.tone-blue strong{color:#0088cc}.season-number-card.tone-green strong{color:#159947}
+.season-number-card.tone-pink strong{color:#d63384}.season-number-card.tone-orange strong{color:#e85d04}
+.season-note{margin:14px 2px 0;color:#52677c;font-size:13px;font-weight:600;line-height:1.5}
+.season-form .season-note{color:#d9f2ff}
+.season-progress{position:relative;height:24px;margin-top:14px;overflow:hidden;border:3px solid var(--rp-navy);border-radius:99px;background:#e8f3fb}
+.season-progress i{display:block;height:100%;border-radius:99px;background:repeating-linear-gradient(115deg,#2ee66b 0 16px,#22c55e 16px 32px)}
+.season-progress span{position:absolute;inset:0;display:grid;place-items:center;color:var(--rp-navy);
+  font:900 10px 'DM Sans',sans-serif;letter-spacing:1px;text-shadow:0 1px 0 #fff}
+.season-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.season-stat{padding:18px 14px;border:4px solid var(--rp-navy);border-radius:20px;color:#fff;box-shadow:6px 6px 0 var(--rp-navy)}
+.season-stat small{display:block;font:900 9px 'DM Sans',sans-serif;letter-spacing:1.2px}
+.season-stat strong{display:block;margin-top:8px;font:400 clamp(32px,3vw,44px)/1 'Lilita One',sans-serif;text-shadow:3px 3px 0 var(--rp-navy)}
+.season-stat strong span{font-size:.55em;opacity:.85}
+.season-stat.tone-blue{background:linear-gradient(135deg,#00a6e8,#1769d6)}
+.season-stat.tone-green{background:linear-gradient(135deg,#22c55e,#0e9f6e)}
+.season-stat.tone-purple{background:linear-gradient(135deg,#7b2ff7,#d63384)}
+.season-stat.tone-orange{background:linear-gradient(135deg,#ff7a18,#ff4d8d)}
+.season-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.season-two .season-section{margin:0}
+.season-big-line{margin:0;font-size:17px;font-weight:700;line-height:1.5;color:#24425f}
+.season-big-line b{color:#d63384}
+.season-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.season-facts span{padding:13px;border:3px solid var(--rp-navy);border-radius:16px;background:#fff8db;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-facts small,.season-facts b,.season-facts i{display:block}
+.season-facts small{font:900 8px 'DM Sans',sans-serif;letter-spacing:1.1px;color:#7a5b00}
+.season-facts b{margin-top:5px;font:400 21px 'Lilita One',sans-serif;color:var(--rp-navy)}
+.season-facts i{margin-top:3px;font-style:normal;font-size:12px;font-weight:700;color:#52677c}
+.season-mission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.season-mission-card{position:relative;padding:20px;border:4px solid var(--rp-navy);border-radius:22px;color:#fff;
+  box-shadow:6px 6px 0 var(--rp-navy);overflow:hidden}
+.season-mission-card:before{content:"";position:absolute;inset:0;background:radial-gradient(#ffffff2e 1.6px,transparent 1.7px),
+  repeating-linear-gradient(115deg,transparent 0 30px,#ffffff12 30px 44px);background-size:18px 18px,auto;pointer-events:none}
+.season-mission-card>*{position:relative}
+.season-mission-card.tone-0{background:linear-gradient(135deg,#00a6e8,#1769d6 60%,#5b2ee5)}
+.season-mission-card.tone-1{background:linear-gradient(135deg,#7b2ff7,#d63384 65%,#ff7a18)}
+.season-mission-card.tone-2{background:linear-gradient(135deg,#0e9f6e,#00a6e8 70%,#1769d6)}
+.season-mission-card.is-locked{filter:saturate(.45)}
+.season-mission-seal{display:inline-block;padding:6px 10px;border:3px solid var(--rp-navy);border-radius:99px;background:var(--rp-yellow);
+  color:var(--rp-navy);font:900 9px 'DM Sans',sans-serif;letter-spacing:1px;box-shadow:3px 3px 0 var(--rp-navy)}
+.season-mission-star,.season-medal-badge{position:absolute;top:10px;right:14px;font-size:44px;line-height:1;color:var(--rp-yellow);
+  -webkit-text-stroke:2px var(--rp-navy);text-shadow:3px 3px 0 var(--rp-navy)}
+.season-mission-card h3{margin:14px 44px 6px 0;font:400 27px/1.05 'Lilita One',sans-serif;text-shadow:3px 3px 0 var(--rp-navy)}
+.season-mission-card p{margin:0;font-size:13px;font-weight:700;line-height:1.45;text-shadow:1px 1px 0 #102b4b66}
+.season-mission-number{display:block;margin-top:16px;font:400 44px/1 'Lilita One',sans-serif;color:var(--rp-yellow);text-shadow:3px 3px 0 var(--rp-navy)}
+.season-mission-number small{display:block;margin-top:5px;font:900 9px 'DM Sans',sans-serif;letter-spacing:1.2px;color:#fff;text-shadow:none}
+.season-mission-foot{display:block;margin-top:13px;font:900 9px 'DM Sans',sans-serif;letter-spacing:1px}
+.season-empty{display:flex;gap:16px;align-items:center;padding:20px;border:3px dashed var(--rp-navy);border-radius:20px;background:#fff8db}
+.season-empty-star{flex:none;width:74px;height:74px;display:grid;place-items:center;border:3px solid var(--rp-navy);border-radius:50%;
+  background:var(--rp-yellow);color:var(--rp-navy);font-size:38px;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-empty h3{margin:0;font:400 24px 'Lilita One',sans-serif;color:var(--rp-navy)}
+.season-empty p{margin:6px 0 0;color:#52677c;font-size:13px;font-weight:600;line-height:1.5}
+.season-brawler-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px}
+.season-brawler-card{padding:12px 8px 11px;border:3px solid var(--rp-navy);border-radius:18px;background:linear-gradient(180deg,#eaf7ff,#fff);
+  box-shadow:4px 4px 0 var(--rp-navy);text-align:center;overflow:hidden}
+.season-brawler-card.is-power{background:linear-gradient(180deg,#fff3bf,#fff)}
+.season-brawler-art{width:100%;height:104px;object-fit:contain;filter:drop-shadow(4px 5px 0 #102b4b2b)}
+.season-portrait-fallback{display:grid;place-items:center;width:76px;height:104px;margin:0 auto;border:3px solid var(--rp-navy);
+  border-radius:50%;background:var(--rp-yellow);color:var(--rp-navy);font:400 42px 'Lilita One',sans-serif;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-brawler-card b{display:block;margin-top:7px;font:400 18px 'Lilita One',sans-serif;color:var(--rp-navy)}
+.season-brawler-card small{display:block;margin-top:3px;font:900 8px 'DM Sans',sans-serif;letter-spacing:.9px;color:#d63384}
+.season-subtitle-strong{margin:20px 0 12px;font:400 24px 'Lilita One',sans-serif;color:var(--rp-navy)}
+.season-state{position:relative;margin:4px 0 18px;padding:34px 28px;overflow:hidden;border:4px solid var(--rp-navy);border-radius:26px;
+  background:radial-gradient(circle at 92% 0,#ffd23f 0 110px,transparent 112px),
+    radial-gradient(#ffffff33 1.6px,transparent 1.7px),
+    repeating-linear-gradient(115deg,transparent 0 34px,#ffffff14 34px 48px),
+    linear-gradient(125deg,#00a6e8,#1769d6 55%,#5b2ee5);
+  background-size:auto,18px 18px,auto,auto;box-shadow:9px 9px 0 var(--rp-navy);color:#fff}
+.season-state-seal{display:inline-block;padding:7px 12px;border:3px solid var(--rp-navy);border-radius:99px;background:var(--rp-yellow);
+  color:var(--rp-navy);font:900 11px 'DM Sans',sans-serif;letter-spacing:1px;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-state h1{margin:16px 0 8px;font:400 clamp(38px,4vw,56px)/1 'Lilita One',sans-serif;text-shadow:4px 4px 0 var(--rp-navy)}
+.season-state p{max-width:560px;margin:0;font-size:15px;font-weight:700;line-height:1.5}
+.season-loading-bar{height:24px;max-width:520px;margin-top:20px;overflow:hidden;border:3px solid var(--rp-navy);border-radius:99px;background:#ffffff55}
+.season-loading-bar i{display:block;width:45%;height:100%;border-radius:99px;
+  background:repeating-linear-gradient(115deg,#2ee66b 0 16px,#22c55e 16px 32px);animation:season-loading 1.1s ease-in-out infinite alternate}
+@keyframes season-loading{from{transform:translateX(-10%)}to{transform:translateX(135%)}}
+.season-retry{margin-top:20px;padding:13px 20px;border:3px solid var(--rp-navy);border-radius:99px;background:var(--rp-yellow);
+  color:var(--rp-navy);font:400 17px 'Lilita One',sans-serif;letter-spacing:1px;box-shadow:5px 5px 0 var(--rp-navy);cursor:pointer}
+.season-retry:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--rp-navy)}
+/* teaser da Temporada no Meu espaço */
+.season-teaser{position:relative;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(180px,.85fr);gap:10px;
+  margin:16px 0;padding:22px 24px;overflow:hidden;border:4px solid var(--rp-navy);border-radius:24px;color:#fff;
+  background:radial-gradient(circle at 93% 4%,#ffd23f 0 96px,transparent 98px),
+    radial-gradient(#ffffff33 1.6px,transparent 1.7px),
+    repeating-linear-gradient(115deg,transparent 0 30px,#ffffff14 30px 44px),
+    linear-gradient(125deg,#00a6e8,#1769d6 55%,#5b2ee5);
+  background-size:auto,18px 18px,auto,auto;box-shadow:8px 8px 0 var(--rp-navy)}
+.season-teaser:after{content:"";position:absolute;left:-4%;right:-4%;bottom:-118px;height:150px;background:var(--rp-navy);transform:rotate(-3deg)}
+.season-teaser-confetti{position:absolute;inset:0;pointer-events:none}
+.season-teaser-confetti i{position:absolute;width:10px;height:22px;border:3px solid var(--rp-navy);border-radius:4px;z-index:1}
+.season-teaser-confetti i:nth-child(1){top:20px;left:52%;background:var(--rp-pink);transform:rotate(24deg)}
+.season-teaser-confetti i:nth-child(2){top:52px;left:60%;background:var(--rp-yellow);transform:rotate(-18deg)}
+.season-teaser-confetti i:nth-child(3){bottom:70px;left:46%;background:var(--rp-green);transform:rotate(-28deg)}
+.season-teaser-confetti i:nth-child(4){top:26px;right:22%;background:#fff;transform:rotate(38deg)}
+.season-teaser-confetti i:nth-child(5){bottom:44px;right:34%;background:var(--rp-orange);transform:rotate(16deg)}
+.season-teaser-copy{position:relative;z-index:2;min-width:0}
+.season-teaser-seal{display:inline-block;padding:7px 12px;border:3px solid var(--rp-navy);border-radius:99px;background:var(--rp-yellow);
+  color:var(--rp-navy);font:900 10px 'DM Sans',sans-serif;letter-spacing:1px;box-shadow:4px 4px 0 var(--rp-navy)}
+.season-teaser-copy h2{margin:13px 0 0;font:400 clamp(42px,4vw,56px)/.92 'Lilita One',sans-serif;text-shadow:5px 5px 0 var(--rp-navy)}
+.season-teaser-copy h2 span{color:var(--rp-yellow)}
+.season-teaser-copy p{max-width:520px;margin:11px 0 0;font-size:14px;font-weight:700;line-height:1.45}
+.season-teaser-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}
+.season-teaser-chips span{padding:6px 10px;border:3px solid var(--rp-navy);border-radius:99px;background:#fff;color:var(--rp-navy);
+  font:900 9px 'DM Sans',sans-serif;letter-spacing:.6px;box-shadow:3px 3px 0 var(--rp-navy)}
+.season-teaser-chips span:nth-child(2){background:var(--rp-green)}
+.season-teaser-chips span:nth-child(3){background:#ff9ec4}
+.season-teaser-button{display:inline-flex;align-items:center;gap:12px;margin-top:16px;padding:13px 18px;border:3px solid var(--rp-navy);
+  border-radius:99px;background:var(--rp-yellow);color:var(--rp-navy);font:400 16px 'Lilita One',sans-serif;letter-spacing:.8px;
+  box-shadow:5px 5px 0 var(--rp-navy);cursor:pointer}
+.season-teaser-button b{display:grid;place-items:center;width:30px;height:30px;border:3px solid var(--rp-navy);border-radius:50%;background:#fff;font-size:12px}
+.season-teaser-button:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--rp-navy)}
+.season-teaser-art{position:relative;z-index:2;display:grid;place-items:center;min-height:230px}
+.season-teaser-star{font-size:150px;line-height:1;color:var(--rp-yellow);-webkit-text-stroke:5px var(--rp-navy);text-shadow:7px 7px 0 var(--rp-navy)}
+.season-teaser-stamp{position:absolute;top:2px;right:2px;padding:8px 11px;border:3px solid var(--rp-navy);border-radius:13px;
+  background:var(--rp-pink);color:#fff;font:900 11px/1.2 'DM Sans',sans-serif;letter-spacing:1px;text-align:center;
+  box-shadow:4px 4px 0 var(--rp-navy);transform:rotate(5deg)}
+.member-representative-note{padding:11px 13px;border:3px solid var(--rp-navy);border-radius:14px;background:#fff8db;
+  color:#5c4a00;font-size:13px;font-weight:700;box-shadow:4px 4px 0 var(--rp-navy)}
+@media(max-width:900px){
+  .season-hero{grid-template-columns:minmax(0,1fr) minmax(220px,.8fr);min-height:420px;padding:20px}
+  .season-hero-art{min-height:340px}.season-hero-brawler{height:350px}
+  .season-form-grid,.season-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .season-two{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .season-hero{grid-template-columns:minmax(0,1fr) 128px;min-height:0;padding:18px 16px 26px;border-radius:22px;box-shadow:6px 6px 0 var(--rp-navy)}
+  .season-hero-copy h1{font-size:42px}
+  .season-presenter{font-size:11px;letter-spacing:2px}
+  .season-subtitle{font-size:13px}
+  .season-hero-stat strong{font-size:40px}
+  .season-hero-art{min-height:250px}
+  .season-hero-brawler{width:158px;max-width:none;height:258px;margin-right:-10px}
+  .season-hero-star{font-size:104px}
+  .season-stamp{top:-4px;right:-6px;padding:7px 9px;font-size:10px}
+  .season-art-name{right:0;bottom:12px;font-size:13px;padding:5px 10px}
+  .season-seal,.season-period{font-size:9px;padding:6px 9px}
+  .season-chips span{font-size:8px;padding:6px 8px}
+  .season-section{padding:17px 14px;border-radius:20px;box-shadow:5px 5px 0 var(--rp-navy)}
+  .season-section-head h2{font-size:29px}
+  .season-head-seal{font-size:8px;padding:7px 9px}
+  .season-number-card{padding:14px 8px}.season-number-card strong{font-size:36px}
+  .season-stat{padding:14px 10px}.season-stat strong{font-size:29px}
+  .season-facts{grid-template-columns:1fr}
+  .season-brawler-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+  .season-brawler-art{height:82px}.season-portrait-fallback{width:62px;height:82px;font-size:34px}
+  .season-brawler-card b{font-size:15px}
+  .season-empty{padding:16px}.season-empty-star{width:58px;height:58px;font-size:30px}
+  .season-teaser{grid-template-columns:minmax(0,1fr) 104px;padding:18px 16px 24px}
+  .season-teaser-copy h2{font-size:36px}
+  .season-teaser-art{min-height:190px}.season-teaser-star{font-size:96px}
+  .season-teaser-stamp{font-size:9px;padding:6px 8px}
+  .season-teaser-button{font-size:13px;padding:11px 13px}
+}
+@media(prefers-reduced-motion:reduce){.season-loading-bar i{animation:none;width:70%}}
+
+/* icones naturais do jogo: transparente sobre branco, sem quadrado, borda ou sombra */
+.brawler-ability-icon{background:#fff;border:0;box-shadow:none}
+.member-brawler-icons{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.member-brawler-icons img{width:36px;height:36px;object-fit:contain;background:#fff;border:0;box-shadow:none}
+
+.season-portrait-fallback-hidden{display:none}
+.season-portrait.is-broken{display:none}
+.season-portrait.is-broken + .season-portrait-fallback-hidden{display:grid}
+.season-hero-art .season-portrait-fallback-hidden{position:absolute;inset:auto 18px 70px auto}
