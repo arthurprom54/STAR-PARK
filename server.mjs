@@ -8,10 +8,10 @@ import {loadStoreFromFirestore, mutateStoreInFirestore, refreshStoreFromFirestor
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
-import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.1.1';
+const APP_VERSION = '7.2.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -558,7 +558,7 @@ function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);
 function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
 async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio excede o tamanho permitido.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
 function sendJSON(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(JSON.stringify(data));}
-async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const body=await fs.readFile(file);res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self)','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"});res.end(body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
 
 async function fetchOfficialClub(tag) {
   const encoded = encodeURIComponent('#' + cleanTag(tag));
@@ -739,7 +739,7 @@ function journalArchiveSummary(){
     .map(issue=>sanitizeJournalIssue(issue))
     .filter(Boolean)
     .sort((a,b)=>String(b.publishedAt||b.updatedAt||'').localeCompare(String(a.publishedAt||a.updatedAt||'')))
-    .map(issue=>({id:issue.id,schemaVersion:issue.schemaVersion,type:issue.type,status:issue.status,statusLabel:translateStatus(issue.status),title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,heroBrawlerId:issue.heroBrawlerId,heroBrawler:issue.heroBrawler,publishedAt:issue.publishedAt,updatedAt:issue.updatedAt,chapterCount:issue.chapters.length,legacy:Boolean(issue.receipt?.legacy)}));
+    .map(issue=>({id:issue.id,schemaVersion:issue.schemaVersion,type:issue.type,status:issue.status,statusLabel:translateStatus(issue.status),title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,heroBrawlerId:issue.heroBrawlerId,heroBrawler:issue.heroBrawler,publishedAt:issue.publishedAt,updatedAt:issue.updatedAt,chapterCount:issue.chapters.length,legacy:Boolean(issue.receipt?.legacy),soundtrack:issue.soundtrack||null}));
 }
 function latestPublishedSchema2Journal(){
   reconcileJournalStore();
@@ -805,11 +805,18 @@ function journalEditorialFromBody(body){
   if(editorial.periodEnd&&editorial.periodEnd>tomorrow)throw httpError(400,'O fim do período não pode estar no futuro.');
   if(editorial.heroBrawlerId!==null&&editorial.heroBrawlerId!==''&&!rosterEntry(editorial.heroBrawlerId))throw httpError(400,'Brawler de capa não encontrado no catálogo.');
   if(editorial.heroBrawlerId==='')editorial.heroBrawlerId=null;
+  // Música da edição: só link do YouTube aceito, ID seguro e URL canônica.
+  // Sem campo ou com link vazio, a edição fica sem música (edições antigas
+  // continuam válidas). Link inválido é rejeitado aqui, antes de salvar.
+  const soundtrackInput=source?.soundtrack!==undefined?source.soundtrack:body?.soundtrack;
+  const parsedSoundtrack=parseJournalSoundtrack(soundtrackInput??null);
+  if(parsedSoundtrack.error)throw httpError(400,parsedSoundtrack.error);
+  editorial.soundtrack=parsedSoundtrack.soundtrack;
   return editorial;
 }
 function isPlainObject(value){return Boolean(value)&&typeof value==='object'&&!Array.isArray(value);}
 
-function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:cleanDisplayName(m.displayName,60),gameNickname:store.settings.showNickname&&settings.showNickname!==false?(cleanDisplayName(m.gameNickname,60)||null):null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName?cleanDisplayName(m.representedBrawlerName,80):null,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,baselineStatusLabel:translateStatus(m.baselineStatus),joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',apiSyncStatusLabel:translateStatus(m.apiSyncStatus||'PENDING'),avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null};}
+function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:cleanDisplayName(m.displayName,60),gameNickname:store.settings.showNickname&&settings.showNickname!==false?(cleanDisplayName(m.gameNickname,60)||null):null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName?cleanDisplayName(m.representedBrawlerName,80):null,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,baselineStatusLabel:translateStatus(m.baselineStatus),joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',apiSyncStatusLabel:translateStatus(m.apiSyncStatus||'PENDING'),avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null,highestTrophies:validNumber(m.highestTrophies??m.playerStats?.highestTrophies)?Number(m.highestTrophies??m.playerStats?.highestTrophies):null,victories3v3:validNumber(m.victories3v3??m.trioVictories??m.playerStats?.victories3v3??m.playerStats?.['3vs3Victories'])?Number(m.victories3v3??m.trioVictories??m.playerStats?.victories3v3??m.playerStats?.['3vs3Victories']):null,victoriesSolo:validNumber(m.soloVictories??m.playerStats?.soloVictories)?Number(m.soloVictories??m.playerStats?.soloVictories):null,victoriesDuo:validNumber(m.duoVictories??m.playerStats?.duoVictories)?Number(m.duoVictories??m.playerStats?.duoVictories):null,brawlerCount:Array.isArray(m.brawlers)?m.brawlers.length:null,topBrawlers:normalizeOwnedBrawlers(m.brawlers).sort((a,b)=>(b.trophies||0)-(a.trophies||0)).slice(0,8)};}
 
 function sumStat(members,key){const values=members.map(m=>m.playerStats?.[key]);return members.length&&values.every(validNumber)?values.reduce((sum,n)=>sum+Number(n),0):null;}
 
@@ -1047,10 +1054,11 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       requirePermission(user,'member.self');
       const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE'&&!m.hiddenAt);
       if(!member)throw httpError(404,'Perfil de membro não encontrado.');
-      const personal=sanitizeJournalIssue(buildPersonalJournal(member,{store,roster,now:nowISO()}));
+      const latestSoundtrack=latestPublishedSchema2Journal()?.soundtrack||null;
+      const personal=sanitizeJournalIssue(buildPersonalJournal(member,{store,roster,now:nowISO(),soundtrack:latestSoundtrack}));
       const season=journalSeasonState();
       const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()})):null;
-      return sendJSON(res,200,{issue:personal,personal,available:Boolean(personal?.chapters?.length),season,seasonIssue});
+      return sendJSON(res,200,{issue:personal,personal,available:Boolean(personal?.chapters?.length),season,seasonIssue,soundtrackFromLatestPublished:Boolean(latestSoundtrack)});
     }
     if(req.method==='POST'&&url.pathname==='/api/member/representative'){
       checkCsrf(req);requirePermission(user,'member.self');

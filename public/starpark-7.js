@@ -35,7 +35,9 @@
     if(toast){toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}
     else window.alert(message);
   }
+  const ROUTE_LABELS={journal:'JORNAL DA ARENA',compare:'DUELO DE PERFIS','member-journal':'MEU REPLAY','member-season':'TEMPORADA DA HOUSE','member-representative':'MEU REPRESENTANTE','admin-journal':'JORNAL DA ARENA','admin-captain':'PAINEL DO CAPITÃO',brawlers:'BRAWLERS'};
   function route(name, area='public'){
+    if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name)){const nav=$('[data-page="brawlers"]');if(nav)nav.click();return;}
     if(area==='member'&&!hasRole('MEMBER')){const gate=$('[data-page="member-gate"]');if(gate)gate.click();return;}
     if(area==='admin'&&!hasRole('ADMIN')){const gate=$('[data-page="admin-gate"]');if(gate)gate.click();return;}
     const page=$('#page-'+name);if(!page)return;document.body.classList.toggle('sp7-replay-active',name==='journal'||name==='member-journal');
@@ -43,11 +45,10 @@
     $$('.nav-item').forEach(item=>item.classList.toggle('active',item.dataset.spRoute===name||item.dataset.page===name));
     $$('.area-nav').forEach(item=>item.classList.toggle('active',item.id===(area==='member'?'memberNav':area==='admin'?'adminNav':'publicNav')));
     const nav=$('[data-sp-route="'+name+'"]');
-    const crumb=$('#crumb');if(crumb)crumb.textContent=(nav?.textContent||name).trim().toUpperCase();
-    $('#sidebar')?.classList.remove('open');$('#mobileScrim')?.classList.remove('show');
+    const crumb=$('#crumb');if(crumb)crumb.textContent=ROUTE_LABELS[name]||name.toUpperCase();
+    if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar')?.classList.remove('open');$('#mobileScrim')?.classList.remove('show');}
     window.scrollTo({top:0,behavior:'smooth'});
     if(name==='journal')loadJournal();
-    if(name==='arena-map')renderArenaMap();
     if(name==='admin-journal')loadJournalAdmin();
     if(name==='member-season')loadMemberSeason();
     if(name==='member-journal')loadMemberJournal();
@@ -67,7 +68,6 @@
   }
   function buildPages(){
     addNav('publicNav','Jornal da Arena','journal','public','◉');
-    addNav('publicNav','Mapa vivo da Arena','arena-map','public','◎');
     addNav('publicNav','Duelo de perfis','compare','public','⚔');
     addNav('memberNav','Temporada da House','member-season','member','★');
     addNav('memberNav','Meu representante','member-representative','member','✦');
@@ -75,8 +75,7 @@
     addNav('adminNav','Jornal da Arena','admin-journal','admin','◉');
     addNav('adminNav','Painel do Capitão','admin-captain','admin','♜');
     addPage('journal',`<div id="sp7-journal-public" class="sp7-journal-host" aria-live="polite"><div class="sp7-journal-loading">Preparando a retrospectiva da semana…</div></div>`);
-    addPage('arena-map',`<header class="sp7-page-head"><div><span class="sp7-kicker">CATÁLOGO E REPRESENTAÇÃO EM TEMPO REAL</span><h1>Mapa vivo da <em>Arena.</em></h1><p>Veja quem representa cada Brawler, quais estão reservados e quais continuam disponíveis na House.</p></div></header><section class="sp7-panel"><div class="sp7-filter-grid"><label>Buscar Brawler<input id="sp7-map-search" type="search" placeholder="Nome do Brawler"></label><label>Estado<select id="sp7-map-state"><option value="">Todos os estados</option><option value="AVAILABLE">Disponíveis</option><option value="RESERVED">Reservados</option><option value="UNAVAILABLE">Representados</option></select></label><label>Classe<select id="sp7-map-class"><option value="">Todas as classes</option></select></label><label>Raridade<select id="sp7-map-rarity"><option value="">Todas as raridades</option></select></label></div><div id="sp7-map-summary" class="sp7-map-summary"></div><div id="sp7-map-grid" class="sp7-brawler-grid"></div></section>`);
-    addPage('compare',`<header class="sp7-page-head"><div><span class="sp7-kicker">ANÁLISE LADO A LADO</span><h1>Duelo de <em>perfis.</em></h1><p>Compare jogadores e Brawlers usando somente informações disponíveis no catálogo e nos perfis públicos.</p></div></header><section class="sp7-panel"><div class="sp7-compare-controls"><label>Tipo de comparação<select id="sp7-compare-type"><option value="players">Jogadores</option><option value="brawlers">Brawlers</option></select></label><label>Buscar primeiro<input id="sp7-compare-search-a" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-a"><datalist id="sp7-compare-list-a"></datalist><select id="sp7-compare-a" aria-label="Primeiro perfil"></select></label><label>Buscar segundo<input id="sp7-compare-search-b" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-b"><datalist id="sp7-compare-list-b"></datalist><select id="sp7-compare-b" aria-label="Segundo perfil"></select></label><button class="sp7-button" id="sp7-compare-go">COMPARAR</button></div><div id="sp7-compare-result"></div></section>`);
+    addPage('compare',`<header class="sp7-page-head duel-head"><div><span class="sp7-kicker">ARENA REPLAY · FRENTE A FRENTE</span><h1>Duelo de <em>perfis.</em></h1><p>Dois lados, um cartaz. Compare jogadores e Brawlers somente com informações do catálogo e dos perfis públicos.</p></div><span class="duel-head-vs" aria-hidden="true">VS</span></header><section class="sp7-panel duel-panel"><div class="sp7-compare-controls"><label class="duel-field duel-field-type"><span class="duel-field-label">Tipo de duelo</span><select id="sp7-compare-type"><option value="players">Jogadores</option><option value="brawlers">Brawlers</option></select></label><label class="duel-field duel-field-a"><span class="duel-field-label">Lado azul · buscar</span><input id="sp7-compare-search-a" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-a"><datalist id="sp7-compare-list-a"></datalist><select id="sp7-compare-a" aria-label="Primeiro lado do duelo"></select></label><label class="duel-field duel-field-b"><span class="duel-field-label">Lado rosa · buscar</span><input id="sp7-compare-search-b" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-b"><datalist id="sp7-compare-list-b"></datalist><select id="sp7-compare-b" aria-label="Segundo lado do duelo"></select></label><button class="sp7-button duel-go" id="sp7-compare-go">LUTAR</button></div><div id="sp7-compare-result" aria-live="polite"></div></section>`);
     addPage('member-season',`<header class="sp7-page-head"><div><span class="sp7-kicker">OBJETIVOS E PROGRESSO</span><h1>Temporada da <em>House.</em></h1><p>Metas coletivas, conquistas e próximos marcos baseados nos seus dados sincronizados.</p></div></header><div id="sp7-season-content" class="sp7-loading">Carregando seus dados…</div>`);
     addPage('member-journal',`<div id="sp7-member-journal" class="sp7-journal-host" aria-live="polite"><div class="sp7-journal-loading">Preparando seu Replay da Arena…</div></div>`);
     addPage('member-representative',`<header class="sp7-page-head"><div><span class="sp7-kicker">IDENTIDADE DE JOGO</span><h1>Escolha seu <em>representante.</em></h1><p>O catálogo identifica seus Brawlers pela coleção sincronizada. Somente Brawlers que você possui e que estão livres podem ser escolhidos.</p></div></header><section class="sp7-panel"><div class="sp7-filter-grid"><label>Buscar Brawler<input id="sp7-brawler-search" type="search" placeholder="Nome do Brawler"></label><label>Classe<select id="sp7-brawler-class"><option value="">Todas as classes</option></select></label><label>Raridade<select id="sp7-brawler-rarity"><option value="">Todas as raridades</option></select></label><label>Coleção<select id="sp7-brawler-owned"><option value="owned">Meus Brawlers</option><option value="all">Catálogo completo</option><option value="available">Disponíveis</option></select></label></div><div class="sp7-collection-caption" id="sp7-collection-caption"></div><div class="sp7-brawler-grid" id="sp7-brawler-grid"></div></section>`);
@@ -105,18 +104,7 @@
     }
     if(snapshot?.ready){state.members=snapshot.members||[];state.brawlers=snapshot.brawlers||[];state.events=snapshot.events||[];state.announcements=snapshot.announcements||[];}
     try{const journal=await api('/api/public/journal');state.journal=journal.issue||null;}catch{}
-    renderJournalTeaser();renderUnreadCount();populateJournalHero();renderArenaMap();
-  }
-  function renderArenaMap(){
-    const host=$('#sp7-map-grid');if(!host||!$('#page-arena-map')?.classList.contains('active'))return;
-    const classes=$('#sp7-map-class'),rarities=$('#sp7-map-rarity');
-    if(classes&&classes.options.length===1)[...new Set(state.brawlers.map(b=>typeof b.class==='object'?b.class?.name:b.class).filter(Boolean))].sort().forEach(v=>classes.add(new Option(window.starParkClassLabel?.(v)||v,v)));
-    if(rarities&&rarities.options.length===1)[...new Set(state.brawlers.map(b=>typeof b.rarity==='object'?b.rarity?.name:b.rarity).filter(Boolean))].sort().forEach(v=>rarities.add(new Option(window.starParkRarityLabel?.(v)||v,v)));
-    const q=($('#sp7-map-search')?.value||'').toLowerCase(),status=$('#sp7-map-state')?.value||'',cls=classes?.value||'',rarity=rarities?.value||'';
-    const counts={AVAILABLE:0,RESERVED:0,UNAVAILABLE:0};state.brawlers.forEach(b=>{if(counts[b.status]!==undefined)counts[b.status]++;});
-    const summary=$('#sp7-map-summary');if(summary)summary.innerHTML=Object.entries(counts).map(([key,value])=>`<span><b>${fmt(value)}</b>${key==='AVAILABLE'?'DISPONÍVEIS':key==='RESERVED'?'RESERVADOS':'REPRESENTADOS'}</span>`).join('');
-    const list=state.brawlers.filter(b=>{const bclass=typeof b.class==='object'?b.class?.name:b.class,brarity=typeof b.rarity==='object'?b.rarity?.name:b.rarity;return b.name.toLowerCase().includes(q)&&(!status||b.status===status)&&(!cls||bclass===cls)&&(!rarity||brarity===rarity);});
-    host.innerHTML=list.map(b=>{const image=b.modelImageUrl||b.imageUrl||'',owner=b.representative||null,member=state.members.find(m=>m.representedBrawlerName===b.name)||null,label=b.status==='AVAILABLE'?'DISPONÍVEL':b.status==='RESERVED'?'RESERVADO':'REPRESENTADO',ownerLabel=member?member.displayName:(b.status==='UNAVAILABLE'?'PERFIL NÃO PÚBLICO':b.status==='RESERVED'?'AGUARDANDO CANDIDATURA':'SEM REPRESENTANTE');return `<article class="sp7-brawler-card sp7-map-card"><div class="sp7-brawler-art">${image?`<img src="${esc(image)}" alt="${esc(b.name)}" loading="lazy"><span class="sp7-portrait-fallback sp7-image-fallback">Imagem indisponível</span>`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}</div><div class="sp7-brawler-info"><b>${esc(b.name)}</b><small>${esc(window.starParkClassLabel?.(typeof b.class==='object'?b.class?.name:b.class)||'Classe não informada')} · ${esc(window.starParkRarityLabel?.(typeof b.rarity==='object'?b.rarity?.name:b.rarity)||'Raridade não informada')}</small><span class="sp7-map-state sp7-map-${esc(b.status||'AVAILABLE')}">${label}</span>${member?`<button type="button" class="sp7-map-owner" data-sp-map-owner="${esc(member.id)}">${esc(ownerLabel)} · VER PERFIL</button>`:`<span class="sp7-map-vacant">${ownerLabel}</span>`}</div></article>`;}).join('')||'<div class="sp7-empty">Nenhum Brawler corresponde aos filtros.</div>';
+    renderJournalTeaser();renderUnreadCount();populateJournalHero();
   }
   function renderJournalTeaser(){
     const host=$('#sp7-home-journal');if(!host)return;
@@ -271,6 +259,7 @@
   async function loadCompare(){
     const type=$('#sp7-compare-type')?.value||'players';
     fillCompareOptions(type);
+    if(state.members.length||state.brawlers.length)compare();
   }
   function fillCompareOptions(type){
     const a=$('#sp7-compare-a'),b=$('#sp7-compare-b');if(!a||!b)return;
@@ -282,20 +271,51 @@
     const query=new URLSearchParams(location.search).get('sp-compare');
     if(query){const parts=query.split(',');if(a.querySelector('[value="'+CSS.escape(parts[0])+'"]'))a.value=parts[0];if(parts[1]&&b.querySelector('[value="'+CSS.escape(parts[1])+'"]'))b.value=parts[1];}
   }
+  function duelBars(rows){
+    // rows: [{label, a, b, format}] valores reais ou null; barra proporcional ao maior lado
+    return `<div class="duel-bars">${rows.map(row=>{
+      const a=row.a==null?null:Number(row.a),b=row.b==null?null:Number(row.b);
+      const max=Math.max(1,Math.abs(a||0),Math.abs(b||0));
+      const pct=v=>v==null?0:Math.max(3,Math.min(100,Math.abs(v)/max*100));
+      const winA=a!=null&&b!=null&&a>b,winB=a!=null&&b!=null&&b>a;
+      return `<div class="duel-bar-row"><span class="duel-bar-value is-a ${winA?'is-winner':''}">${a==null?'—':esc(row.format(a))}</span><span class="duel-bar-track is-a"><i style="width:${pct(a)}%"></i></span><span class="duel-bar-label">${esc(row.label)}</span><span class="duel-bar-track is-b"><i style="width:${pct(b)}%"></i></span><span class="duel-bar-value is-b ${winB?'is-winner':''}">${b==null?'—':esc(row.format(b))}</span></div>`;
+    }).join('')}</div>`;
+  }
   async function compare(){
-    const type=$('#sp7-compare-type').value,a=$('#sp7-compare-a').value,b=$('#sp7-compare-b').value,host=$('#sp7-compare-result');
-    if(!a||!b||a===b){host.innerHTML='<p class="sp7-muted">Escolha dois itens diferentes para comparar.</p>';return;}
+    const typeEl=$('#sp7-compare-type'),aEl=$('#sp7-compare-a'),bEl=$('#sp7-compare-b'),host=$('#sp7-compare-result');
+    if(!typeEl||!aEl||!bEl||!host)return;
+    const type=typeEl.value,a=aEl.value,b=bEl.value;
+    if(!a||!b||a===b){host.innerHTML='<p class="sp7-muted duel-empty">Escolha dois lados diferentes para o duelo começar.</p>';return;}
     if(type==='brawlers'){
       const items=[a,b].map(id=>state.brawlers.find(x=>String(x.id)===String(id))).filter(Boolean);
-      host.innerHTML='<div class="sp7-compare-grid">'+items.map(item=>`<article class="sp7-compare-card">${(item.modelImageUrl||item.imageUrl)?`<img src="${esc(item.modelImageUrl||item.imageUrl)}" alt="${esc(item.name)}">`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}<h3>${esc(item.name)}</h3><p>${esc(window.starParkClassLabel?.(typeof item.class==='object'?item.class?.name:item.class)||'Classe não informada')}</p><b>${esc(window.starParkRarityLabel?.(typeof item.rarity==='object'?item.rarity?.name:item.rarity)||'Raridade não informada')}</b></article>`).join('')+'</div><p class="sp7-muted">Comparação baseada nos metadados presentes no catálogo atual. Nenhuma estatística ausente foi estimada.</p>';return;
+      if(items.length<2){host.innerHTML='<p class="sp7-muted duel-empty">Catálogo ainda carregando. Tente de novo em instantes.</p>';return;}
+      const side=(item,cls)=>{const owner=state.members.find(m=>m.representedBrawlerName===item.name);
+        const stateLabel=item.status==='RESERVED'?'RESERVADO':item.status==='UNAVAILABLE'?'REPRESENTADO':'DISPONÍVEL';
+        return `<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${(item.modelImageUrl||item.imageUrl2||item.imageUrl)?`<img src="${esc(item.modelImageUrl||item.imageUrl2||item.imageUrl)}" alt="${esc(item.name)}" loading="lazy" decoding="async"><span class="sp7-portrait-fallback sp7-image-fallback">Imagem indisponível</span>`:`<span class="sp7-portrait-fallback">Imagem indisponível</span>`}</div><h3>${esc(item.name)}</h3><div class="duel-chips"><span>${esc(window.starParkClassLabel?.(typeof item.class==='object'?item.class?.name:item.class)||'Classe não informada')}</span><span>${esc(window.starParkRarityLabel?.(typeof item.rarity==='object'?item.rarity?.name:item.rarity)||'Raridade não informada')}</span><span>${stateLabel}</span></div><p>${owner?'Representado por <b>'+esc(owner.displayName)+'</b>':item.status==='AVAILABLE'?'Vaga aberta na House':item.status==='RESERVED'?'Reservado para candidatura':'Representado · perfil não público'}</p>${item.status==='AVAILABLE'?`<button class="duel-apply" type="button" data-apply-brawler="${esc(item.key||item.id)}">CANDIDATAR-ME COM ${esc(item.name.toUpperCase())}</button>`:''}</article>`;};
+      host.innerHTML=`<div class="duel-poster">${side(items[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(items[1],'is-b')}</div>
+        ${duelBars([{label:'ORDEM NO JOGO',a:items[0].releaseNumber??null,b:items[1].releaseNumber??null,format:v=>'#'+String(v).padStart(2,'0')}])}
+        <p class="sp7-muted duel-note">Duelo de catálogo: classe, raridade e situação reais na House. Nenhuma estatística ausente foi estimada.</p>`;
+      return;
     }
-    host.textContent='Consultando perfis públicos…';
+    host.innerHTML='<p class="sp7-muted duel-empty">Chamando os dois lados para a arena…</p>';
     try{
       const profiles=await Promise.all([api('/api/public/members/'+encodeURIComponent(a)),api('/api/public/members/'+encodeURIComponent(b))]);
-      host.innerHTML='<div class="sp7-compare-grid">'+profiles.map(data=>{
-        const m=data.member||{},history=m.trophyHistory||[],gain=history.length>1?Number(history.at(-1).trophies)-Number(history[0].trophies):null,recent=data.recentBattles||[],recentWins=recent.filter(b=>b.result==='victory'||b.result==='win').length,recentRate=recent.length?Math.round(recentWins/recent.length*100):null;
-        return `<article class="sp7-compare-card">${brawlerPortraitMarkup(m.representedBrawlerName,'sp7-compare-portrait')}<h3>${esc(m.displayName)}</h3><strong class="sp7-compare-number">${fmt(m.currentTrophies)}</strong><span>TROFÉUS ATUAIS</span><p>Representante: ${esc(m.representedBrawlerName||'Não informado')}</p><p>Evolução no histórico público: ${gain===null?'Dados insuficientes':(gain>=0?'+':'')+fmt(gain)}</p><p>Forma recente observada: ${recent.length?recentWins+'/'+recent.length+' vitórias · '+recentRate+'%': 'Sem partidas públicas suficientes'}</p><p>Partidas recentes listadas: ${fmt(recent.length)}</p><button class="sp7-button sp7-ghost" data-sp-share-profile="${esc(m.id)}">COPIAR LINK DO PERFIL</button></article>`;
-      }).join('')+'</div>';
+      const data=profiles.map(entry=>{
+        const m=entry.member||{},history=(m.trophyHistory||[]).filter(point=>point.trophies!=null),recent=entry.recentBattles||[];
+        const gain=m.currentTrophies!=null&&m.baselineTrophies!=null?Number(m.currentTrophies)-Number(m.baselineTrophies)
+          :(history.length>1?Number(history.at(-1).trophies)-Number(history[0].trophies):null);
+        const recentWins=recent.filter(x=>x.result==='victory'||x.result==='win').length;
+        return {m,gain,recent,recentWins,recentRate:recent.length?Math.round(recentWins/recent.length*100):null};
+      });
+      const side=(d,cls)=>`<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${brawlerPortraitMarkup(d.m.representedBrawlerName,'duel-portrait')}</div><h3>${esc(d.m.displayName||'Jogador')}</h3><p class="duel-rep">${esc(d.m.gameNickname||'Jogador da House')} · representa <b>${esc(d.m.representedBrawlerName||'não informado')}</b></p><strong class="duel-score">${fmt(d.m.currentTrophies)}</strong><span class="duel-score-label">TROFÉUS ATUAIS</span><button class="sp7-button sp7-ghost duel-share" data-sp-share-profile="${esc(d.m.id)}">COPIAR LINK DO PERFIL</button></article>`;
+      host.innerHTML=`<div class="duel-poster">${side(data[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(data[1],'is-b')}</div>
+        ${duelBars([
+          {label:'TROFÉUS',a:data[0].m.currentTrophies??null,b:data[1].m.currentTrophies??null,format:v=>fmt(v)},
+          {label:'EVOLUÇÃO',a:data[0].gain,b:data[1].gain,format:v=>(v>=0?'+':'')+fmt(v)},
+          {label:'FORMA RECENTE',a:data[0].recentRate,b:data[1].recentRate,format:v=>v+'%'},
+          {label:'PARTIDAS OBSERVADAS',a:data[0].recent.length||null,b:data[1].recent.length||null,format:v=>fmt(v)}
+        ])}
+        <p class="sp7-muted duel-note">Somente dados públicos reais. Lado sem dado aparece com traço, nunca com zero inventado.</p>`;
       const url=new URL(location.href);url.searchParams.set('sp-compare',a+','+b);history.replaceState({},'',url);
     }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
   }
@@ -444,13 +464,12 @@
     document.addEventListener('input',event=>{
       if(event.target.id==='sp7-global-search')globalSearch();
       if(event.target.id==='sp7-brawler-search')renderRepresentative();
-      if(event.target.id==='sp7-map-search')renderArenaMap();
       if(event.target.id==='sp7-compare-search-a'||event.target.id==='sp7-compare-search-b'){const select=$(event.target.id.endsWith('-a')?'#sp7-compare-a':'#sp7-compare-b');const term=event.target.value.trim().toLocaleLowerCase('pt-BR');const option=[...select.options].find(item=>item.textContent.toLocaleLowerCase('pt-BR').includes(term));if(option)select.value=option.value;}
     });
     document.addEventListener('change',event=>{
       if(['sp7-brawler-class','sp7-brawler-rarity','sp7-brawler-owned'].includes(event.target.id))renderRepresentative();
-      if(['sp7-map-state','sp7-map-class','sp7-map-rarity'].includes(event.target.id))renderArenaMap();
-      if(event.target.id==='sp7-compare-type')fillCompareOptions(event.target.value);
+      if(event.target.id==='sp7-compare-type'){fillCompareOptions(event.target.value);compare();}
+      if(event.target.id==='sp7-compare-a'||event.target.id==='sp7-compare-b')compare();
       if(event.target.hasAttribute('data-sp-team-move')){const memberId=event.target.dataset.spTeamMove,target=Number(event.target.value);state.teams.forEach(team=>team.memberIds=team.memberIds.filter(id=>id!==memberId));if(state.teams[target]&&!state.teams[target].memberIds.includes(memberId))state.teams[target].memberIds.push(memberId);renderCaptain();}
       if(event.target.id==='sp7-team-count'||event.target.id==='sp7-team-size')balanceTeams();
     });

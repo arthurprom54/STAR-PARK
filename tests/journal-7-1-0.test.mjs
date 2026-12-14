@@ -407,9 +407,9 @@ after(async () => {
   if (tempData) await fs.rm(tempData, { recursive: true, force: true });
 });
 
-test('integração: versão 7.1.1, allowlist do replay e textos sem provedor', async () => {
+test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.1.1');
+  assert.equal(health.appVersion, '7.2.0');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));
@@ -488,6 +488,7 @@ test('integração: admin reconstrói snapshot, ignora capítulos do cliente e c
   assert.equal(draftResponse.status, 200);
   const draft = await draftResponse.json();
   assert.equal(draft.issue.status, 'DRAFT');
+  assert.equal(draft.issue.soundtrack, null); // edição sem música continua válida
   assert.equal(draft.issue.publishedAt, null);
   assert.ok(draft.issue.snapshotAt);
   assert.ok(!JSON.stringify(draft.issue).includes('999999999'));

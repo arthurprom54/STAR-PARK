@@ -1,0 +1,613 @@
+/* STAR PARK 7.2.0 ARENA REPLAY
+   Menu, topo, Brawlers unificado, Duelo, Rankings, perfil do jogador
+   e cartão compacto de entrada do Jornal/Meu Replay.
+   Identidade preservada: Lilita One, contorno marinho grosso, sombra dura,
+   pontilhado, cores fortes, Brawler real protagonista, celular primeiro. */
+:root{--rp-navy:#102b4b;--rp-yellow:#ffd23f;--rp-pink:#ff4d8d;--rp-blue:#00a6e8;--rp-green:#2ee66b;--rp-orange:#ff7a18;--rp-purple:#7b2ff7}
+
+/* ============ MENU (três risquinhos) ============ */
+/* Uma rolagem só: a lista rola, missão e rodapé ficam fora dela e nunca cortam itens */
+.sidebar{overflow:hidden!important;display:flex;flex-direction:column}
+.sidebar .brand-lockup{padding-right:52px}
+.sidebar .brand-lockup,.sidebar .house-chip,.sidebar .workspace-label,
+.sidebar #spWorkspaceSwitch,.sidebar .sidebar-more,.sidebar .sidebar-bottom{flex:none}
+.sidebar-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#ffffff88 transparent;padding:2px 2px 14px;margin:0 -2px}
+.sidebar-scroll::-webkit-scrollbar{width:6px}
+.sidebar-scroll::-webkit-scrollbar-thumb{background:#ffffff88;border-radius:99px}
+.sidebar-scroll::-webkit-scrollbar-track{background:transparent}
+.sidebar-bottom{position:static!important;background:transparent!important;padding-top:10px}
+.side-mission{height:auto;min-height:96px}
+.sidebar-close{position:absolute;top:14px;right:12px;z-index:5;display:grid;place-items:center;
+  width:40px;height:40px;border:3px solid var(--rp-navy);border-radius:12px;background:var(--rp-yellow);
+  color:var(--rp-navy);box-shadow:3px 3px 0 var(--rp-navy);cursor:pointer}
+.sidebar-close svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}
+.sidebar-close:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rp-navy)}
+/* indicador de mais itens: só aparece quando há lista abaixo da dobra */
+.sidebar-more{display:none;align-items:center;justify-content:center;gap:6px;margin:2px 2px 0;
+  padding:6px 10px;border:2px dashed #ffffff99;border-radius:99px;color:#eaf8ff;
+  font:900 8px 'DM Sans',sans-serif;letter-spacing:1.4px;pointer-events:none}
+.sidebar-more svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.sidebar-more.is-visible{display:flex}
+/* ícones SVG próprios, mesmo traço em público, membro e admin */
+.nav-item .nav-icon{display:grid;place-items:center;flex:0 0 26px;width:26px;height:26px;
+  border:2px solid #ffffff55;border-radius:8px;background:#ffffff1f;color:var(--rp-yellow)}
+.nav-item .nav-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.nav-item.active .nav-icon{border-color:var(--rp-navy);background:#fff;color:var(--rp-pink)}
+.nav-item{min-height:46px;font-size:12px}
+.nav-item:focus-visible,.sp-workspace-button:focus-visible,.sidebar-close:focus-visible,
+#menuToggle:focus-visible{outline:3px solid var(--rp-orange);outline-offset:2px}
+/* badge Brawlers: largura estável, sem piscar, sem animação */
+#navBrawlerCount{min-width:30px;text-align:center;animation:none!important;transition:none!important}
+/* abas de área: largura certa para 1, 2 ou 3 abas; PÚBLICO sozinha ocupa a linha toda */
+#spWorkspaceSwitch{display:grid;gap:6px;width:100%;padding:0 2px;margin:10px 0 14px;box-sizing:border-box}
+#spWorkspaceSwitch[data-count="1"]{grid-template-columns:1fr}
+#spWorkspaceSwitch[data-count="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+#spWorkspaceSwitch[data-count="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sp-workspace-button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;
+  border:3px solid var(--rp-navy);border-radius:12px;background:#fff;color:var(--rp-navy);
+  font:900 10px 'DM Sans',sans-serif;letter-spacing:.6px;box-shadow:3px 3px 0 var(--rp-navy);cursor:pointer}
+.sp-workspace-button .nav-icon{display:grid;place-items:center;width:20px;height:20px;margin:0}
+.sp-workspace-button .nav-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.sp-workspace-button.active{background:var(--rp-yellow);color:var(--rp-navy)}
+.sp-workspace-button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rp-navy)}
+body.sidebar-collapsed .sidebar{transform:translateX(-105%)}
+body.sidebar-collapsed .main-area{margin-left:0}
+.sidebar{transition:transform .22s ease}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* ============ TOPO: uma linha só, retinho ============ */
+.topbar{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;height:64px;min-height:64px;
+  margin-bottom:18px;padding:8px 0;box-sizing:border-box}
+.topbar-left{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0}
+.topbar-right{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;justify-content:flex-end;flex-wrap:nowrap!important}
+#menuToggle{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border:3px solid var(--rp-navy);
+  border-radius:12px;background:var(--rp-yellow);color:var(--rp-navy);box-shadow:3px 3px 0 var(--rp-navy)}
+#menuToggle svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.crumb{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap;overflow:hidden;
+  font:900 10px 'DM Sans',sans-serif;letter-spacing:1.1px}
+.crumb strong{overflow:hidden;text-overflow:ellipsis}
+.crumb b{margin:0}
+.season-pill{flex:none}
+.api-pill{flex:none;white-space:nowrap}
+.topbar>.sp7-search-wrap{flex:1 1 200px;max-width:380px;min-width:0!important;margin-left:auto}
+.sp7-search-wrap input{height:42px;min-height:42px;border:3px solid var(--rp-navy);border-radius:12px;
+  background:#fff;box-shadow:3px 3px 0 var(--rp-navy);padding:0 12px;font-weight:700}
+.top-access-btn{flex:none;min-height:42px;border:3px solid var(--rp-navy);box-shadow:3px 3px 0 var(--rp-navy)}
+.top-access-btn.is-active{background:var(--rp-pink);color:#fff}
+.top-logout-btn{flex:none;min-height:42px}
+.refresh-btn{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border:3px solid var(--rp-navy);
+  border-radius:12px;background:#fff;color:var(--rp-navy);box-shadow:3px 3px 0 var(--rp-navy)}
+.refresh-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.top-avatar{flex:0 0 42px;width:42px;height:42px;min-width:42px;border:3px solid var(--rp-navy);
+  border-radius:50%;box-shadow:3px 3px 0 var(--rp-navy);font:900 11px 'Space Grotesk',sans-serif}
+@media(max-width:1240px){.season-pill{display:none!important}}
+@media(max-width:900px){
+  .sidebar{width:min(88vw,330px)}
+  body.menu-open{overflow:hidden}
+}
+@media(max-width:640px){
+  /* linha principal: menu, caminho, status da API, ENTRAR. Busca ganha linha própria alinhada. */
+  .topbar{flex-wrap:wrap;height:auto;min-height:0;row-gap:8px;padding:8px 0 10px}
+  .topbar-left{flex:1 1 auto}
+  .topbar-right{flex:0 0 auto}
+  .crumb{font-size:9px;letter-spacing:.7px}
+  .crumb>span{display:none}
+  .api-pill{padding:7px 8px;font-size:7px}
+  .refresh-btn,.top-avatar{display:none!important}
+  .topbar>.sp7-search-wrap{order:5;flex:1 1 100%;max-width:none;margin-left:0}
+  .top-access-btn{padding:0 14px}
+}
+
+/* ============ CARTÃO APROVADO: entrada Jornal e Meu Replay ============ */
+/* Composição aprovada por Vilson, em proporção de cartão na home:
+   computador fiel à referência, celular com todos os elementos visíveis. */
+.sp7-replay-entry{grid-template-columns:minmax(0,1.08fr) minmax(330px,.92fr);gap:12px;
+  min-height:468px;margin:16px 0;padding:22px 28px;border-width:4px;border-radius:26px;
+  background:radial-gradient(circle at 91% 10%,#ffd23f 0 128px,transparent 130px),
+    repeating-linear-gradient(115deg,transparent 0 34px,#ffffff14 34px 48px),
+    linear-gradient(125deg,#00a6e8 0%,#1769d6 48%,#5b2ee5 100%);
+  box-shadow:9px 9px 0 var(--rp-navy)}
+.sp7-replay-entry-personal{background:radial-gradient(circle at 91% 10%,#ffd23f 0 128px,transparent 130px),
+    repeating-linear-gradient(115deg,transparent 0 34px,#ffffff14 34px 48px),
+    linear-gradient(125deg,#7b2ff7 0%,#d63384 55%,#ff7a18 100%)}
+.sp7-replay-entry:after{bottom:-132px;height:190px}
+.sp7-entry-copy{padding-bottom:0;align-self:center}
+.sp7-entry-topline{gap:9px}
+.sp7-entry-seal,.sp7-entry-period{padding:7px 12px;border-width:3px;font-size:11px;box-shadow:4px 4px 0 var(--rp-navy)}
+.sp7-entry-presenter{display:block;margin:15px 0 2px;font-size:14px;letter-spacing:3px}
+.sp7-entry-copy h2{font-size:clamp(54px,4.7vw,66px);line-height:.92;text-shadow:5px 5px 0 var(--rp-navy)}
+.sp7-entry-copy h2 br{display:block}
+.sp7-entry-copy h2 span{margin-left:0}
+.sp7-entry-subtitle{display:block;margin-top:11px;font-size:15px;line-height:1.4;max-width:520px}
+.sp7-entry-stat{margin-top:13px;gap:12px}
+.sp7-entry-stat strong{font-size:clamp(44px,4vw,54px);text-shadow:4px 4px 0 var(--rp-navy)}
+.sp7-entry-stat span{font-size:11px;max-width:180px}
+.sp7-entry-chips{display:flex;margin-top:13px;gap:8px}
+.sp7-entry-chips span{padding:7px 10px;border-width:3px;font-size:10px;box-shadow:3px 3px 0 var(--rp-navy)}
+.sp7-entry-button{min-height:52px;margin-top:18px;padding:11px 16px 11px 22px;border-width:4px;
+  font-size:18px;box-shadow:6px 6px 0 var(--rp-navy)}
+.sp7-entry-button b{width:32px;height:32px;border-width:3px}
+.sp7-entry-art{min-height:372px}
+.sp7-entry-art img{right:-14px;bottom:-30px;width:min(405px,108%);max-height:398px;object-fit:contain}
+.sp7-entry-stamp{top:20px;right:18px;padding:10px 12px;border-width:4px;font-size:16px;box-shadow:5px 5px 0 var(--rp-navy)}
+.sp7-entry-art-name{right:18px;bottom:20px;padding:7px 12px;border-width:3px;font-size:16px;box-shadow:4px 4px 0 var(--rp-navy)}
+.sp7-entry-star{display:block;font-size:132px;right:31%;top:24px}
+.sp7-entry-confetti i{width:11px;height:26px}
+@media(max-width:1100px) and (min-width:761px){
+  .sp7-replay-entry{grid-template-columns:minmax(0,1fr) 300px;min-height:420px;padding:24px}
+  .sp7-entry-copy h2{font-size:58px}
+  .sp7-entry-art{min-height:372px}
+  .sp7-entry-art img{width:min(350px,116%);max-height:392px}
+}
+@media(max-width:760px){
+  .sp7-replay-entry{grid-template-columns:minmax(0,1fr) 118px;grid-template-rows:auto auto auto auto auto auto auto;
+    column-gap:6px;row-gap:0;min-height:0;margin:12px 0;padding:16px 14px 16px 16px;border-radius:24px;
+    background:radial-gradient(circle at 94% 7%,#ffd23f 0 82px,transparent 84px),
+      repeating-linear-gradient(115deg,transparent 0 28px,#ffffff14 28px 40px),
+      linear-gradient(125deg,#00a6e8 0%,#1769d6 50%,#5b2ee5 100%);
+    box-shadow:7px 7px 0 var(--rp-navy)}
+  .sp7-replay-entry-personal{background:radial-gradient(circle at 94% 7%,#ffd23f 0 82px,transparent 84px),
+      repeating-linear-gradient(115deg,transparent 0 28px,#ffffff14 28px 40px),
+      linear-gradient(125deg,#7b2ff7 0%,#d63384 55%,#ff7a18 100%)}
+  .sp7-entry-copy{display:contents}
+  .sp7-entry-topline{grid-column:1;grid-row:1;flex-wrap:wrap;gap:6px;align-content:flex-start}
+  .sp7-entry-seal,.sp7-entry-period{padding:5px 8px;border-width:2.5px;font-size:8px;letter-spacing:.8px;box-shadow:3px 3px 0 var(--rp-navy)}
+  .sp7-entry-presenter{grid-column:1;grid-row:2;margin:14px 0 2px;font-size:10px;letter-spacing:2px}
+  .sp7-entry-copy h2{grid-column:1;grid-row:3;font-size:38px;line-height:.94;text-shadow:4px 4px 0 var(--rp-navy)}
+  .sp7-entry-subtitle{grid-column:1;grid-row:4;margin-top:10px;font-size:12.5px;line-height:1.4;max-width:205px}
+  .sp7-entry-stat{grid-column:1;grid-row:5;margin-top:12px;gap:8px;align-items:center}
+  .sp7-entry-stat strong{font-size:34px;text-shadow:3px 3px 0 var(--rp-navy)}
+  .sp7-entry-stat span{font-size:8px;max-width:78px}
+  .sp7-entry-chips{grid-column:1/-1;grid-row:6;margin-top:14px;gap:6px}
+  .sp7-entry-chips span{padding:6px 8px;border-width:2.5px;font-size:8px;box-shadow:2.5px 2.5px 0 var(--rp-navy)}
+  .sp7-entry-button{grid-column:1/-1;grid-row:7;width:100%;min-height:48px;margin-top:14px;
+    padding:8px 12px 8px 18px;border-width:3.5px;font-size:15px;justify-content:space-between}
+  .sp7-entry-button b{width:28px;height:28px;border-width:2.5px}
+  .sp7-entry-art{position:absolute;top:14px;right:12px;bottom:134px;width:118px;min-height:0;pointer-events:none}
+  .sp7-replay-entry-personal .sp7-entry-art{bottom:96px}
+  .sp7-replay-entry-personal .sp7-entry-art img{width:min(150px,132%);max-height:208px;bottom:28px}
+  .sp7-entry-art img{right:-22px;bottom:30px;width:min(150px,132%);max-height:252px}
+  .sp7-entry-stamp{top:0;right:0;padding:7px 8px;border-width:3px;font-size:11px;box-shadow:4px 4px 0 var(--rp-navy)}
+  .sp7-entry-art-name{right:0;bottom:2px;padding:5px 9px;border-width:2.5px;font-size:12px;box-shadow:3px 3px 0 var(--rp-navy)}
+  .sp7-entry-star{display:block;font-size:64px;right:29%;top:52px;-webkit-text-stroke-width:3px}
+  .sp7-entry-confetti i{width:8px;height:18px}
+}
+@media(max-width:380px){
+  .sp7-replay-entry{grid-template-columns:minmax(0,1fr) 104px;padding:14px 12px 14px 14px}
+  .sp7-entry-copy h2{font-size:37px}
+  .sp7-entry-subtitle{font-size:11.5px}
+  .sp7-entry-stat strong{font-size:30px}
+  .sp7-entry-button{font-size:13.5px;padding-left:14px}
+  .sp7-entry-art{width:104px;bottom:128px}
+  .sp7-entry-art img{width:min(142px,140%);max-height:238px}
+}
+
+/* ============ BRAWLERS UNIFICADO (catálogo + mapa) ============ */
+.brawler-vacancy-wall{position:relative;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(220px,.75fr);
+  gap:14px;overflow:hidden;margin:0 0 16px;padding:20px 22px;border:4px solid var(--rp-navy);border-radius:24px;
+  background:radial-gradient(circle at 92% 8%,var(--rp-yellow) 0 74px,transparent 76px),
+    repeating-linear-gradient(115deg,transparent 0 30px,#ffffff14 30px 42px),
+    linear-gradient(125deg,#00a6e8,#1769d6 52%,#5b2ee5);
+  color:#fff;box-shadow:8px 8px 0 var(--rp-navy);isolation:isolate}
+.brawler-vacancy-wall:before{content:"";position:absolute;inset:0;z-index:-1;
+  background-image:radial-gradient(#ffffff55 1.5px,transparent 1.6px);background-size:20px 20px;
+  mask-image:linear-gradient(90deg,#000 0 55%,transparent 88%)}
+.vacancy-kicker{font:900 9px 'DM Sans',sans-serif;letter-spacing:1.8px;color:var(--rp-yellow);text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.brawler-vacancy-wall h2{margin:6px 0;font:400 clamp(32px,4.4vw,52px)/.95 'Lilita One',sans-serif;text-shadow:4px 4px 0 var(--rp-navy)}
+.brawler-vacancy-wall h2 em{font-style:normal;color:var(--rp-yellow)}
+.brawler-vacancy-wall p{margin:0;max-width:520px;font:700 13px/1.5 'DM Sans',sans-serif;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.vacancy-counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.vacancy-counts span{display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border:3px solid var(--rp-navy);
+  border-radius:99px;background:#fff;color:var(--rp-navy);font:900 9px 'DM Sans',sans-serif;letter-spacing:.8px;box-shadow:3px 3px 0 var(--rp-navy)}
+.vacancy-counts b{font:400 17px 'Lilita One',sans-serif}
+.vacancy-counts .is-open{background:var(--rp-green)}
+.vacancy-counts .is-reserved{background:var(--rp-yellow)}
+.vacancy-counts .is-taken{background:#ff8ac2}
+.vacancy-cta{margin-top:14px;min-height:46px;padding:10px 18px;border:3.5px solid var(--rp-navy);border-radius:99px;
+  background:var(--rp-yellow);color:var(--rp-navy);font:400 15px 'Lilita One',sans-serif;letter-spacing:.5px;
+  box-shadow:5px 5px 0 var(--rp-navy);cursor:pointer}
+.vacancy-cta:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--rp-navy)}
+.vacancy-wall-art{position:relative;display:flex;align-items:flex-end;justify-content:center;min-height:190px}
+.vacancy-star{position:relative;display:grid;justify-items:center;flex:0 1 33%}
+.vacancy-star img{width:100%;max-width:150px;max-height:185px;object-fit:contain;filter:drop-shadow(6px 8px 0 #102b4b66)}
+.vacancy-star-1{z-index:2;transform:scale(1.14)}
+.vacancy-star-2{margin-left:-26px;transform:rotate(3deg)}
+.vacancy-star-3{margin-left:-26px;transform:rotate(-3deg)}
+.vacancy-star small{margin-top:-8px;padding:4px 10px;border:2.5px solid var(--rp-navy);border-radius:99px;
+  background:#fff;color:var(--rp-navy);font:400 12px 'Lilita One',sans-serif;box-shadow:3px 3px 0 var(--rp-navy)}
+.vacancy-empty{align-self:center;padding:14px;border:3px dashed #fff;border-radius:16px;font-weight:800;text-align:center}
+/* cartão do catálogo: arte proporcional, rodapé com dono e candidatura */
+.brawler-card-v2{display:flex;flex-direction:column}
+.brawler-card-hit{flex:1 1 auto;height:auto}
+.brawler-card-art{height:168px}
+.brawler-card-art img.brawler-character{width:auto;max-width:92%;height:100%;max-height:100%;object-fit:contain}
+.brawler-card-foot{display:grid;gap:8px;padding:10px;border:3px solid #142c4a;border-top:0;
+  border-radius:0 0 17px 17px;background:#fff;margin-top:-3px}
+.brawler-card-v2 .brawler-card-hit{border-radius:17px 17px 0 0}
+.brawler-card-owner{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  padding:8px 10px;border:2.5px solid var(--rp-navy);border-radius:11px;background:#eaf6ff;color:var(--rp-navy);
+  font:700 11px 'DM Sans',sans-serif;text-align:left;cursor:pointer}
+.brawler-card-owner span{flex:none;font:900 8px 'DM Sans',sans-serif;letter-spacing:.8px;color:#1769d6}
+.brawler-card-owner.is-quiet{background:#f2f6fa;color:#5b7488;cursor:default}
+.brawler-card-owner.is-open{background:#e7fff0;color:#0d6b34;cursor:default;font-weight:900}
+.brawler-apply-btn{display:grid;place-items:center;min-height:42px;padding:8px 10px;border:3px solid var(--rp-navy);
+  border-radius:11px;background:var(--rp-yellow);color:var(--rp-navy);font:400 12.5px 'Lilita One',sans-serif;
+  letter-spacing:.4px;text-align:center;box-shadow:3px 3px 0 var(--rp-navy);cursor:pointer}
+.brawler-apply-btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rp-navy)}
+.brawler-apply-btn.is-closed{background:#e8eef3;color:#7d93a5;box-shadow:none;cursor:default}
+.brawler-apply-detail{margin-top:14px;width:100%}
+.catalog-filterbar{align-items:stretch}
+.catalog-selects select,.catalog-search{min-height:48px}
+@media(max-width:760px){
+  .brawler-vacancy-wall{grid-template-columns:minmax(0,1fr) 118px;padding:16px;gap:8px}
+  .brawler-vacancy-wall p{font-size:11.5px}
+  .vacancy-wall-art{min-height:170px}
+  .vacancy-star-3{display:none}
+  .vacancy-star img{max-height:160px}
+  .brawler-card-art{height:138px}
+  .brawler-apply-btn{font-size:11px}
+}
+@media(max-width:420px){.vacancy-counts span{padding:6px 8px}.vacancy-cta{font-size:13px;padding:9px 13px}}
+
+/* ============ DUELO: cartaz frente a frente ============ */
+.duel-head{position:relative;overflow:hidden;border:4px solid var(--rp-navy)!important;border-radius:24px!important;
+  background:radial-gradient(circle at 94% 0,var(--rp-yellow) 0 70px,transparent 72px),
+    linear-gradient(115deg,#00a6e8 0 49%,#ff4d8d 51% 100%)!important;color:#fff;box-shadow:8px 8px 0 var(--rp-navy)!important}
+.duel-head h1{color:#fff!important;font-family:'Lilita One',sans-serif!important;letter-spacing:.4px;text-shadow:4px 4px 0 var(--rp-navy)}
+.duel-head h1 em{color:var(--rp-yellow)!important}
+.duel-head p{color:#fff!important;font-weight:700;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.duel-head .sp7-kicker{color:#fff;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.duel-head-vs{font:400 clamp(52px,7vw,84px)/1 'Lilita One',sans-serif;color:#fff;
+  -webkit-text-stroke:3px var(--rp-navy);text-shadow:5px 5px 0 var(--rp-navy);transform:rotate(-6deg)}
+.duel-panel{border:4px solid var(--rp-navy)!important;border-radius:24px!important;box-shadow:8px 8px 0 var(--rp-navy)!important;
+  background:radial-gradient(#1769d61f 1.4px,transparent 1.5px) 0 0/18px 18px,#fff!important}
+.duel-panel .sp7-compare-controls label{color:var(--rp-navy);font-weight:900}
+.duel-panel select,.duel-panel input[type="search"]{min-height:46px;border:3px solid var(--rp-navy)!important;
+  border-radius:12px!important;box-shadow:3px 3px 0 var(--rp-navy);font-weight:700}
+.duel-go{min-height:46px;border:3.5px solid var(--rp-navy)!important;border-radius:99px!important;
+  background:var(--rp-yellow)!important;color:var(--rp-navy)!important;font:400 17px 'Lilita One',sans-serif!important;
+  box-shadow:5px 5px 0 var(--rp-navy);padding:10px 26px!important}
+.duel-go:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--rp-navy)}
+.duel-poster{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:0;margin-top:18px}
+.duel-side{position:relative;overflow:hidden;padding:20px 18px 18px;border:4px solid var(--rp-navy);color:#fff;text-align:center}
+.duel-side.is-a{border-radius:22px 0 0 22px;background:radial-gradient(circle at 50% 30%,#ffffff38,transparent 55%),
+  repeating-linear-gradient(115deg,transparent 0 26px,#ffffff14 26px 38px),linear-gradient(160deg,#00a6e8,#1769d6 70%)}
+.duel-side.is-b{border-radius:0 22px 22px 0;background:radial-gradient(circle at 50% 30%,#ffffff38,transparent 55%),
+  repeating-linear-gradient(-115deg,transparent 0 26px,#ffffff14 26px 38px),linear-gradient(200deg,#ff4d8d,#d63384 55%,#7b2ff7)}
+.duel-side-tag{display:inline-block;padding:5px 12px;border:2.5px solid var(--rp-navy);border-radius:99px;
+  background:var(--rp-yellow);color:var(--rp-navy);font:900 9px 'DM Sans',sans-serif;letter-spacing:1.4px;box-shadow:3px 3px 0 var(--rp-navy)}
+.duel-art{display:grid;place-items:end center;height:230px;margin-top:8px}
+.duel-art img{width:auto;max-width:92%;height:100%;max-height:230px;object-fit:contain;filter:drop-shadow(7px 9px 0 #102b4b66)}
+.duel-side h3{margin:8px 0 4px;font:400 clamp(26px,3.6vw,40px)/1 'Lilita One',sans-serif;text-shadow:3.5px 3.5px 0 var(--rp-navy);overflow-wrap:anywhere}
+.duel-rep{margin:0;font:700 12.5px/1.45 'DM Sans',sans-serif;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.duel-score{display:block;margin-top:12px;font:400 clamp(38px,5vw,58px)/1 'Lilita One',sans-serif;color:var(--rp-yellow);text-shadow:4px 4px 0 var(--rp-navy)}
+.duel-score-label{font:900 9px 'DM Sans',sans-serif;letter-spacing:1.6px}
+.duel-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:10px 0}
+.duel-chips span{padding:6px 10px;border:2.5px solid var(--rp-navy);border-radius:99px;background:#fff;
+  color:var(--rp-navy);font:900 9.5px 'DM Sans',sans-serif;box-shadow:2.5px 2.5px 0 var(--rp-navy)}
+.duel-side p{font-weight:700;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.duel-apply{margin-top:12px;min-height:44px;padding:9px 16px;border:3px solid var(--rp-navy);border-radius:99px;
+  background:var(--rp-yellow);color:var(--rp-navy);font:400 13px 'Lilita One',sans-serif;box-shadow:4px 4px 0 var(--rp-navy);cursor:pointer}
+.duel-share{margin-top:14px;border:3px solid var(--rp-navy)!important;border-radius:99px!important;background:#fff!important;
+  color:var(--rp-navy)!important;box-shadow:3px 3px 0 var(--rp-navy)}
+.duel-vs{align-self:center;z-index:2;margin:0 -26px;width:92px;height:92px;display:grid;place-items:center;
+  border:4.5px solid var(--rp-navy);border-radius:50%;background:var(--rp-yellow);color:var(--rp-navy);
+  font:400 40px 'Lilita One',sans-serif;box-shadow:6px 6px 0 var(--rp-navy);transform:rotate(-7deg)}
+.duel-bars{display:grid;gap:10px;margin-top:18px;padding:16px;border:3.5px solid var(--rp-navy);border-radius:18px;background:#fff;box-shadow:6px 6px 0 var(--rp-navy)}
+.duel-bar-row{display:grid;grid-template-columns:64px minmax(0,1fr) 128px minmax(0,1fr) 64px;align-items:center;gap:9px}
+.duel-bar-label{text-align:center;font:900 9px 'DM Sans',sans-serif;letter-spacing:1px;color:var(--rp-navy)}
+.duel-bar-value{font:400 17px 'Lilita One',sans-serif;color:#8aa3b5}
+.duel-bar-value.is-a{text-align:right}.duel-bar-value.is-b{text-align:left}
+.duel-bar-value.is-winner{color:var(--rp-navy);text-decoration:underline;text-decoration-color:var(--rp-yellow);text-decoration-thickness:4px}
+.duel-bar-track{display:flex;height:18px;border:2.5px solid var(--rp-navy);border-radius:99px;background:#eef4f9;overflow:hidden}
+.duel-bar-track.is-a{justify-content:flex-end}
+.duel-bar-track i{display:block;height:100%;border-radius:99px}
+.duel-bar-track.is-a i{background:linear-gradient(90deg,#00a6e8,#1769d6)}
+.duel-bar-track.is-b i{background:linear-gradient(90deg,#ff4d8d,#7b2ff7)}
+.duel-note{margin-top:12px}
+.duel-empty{padding:18px;text-align:center;font-weight:800}
+@media(max-width:760px){
+  .duel-art{height:168px}.duel-art img{max-height:168px}
+  .duel-vs{width:64px;height:64px;margin:0 -18px;font-size:28px;border-width:4px}
+  .duel-side{padding:16px 10px 14px}
+  .duel-bar-row{grid-template-columns:46px minmax(0,1fr) 84px minmax(0,1fr) 46px;gap:6px}
+  .duel-bar-value{font-size:13.5px}.duel-bar-label{font-size:7.5px}
+  .duel-head-vs{display:none}
+  .duel-panel .sp7-compare-controls{grid-template-columns:1fr 1fr}
+  .duel-go{grid-column:1/-1;width:100%}
+}
+
+/* ============ RANKINGS: pódio cinematográfico de arena ============ */
+#page-rankings .rank-hub{border:4px solid var(--rp-navy);border-radius:26px;overflow:hidden;
+  background:radial-gradient(#1769d61c 1.4px,transparent 1.5px) 0 0/18px 18px,#fff;box-shadow:9px 9px 0 var(--rp-navy)}
+#page-rankings .rank-stage-head{padding:20px 22px 6px}
+#page-rankings .rank-controls,#page-rankings .rank-tabs{padding:0 22px}
+#page-rankings .rank-content{padding:4px 22px 20px}
+#page-rankings .rank-pagination{padding:0 22px 20px}
+#page-rankings .rank-search input,#page-rankings .rank-page-size select{min-height:46px;
+  border:3px solid var(--rp-navy)!important;border-radius:12px!important;box-shadow:3px 3px 0 var(--rp-navy);font-weight:700}
+#page-rankings .rank-tabs{display:flex;gap:8px;flex-wrap:wrap;background:transparent!important;border:0!important;box-shadow:none!important}
+#page-rankings .rank-tab{min-height:44px;padding:9px 16px;border:3px solid var(--rp-navy)!important;border-radius:99px!important;
+  background:#fff!important;color:var(--rp-navy)!important;font:400 14px 'Lilita One',sans-serif!important;box-shadow:3px 3px 0 var(--rp-navy)}
+#page-rankings .rank-tab.active{background:var(--rp-yellow)!important}
+#page-rankings .sp-rank-featured{position:relative;overflow:hidden;padding:18px;border:4px solid var(--rp-navy)!important;
+  border-radius:22px!important;background:radial-gradient(circle at 50% -10%,#ffd23f66,transparent 46%),
+    repeating-linear-gradient(115deg,transparent 0 30px,#ffffff10 30px 44px),
+    linear-gradient(160deg,#102b4b,#1769d6 58%,#5b2ee5)!important;box-shadow:7px 7px 0 var(--rp-navy)!important}
+#page-rankings .sp-rank-featured-head b{color:#fff!important;font:400 22px 'Lilita One',sans-serif!important;text-shadow:3px 3px 0 var(--rp-navy)}
+#page-rankings .sp-rank-featured-head b:before{display:none!important}
+#page-rankings .sp-rank-featured-head span{color:var(--rp-yellow)!important;font-weight:900;letter-spacing:1.4px}
+#page-rankings .sp-rank-featured-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px}
+#page-rankings .sp-rank-top-card{position:relative;display:grid;justify-items:center;gap:4px;padding:16px 12px 14px;
+  border:3.5px solid var(--rp-navy);border-radius:18px;background:#fff;color:var(--rp-navy);text-align:center;box-shadow:5px 5px 0 var(--rp-navy)}
+#page-rankings .sp-rank-top-card[data-place="1"]{order:2;padding-top:22px;background:linear-gradient(180deg,#fff7d6,#ffe98a)}
+#page-rankings .sp-rank-top-card[data-place="2"]{order:1}
+#page-rankings .sp-rank-top-card[data-place="3"]{order:3}
+#page-rankings .sp-rank-top-label{padding:5px 11px;border:2.5px solid var(--rp-navy);border-radius:99px;
+  background:var(--rp-pink);color:#fff;font:900 8.5px 'DM Sans',sans-serif;letter-spacing:1.2px;box-shadow:2.5px 2.5px 0 var(--rp-navy)}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-label{background:var(--rp-yellow);color:var(--rp-navy)}
+#page-rankings .sp-rank-top-number{font:400 30px/1 'Lilita One',sans-serif;color:#1769d6}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{font-size:42px;color:var(--rp-orange)}
+#page-rankings .sp-rank-top-art{display:grid;place-items:end center;height:150px;width:100%}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:190px}
+#page-rankings .sp-rank-top-art img{width:auto;max-width:94%;height:100%;max-height:100%;object-fit:contain;filter:drop-shadow(5px 7px 0 #102b4b44)}
+#page-rankings .sp-rank-top-copy b{display:block;font:400 19px/1.1 'Lilita One',sans-serif;overflow-wrap:anywhere}
+#page-rankings .sp-rank-top-copy small{font-weight:800;color:#5b7488}
+#page-rankings .sp-rank-top-score{font:400 21px 'Lilita One',sans-serif;color:#1769d6}
+#page-rankings .sp-rank-bar{display:block;width:100%;height:11px;margin-top:6px;border:2px solid var(--rp-navy);
+  border-radius:99px;background:#eef4f9;overflow:hidden}
+#page-rankings .sp-rank-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--rp-yellow),var(--rp-orange))}
+#page-rankings .sp-rank-standings{border:3.5px solid var(--rp-navy);border-radius:18px;background:#fff;box-shadow:6px 6px 0 var(--rp-navy);overflow:hidden}
+#page-rankings .sp-rank-row{display:grid;grid-template-columns:52px 56px minmax(0,1fr) auto;align-items:center;gap:12px;
+  padding:10px 14px;border-bottom:2px solid #e3edf5;background:#fff}
+#page-rankings .sp-rank-row:nth-child(even){background:#f4faff}
+#page-rankings .sp-rank-row-position{font:400 19px 'Lilita One',sans-serif;color:#1769d6;text-align:center}
+#page-rankings .sp-rank-row-art{display:grid;place-items:center;height:52px}
+#page-rankings .sp-rank-row-art img{width:auto;max-width:100%;height:100%;max-height:52px;object-fit:contain}
+#page-rankings .sp-rank-row-person{min-width:0}
+#page-rankings .sp-rank-row-person b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#page-rankings .sp-rank-row-score{font:400 16px 'Lilita One',sans-serif;color:var(--rp-navy);white-space:nowrap}
+#page-rankings .sp-rank-row-score.is-pending{font:800 10px 'DM Sans',sans-serif;color:#8aa3b5;white-space:normal;text-align:right}
+#page-rankings [data-player-profile]{cursor:pointer}
+#page-rankings [data-player-profile]:focus-visible{outline:3px solid var(--rp-orange);outline-offset:2px}
+@media(max-width:760px){
+  #page-rankings .rank-stage-head,#page-rankings .rank-controls,#page-rankings .rank-tabs{padding-left:14px;padding-right:14px}
+  #page-rankings .rank-content,#page-rankings .rank-pagination{padding-left:14px;padding-right:14px}
+  #page-rankings .sp-rank-featured{padding:14px 10px}
+  #page-rankings .sp-rank-featured-grid{gap:8px}
+  #page-rankings .sp-rank-top-art{height:104px}
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:132px}
+  #page-rankings .sp-rank-top-copy b{font-size:15px}
+  #page-rankings .sp-rank-top-score{font-size:16px}
+  #page-rankings .sp-rank-row{grid-template-columns:40px 44px minmax(0,1fr) auto;gap:8px;padding:9px 10px}
+}
+
+/* ============ PERFIL DO JOGADOR: carta de atleta da arena ============ */
+.brawler-modal{border:4px solid var(--rp-navy);border-radius:24px;box-shadow:10px 10px 0 var(--rp-navy)}
+.athlete-card{overflow:hidden;border:4px solid var(--rp-navy);border-radius:20px;background:#fff;box-shadow:6px 6px 0 var(--rp-navy)}
+.athlete-hero{position:relative;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(190px,.85fr);gap:10px;
+  overflow:hidden;padding:22px;color:#fff;
+  background:radial-gradient(circle at 92% 6%,var(--rp-yellow) 0 66px,transparent 68px),
+    repeating-linear-gradient(115deg,transparent 0 28px,#ffffff14 28px 40px),
+    linear-gradient(130deg,var(--card-a,#00a6e8),var(--card-b,#5b2ee5))}
+.athlete-hero:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#ffffff55 1.5px,transparent 1.6px);
+  background-size:20px 20px;mask-image:linear-gradient(90deg,#000 0 52%,transparent 85%)}
+.athlete-copy{position:relative;z-index:2;align-self:center;min-width:0}
+.athlete-kicker{font:900 9px 'DM Sans',sans-serif;letter-spacing:1.8px;color:var(--rp-yellow);text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.athlete-copy h2{margin:7px 0 4px;font:400 clamp(34px,5.4vw,54px)/.98 'Lilita One',sans-serif;
+  text-shadow:4px 4px 0 var(--rp-navy);overflow-wrap:anywhere}
+.athlete-nick{margin:0;font:900 14px 'DM Sans',sans-serif;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.athlete-rep{margin:8px 0 0;font:700 13px/1.5 'DM Sans',sans-serif;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.athlete-bio{margin:8px 0 0;font:600 12.5px/1.5 'DM Sans',sans-serif;text-shadow:1.5px 1.5px 0 var(--rp-navy)}
+.athlete-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.athlete-tags span{padding:6px 10px;border:2.5px solid var(--rp-navy);border-radius:99px;background:#fff;
+  color:var(--rp-navy);font:900 8.5px 'DM Sans',sans-serif;letter-spacing:.8px;box-shadow:2.5px 2.5px 0 var(--rp-navy)}
+.athlete-art{position:relative;z-index:1;display:grid;place-items:end center;min-height:230px}
+.athlete-art img{width:auto;max-width:100%;height:100%;max-height:262px;object-fit:contain;filter:drop-shadow(8px 10px 0 #102b4b66)}
+.athlete-art-name{position:absolute;right:2px;bottom:2px;padding:6px 12px;border:3px solid var(--rp-navy);
+  border-radius:99px;background:var(--rp-yellow);color:var(--rp-navy);font:400 14px 'Lilita One',sans-serif;box-shadow:3px 3px 0 var(--rp-navy)}
+.athlete-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:16px;
+  background:radial-gradient(#1769d61c 1.4px,transparent 1.5px) 0 0/18px 18px,#fff}
+.athlete-stat{display:grid;gap:2px;padding:13px;border:3px solid var(--rp-navy);border-radius:15px;background:#fff;box-shadow:4px 4px 0 var(--rp-navy)}
+.athlete-stat:nth-child(1){background:#fff3c4}.athlete-stat:nth-child(2){background:#ffe3ef}
+.athlete-stat:nth-child(3){background:#e2f4ff}.athlete-stat:nth-child(4){background:#e4ffef}.athlete-stat:nth-child(5){background:#efe6ff}
+.athlete-stat:nth-child(6){background:#ffe9d9}
+.athlete-stat small{font:900 8.5px 'DM Sans',sans-serif;letter-spacing:1.1px;color:#5b7488}
+.athlete-stat b{font:400 clamp(24px,3.4vw,34px)/1.05 'Lilita One',sans-serif;color:var(--rp-navy)}
+.athlete-stat i{font:700 10px 'DM Sans',sans-serif;font-style:normal;color:#7d93a5}
+.athlete-collection{padding:4px 16px 18px;background:#fff}
+.athlete-collection-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.athlete-collection-head h3{margin:8px 0;font:400 24px 'Lilita One',sans-serif;color:var(--rp-navy)}
+.athlete-collection-head span{font:900 8.5px 'DM Sans',sans-serif;letter-spacing:1.2px;color:#1769d6}
+.collection-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.collection-card{overflow:hidden;border:3px solid var(--rp-navy);border-radius:16px;background:#fff;
+  box-shadow:4px 4px 0 var(--rp-navy);text-align:center;padding-bottom:10px}
+.collection-art{display:grid;place-items:end center;height:132px;margin-bottom:8px;
+  background:radial-gradient(circle at 50% 42%,#ffffffd9,transparent 58%),linear-gradient(145deg,var(--card-a),var(--card-b));
+  border-bottom:3px solid var(--rp-navy)}
+.collection-art img{width:auto;max-width:94%;height:100%;max-height:132px;object-fit:contain;filter:drop-shadow(4px 6px 0 #102b4b44)}
+.collection-card b{display:block;font:400 16px 'Lilita One',sans-serif;color:var(--rp-navy);overflow-wrap:anywhere;padding:0 6px}
+.collection-card small{font:900 8.5px 'DM Sans',sans-serif;letter-spacing:.8px;color:#5b7488}
+.athlete-note,.athlete-empty{font:700 11.5px/1.5 'DM Sans',sans-serif;color:#7d93a5}
+@media(max-width:640px){
+  .athlete-hero{grid-template-columns:minmax(0,1fr) 128px;padding:17px 15px;gap:6px}
+  .athlete-art{min-height:196px}
+  .athlete-art img{max-height:212px}
+  .athlete-copy h2{font-size:clamp(29px,8.6vw,38px)}
+  .athlete-stats{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px}
+  .collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .collection-art{height:116px}.collection-art img{max-height:116px}
+}
+@media(prefers-reduced-motion:reduce){
+  .vacancy-cta,.duel-go,.brawler-apply-btn,.sp-workspace-button{transition:none}
+}
+
+/* Ajustes de conferência visual 7.2.0 */
+.side-mission{position:relative;overflow:hidden}
+.side-mission .mission-foot{position:static!important;display:block;margin-top:8px}
+@media(max-width:760px){
+ .brawler-vacancy-wall{grid-template-columns:minmax(0,1fr) 104px;padding:14px}
+ .brawler-vacancy-wall h2{font-size:34px}
+ .brawler-vacancy-wall p{font-size:11px;line-height:1.35}
+ .vacancy-counts{gap:5px;margin-top:10px}
+ .vacancy-counts span{padding:5px 7px;font-size:7.5px}
+ .vacancy-counts b{font-size:14px}
+ .vacancy-cta{min-height:42px;margin-top:10px;padding:8px 12px;font-size:12.5px}
+ .vacancy-wall-art{min-height:150px}
+ .vacancy-star-2{display:none}
+ .vacancy-star img{max-height:150px}
+}
+@media(max-width:640px){
+ .topbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:7px;row-gap:8px}
+ .topbar-left{grid-column:1/3;min-width:0}
+ .topbar-right{grid-column:3;gap:5px}
+ .topbar>.sp7-search-wrap{grid-column:1/4;order:initial}
+ .crumb{max-width:92px}
+ .api-pill{padding:6px 7px;font-size:7px;letter-spacing:.2px}
+ .top-access-btn,.top-logout-btn{min-height:38px;padding:0 9px;font-size:11px;white-space:nowrap}
+ #menuToggle{flex-basis:40px;width:40px;height:40px}
+}
+@media(max-width:760px){.sp7-entry-copy{grid-column:1;grid-row:1}.sp7-entry-art{grid-column:2;grid-row:1}}
+@media(max-width:640px){
+ .topbar-left{grid-row:1}.topbar-right{grid-row:1}.topbar>.sp7-search-wrap{grid-row:2}
+ .rank-controls{display:grid!important;grid-template-columns:minmax(0,1fr) 104px;gap:8px;align-items:stretch}
+ .rank-search,.rank-page-size{min-width:0!important;width:auto!important}
+ .rank-page-size select{width:100%}
+}
+@media(min-width:901px){.sidebar-close{display:none!important}.sidebar .brand-lockup{padding-right:0}.sp-workspace-button{font-size:9px;gap:4px;padding:0 4px}.sp-workspace-button .nav-icon{width:16px;height:16px}.sp-workspace-button .nav-icon svg{width:14px;height:14px}}
+.arena-editor .ae-soundtrack-volume{overflow:hidden}
+.arena-editor .ae-soundtrack-volume input{min-width:0}
+
+/* ===== Correção visual da prévia 7.2.0 (conferência dos prints) ===== */
+/* fallback de arte: iniciais com cor, nunca quadrado vazio */
+img.brawler-character.image-unavailable + .brawler-character-fallback,
+img.brawler-character.sp-image-failed + .brawler-character-fallback{display:grid!important}
+img.brawler-character:not(.image-unavailable):not(.sp-image-failed) + .brawler-character-fallback{display:none!important}
+.brawler-character-fallback.unavailable{background:radial-gradient(circle at 50% 30%,#ffffffd9,transparent 58%),linear-gradient(145deg,var(--fallback-a,#ffd23f),var(--fallback-b,#ff8a3d))!important}
+.brawler-character-fallback.unavailable::before{display:none!important}
+.brawler-character-fallback.unavailable b{font:400 30px/1 'Lilita One',sans-serif;color:var(--rp-navy);text-shadow:2px 2px 0 #fff}
+.brawler-character-fallback.unavailable small{font:900 8px 'DM Sans',sans-serif;letter-spacing:.8px;text-transform:uppercase;color:var(--rp-navy)}
+.home-rank-avatar{width:54px;height:54px;border:3px solid var(--rp-navy);border-radius:14px;background:linear-gradient(145deg,#dff4ff,#fff);box-shadow:3px 3px 0 var(--rp-navy)}
+.home-rank-avatar .brawler-character{width:100%;height:100%;max-height:none;object-fit:contain;object-position:center}
+.home-rank-avatar .brawler-character-fallback.unavailable{width:100%!important;height:100%!important}
+.home-rank-avatar .brawler-character-fallback.unavailable b{font-size:19px}
+.home-rank-avatar .brawler-character-fallback.unavailable small{display:none}
+.home-rank-row{align-items:center}
+/* métricas da home: texto legível, com respiro entre as palavras */
+.metric-card>small{font-size:10px;line-height:1.4;word-spacing:.22em;letter-spacing:.01em}
+.metric-card>small i{flex:none}
+@media(max-width:640px){
+  .metric-card{min-height:126px;padding:12px}
+  .metric-card>small{font-size:9.5px;word-spacing:.24em}
+  .metric-top{font-size:7.5px;letter-spacing:.6px}
+  .home-rank-avatar{width:48px;height:48px}
+}
+/* cartão do Jornal compacto: confete fora do texto da estatística */
+.sp7-entry-confetti i:nth-child(3){left:auto;right:34%;bottom:auto;top:14px}
+.sp7-entry-confetti i:nth-child(5){left:auto;right:44%;bottom:auto;top:8px}
+@media(max-width:760px){.sp7-entry-confetti i:nth-child(1){left:auto;right:37%;top:96px}.sp7-entry-confetti i:nth-child(2){left:auto;right:43%;top:116px}.sp7-entry-confetti i:nth-child(3){right:38%;top:10px}.sp7-entry-confetti i:nth-child(4){right:25%;top:112px}.sp7-entry-confetti i:nth-child(5){right:48%;top:6px}}
+/* topo: caminho sem corte e abas do menu sem espremer */
+.crumb{max-width:none}
+.sp-workspace-button{letter-spacing:0;padding:0 5px}
+@media(max-width:640px){
+  .crumb{max-width:118px;font-size:8.5px}
+  .api-pill{font-size:6.5px;padding:6px}
+  .top-access-btn,.top-logout-btn{font-size:10.5px;padding:0 8px}
+}
+.sp-analytics-heading .kicker{color:#1769d6!important}
+/* Duelo: formulário alinhado no computador e empilhado limpo no celular */
+.duel-panel .sp7-compare-controls{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(0,1.15fr) minmax(0,1.15fr) auto;align-items:end;gap:12px}
+.duel-field{display:grid;gap:7px;min-width:0}
+.duel-field-label{font:900 10px 'DM Sans',sans-serif;letter-spacing:.6px;color:var(--rp-navy);text-transform:uppercase}
+.duel-field input,.duel-field select{width:100%;min-width:0;box-sizing:border-box}
+.duel-field-type select{margin-top:53px}
+.duel-go{align-self:end;white-space:nowrap}
+@media(max-width:760px){
+  .duel-head{padding:16px!important}
+  .duel-head p{font-size:12.5px;line-height:1.4}
+  .duel-panel{padding:14px!important}
+  .duel-panel .sp7-compare-controls{grid-template-columns:minmax(0,1fr);gap:10px}
+  .duel-field{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:8px}
+  .duel-field-label{grid-column:1/-1}
+  .duel-field-type{grid-template-columns:minmax(0,1fr)}
+  .duel-field-type select{margin-top:0}
+  .duel-go{grid-column:1/-1;width:100%}
+  .duel-poster{margin-top:14px}
+  .duel-art{height:148px}
+  .duel-art img{max-height:148px}
+  .duel-side h3{font-size:23px}
+  .duel-score{font-size:34px}
+  .duel-vs{width:58px;height:58px;margin:0 -16px;font-size:25px}
+}
+/* Rankings: controles sem borda dupla e pódio com arte grande */
+#page-rankings .rank-search{display:flex;align-items:center;gap:9px;min-height:48px;padding:0 14px;border:3px solid var(--rp-navy);border-radius:14px;background:#fff;box-shadow:3px 3px 0 var(--rp-navy)}
+#page-rankings .rank-search input{flex:1;min-width:0;min-height:0;padding:0;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent;font-size:13px}
+#page-rankings .rank-page-size{display:flex;align-items:center;gap:9px;min-height:48px;padding:0 8px 0 14px;border:3px solid var(--rp-navy);border-radius:14px;background:#fff;box-shadow:3px 3px 0 var(--rp-navy)}
+#page-rankings .rank-page-size span{white-space:nowrap;font:900 8.5px 'DM Sans',sans-serif;letter-spacing:.8px;color:var(--rp-navy)}
+#page-rankings .rank-page-size select{min-height:38px;border:0!important;border-radius:9px!important;box-shadow:none!important;background:#eaf6ff;font-weight:900}
+#page-rankings .sp-rank-top-card,
+#page-rankings .sp-rank-top-card[data-place="1"],
+#page-rankings .sp-rank-top-card[data-place="2"],
+#page-rankings .sp-rank-top-card[data-place="3"]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;justify-items:center;align-content:start;text-align:center}
+#page-rankings .sp-rank-top-art,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{grid-column:auto;grid-row:auto;width:100%;height:172px;margin:2px 0 4px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:212px}
+#page-rankings .sp-rank-top-art img{width:auto;max-width:96%;height:100%;max-height:100%;object-fit:contain}
+#page-rankings .sp-rank-top-copy,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{grid-column:auto;grid-row:auto;justify-items:center;width:100%;text-align:center}
+#page-rankings .sp-rank-top-score,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score{grid-column:auto;grid-row:auto;justify-self:center}
+@media(max-width:760px){
+  #page-rankings .rank-controls{display:grid!important;grid-template-columns:minmax(0,1fr);gap:9px}
+  #page-rankings .rank-search,#page-rankings .rank-page-size{width:100%;box-sizing:border-box}
+  #page-rankings .rank-page-size{justify-content:space-between}
+  #page-rankings .sp-rank-top-art{height:118px}
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:148px}
+  #page-rankings .sp-rank-top-card{padding:12px 7px 11px}
+  #page-rankings .sp-rank-top-label{font-size:7.5px;padding:4px 7px;letter-spacing:.6px;white-space:nowrap}
+  #page-rankings .sp-rank-top-number{font-size:24px}
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{font-size:32px}
+}
+/* Brawlers: mural compacto, protagonista grande e selos em linha cheia no celular */
+@media(max-width:760px){
+  .brawler-vacancy-wall{grid-template-columns:minmax(0,1fr) 122px;grid-template-rows:auto auto auto auto auto;padding:15px;column-gap:6px;row-gap:0}
+  .vacancy-wall-copy{display:contents}
+  .vacancy-kicker{grid-column:1;grid-row:1;align-self:end}
+  .brawler-vacancy-wall h2{grid-column:1;grid-row:2;font-size:36px}
+  .brawler-vacancy-wall p{grid-column:1;grid-row:3;font-size:11.5px;line-height:1.4}
+  .vacancy-wall-art{grid-column:2;grid-row:1/4;min-height:0;align-items:flex-end}
+  .vacancy-star{flex:0 1 100%}
+  .vacancy-star img{width:138px;max-width:none;max-height:188px}
+  .vacancy-counts{grid-column:1/-1;grid-row:4;margin-top:12px}
+  .vacancy-cta{grid-column:1/-1;grid-row:5;justify-self:start;margin-top:11px}
+  .brawler-card-art{height:150px}
+  .catalog-status .btn{margin-left:0}
+}
+/* Perfil: modal sem faixa branca vazia ao lado */
+.brawler-modal{padding:16px}
+.brawler-modal-close{position:absolute;float:none;top:10px;right:10px;z-index:6}
+.athlete-card{width:100%;box-sizing:border-box}
+.athlete-hero{padding-right:58px}
+@media(max-width:640px){.brawler-modal{padding:10px}.athlete-hero{padding-right:48px}}
+@media(max-width:760px){.catalog-status .btn{width:100%}}
+/* pódio: arte grande sem quadrado, vencendo regras antigas com !important */
+#page-rankings .sp-rank-top-art,
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:100%!important;height:172px!important;margin:2px 0 4px!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+#page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:212px!important}
+#page-rankings .sp-rank-top-art .sp-rank-image{width:auto!important;max-width:96%!important;height:100%!important}
+#page-rankings .sp-rank-top-art .brawler-character-fallback{width:100%!important;height:100%!important}
+@media(max-width:760px){
+  #page-rankings .sp-rank-top-art{height:118px!important}
+  #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{height:148px!important}
+  .brawler-open-label{display:none}
+  .brawler-card-owner{box-sizing:border-box;font-size:11px}
+  .brawler-card-owner-text{min-width:0;line-height:1.3}
+}
+.brawler-card-owner .brawler-card-owner-text{flex:1 1 auto;min-width:0;font:700 11px 'DM Sans',sans-serif;letter-spacing:0;color:var(--rp-navy)}
+@media(max-width:760px){.brawler-card-owner{flex-direction:column;align-items:flex-start;gap:3px}}
+.sp-workspace-button{justify-content:center;gap:3px;padding:0 3px;font-size:8.5px}
+.sp-workspace-button svg{width:14px;height:14px;flex:none}
+.brawler-card-owner{flex-direction:column;align-items:flex-start;gap:3px;box-sizing:border-box}
+
+@media(max-width:760px){.sp7-replay-entry-personal .sp7-entry-confetti i:nth-child(3){right:27%;top:18px}.sp7-replay-entry-personal .sp7-entry-confetti i:nth-child(5){right:34%;top:8px}}

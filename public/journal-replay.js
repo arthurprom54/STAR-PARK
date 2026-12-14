@@ -96,6 +96,286 @@
     return String(s == null ? '' : s).replace(/\s*[—–]\s*/g, ', ').replace(/,\s*,/g, ',');
   }
 
+  /* ------------------------------------------------- música da edição (YouTube)
+     Tocador oficial incorporado (youtube-nocookie), visível, mínimo 200x200.
+     Nada é baixado ou extraído; sem player invisível e sem autoplay escondido:
+     a música só começa depois do gesto de abrir a retrospectiva (ou do botão
+     de testar, no editor). Controles próprios falam com o player oficial por
+     postMessage (IFrame API), sem script externo. */
+  var YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+  var YT_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
+    'youtube-nocookie.com', 'www.youtube-nocookie.com'];
+  var YT_SHORT_HOSTS = ['youtu.be', 'www.youtu.be'];
+  var SOUNDTRACK_ERROR = 'Link do YouTube inválido. Cole um link de youtube.com, youtu.be, music.youtube.com, Shorts, live ou embed, com um vídeo válido.';
+
+  function ytStartParam(v) {
+    var raw = str(v).toLowerCase();
+    if (!raw) return null;
+    if (/^\d+$/.test(raw)) return Number(raw);
+    var m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+    if (!m || (!m[1] && !m[2] && !m[3])) return null;
+    return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  }
+  /* Aceita watch, youtu.be, music, shorts, embed e live. Outro domínio, não. */
+  function parseYouTubeLink(value) {
+    var raw = str(value);
+    if (!raw || raw.length > 500 || /\s/.test(raw)) return null;
+    if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)) raw = 'https://' + raw;
+    var url;
+    try { url = new URL(raw); } catch (e) { return null; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    if (url.port && url.port !== '80' && url.port !== '443') return null;
+    var host = url.hostname.toLowerCase();
+    var parts = url.pathname.split('/').filter(Boolean);
+    var id = null;
+    if (YT_SHORT_HOSTS.indexOf(host) >= 0) {
+      if (parts.length !== 1) return null;
+      id = parts[0];
+    } else if (YT_HOSTS.indexOf(host) >= 0) {
+      if (parts.length === 1 && parts[0] === 'watch') id = url.searchParams.get('v');
+      else if (parts.length === 2 && ['shorts', 'embed', 'live', 'v'].indexOf(parts[0]) >= 0) id = parts[1];
+      else return null;
+    } else return null;
+    try { id = decodeURIComponent(String(id || '')); } catch (e) { return null; }
+    if (!YT_ID_RE.test(id)) return null;
+    return {
+      videoId: id,
+      startSeconds: ytStartParam(url.searchParams.get('t') || url.searchParams.get('start'))
+    };
+  }
+  function soundtrackNum(v) {
+    if (v == null || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : NaN;
+  }
+  /* Mesma validação do servidor (que revalida tudo ao salvar). */
+  function parseSoundtrackInput(input) {
+    if (input == null || input === '') return { soundtrack: null, error: '' };
+    var source = typeof input === 'string' ? { url: input } : input;
+    if (!isObj(source)) return { soundtrack: null, error: SOUNDTRACK_ERROR };
+    var rawUrl = str(source.url || source.link);
+    var rawId = str(source.videoId);
+    if (!rawUrl && !rawId) return { soundtrack: null, error: '' };
+    var parsed = rawUrl ? parseYouTubeLink(rawUrl) : null;
+    var videoId = parsed ? parsed.videoId : (YT_ID_RE.test(rawId) ? rawId : null);
+    if (!videoId || (rawId && rawId !== videoId)) return { soundtrack: null, error: SOUNDTRACK_ERROR };
+    var startRaw = soundtrackNum(source.startSeconds != null ? source.startSeconds : source.start);
+    var startSeconds = startRaw == null ? ((parsed && parsed.startSeconds) || 0) : startRaw;
+    if (!Number.isInteger(startSeconds) || startSeconds < 0 || startSeconds > 86400) {
+      return { soundtrack: null, error: 'O início da música precisa ser um número de segundos entre 0 e 86400.' };
+    }
+    var endRaw = soundtrackNum(source.endSeconds != null ? source.endSeconds : source.end);
+    var endSeconds = (endRaw == null || endRaw === 0) ? null : endRaw;
+    if (endSeconds != null && (!Number.isInteger(endSeconds) || endSeconds <= startSeconds || endSeconds > 86400)) {
+      return { soundtrack: null, error: 'O fim da música precisa ser maior que o início, em segundos, ou ficar vazio.' };
+    }
+    var volumeRaw = soundtrackNum(source.volume);
+    var volume = volumeRaw == null ? 70 : volumeRaw;
+    if (!Number.isInteger(volume) || volume < 0 || volume > 100) {
+      return { soundtrack: null, error: 'O volume da música precisa ficar entre 0 e 100.' };
+    }
+    return {
+      soundtrack: {
+        videoId: videoId,
+        url: 'https://www.youtube.com/watch?v=' + videoId,
+        title: str(source.title).slice(0, 120) || 'Música da edição',
+        startSeconds: startSeconds,
+        endSeconds: endSeconds,
+        volume: volume,
+        loop: source.loop === true || source.loop === 'true' || source.loop === 1 || source.loop === '1'
+      },
+      error: ''
+    };
+  }
+  function normSoundtrack(value) { return parseSoundtrackInput(value).soundtrack; }
+  function soundtrackOf(issue) {
+    if (!isObj(issue)) return null;
+    return normSoundtrack(issue.soundtrack) ||
+      normSoundtrack(isObj(issue.editorial) ? issue.editorial.soundtrack : null);
+  }
+  function youtubeEmbedUrl(st, autoplay) {
+    var params = [
+      'enablejsapi=1', 'rel=0', 'playsinline=1', 'controls=1', 'iv_load_policy=3',
+      'autoplay=' + (autoplay ? '1' : '0')
+    ];
+    if (st.startSeconds > 0) params.push('start=' + st.startSeconds);
+    if (st.endSeconds != null) params.push('end=' + st.endSeconds);
+    if (st.loop && st.endSeconds == null) params.push('loop=1', 'playlist=' + st.videoId);
+    try {
+      if (/^https?:$/.test(window.location.protocol)) {
+        params.push('origin=' + encodeURIComponent(window.location.origin));
+      }
+    } catch (e) { /* sem origin, o player oficial continua funcionando */ }
+    return 'https://www.youtube-nocookie.com/embed/' + st.videoId + '?' + params.join('&');
+  }
+
+  var soundtrackSeq = 0;
+  /* Monta o cantinho da trilha dentro de hostEl. opts: { autoplay, note }.
+     Se o YouTube falhar ou bloquear, mostra aviso bonito e quem chamou segue. */
+  function mountSoundtrackPlayer(hostEl, soundtrack, opts) {
+    opts = isObj(opts) ? opts : {};
+    var st = normSoundtrack(soundtrack);
+    if (!hostEl || !st) return null;
+    var uid = 'sp-yt-' + (++soundtrackSeq);
+    hostEl.innerHTML =
+      '<div class="ar-soundtrack" data-ar-soundtrack>' +
+      '<p class="ar-soundtrack-head"><span class="ar-soundtrack-note" aria-hidden="true">♪</span>' +
+      '<span class="ar-soundtrack-titles"><b>Trilha da arena</b>' +
+      '<small>' + esc(st.title) + '</small>' +
+      (opts.note ? '<small class="ar-soundtrack-from">' + esc(opts.note) + '</small>' : '') +
+      '</span></p>' +
+      '<div class="ar-soundtrack-frame">' +
+      '<iframe id="' + uid + '" title="Tocador do YouTube: ' + esc(st.title) + '"' +
+      ' src="' + esc(youtubeEmbedUrl(st, !!opts.autoplay)) + '"' +
+      ' width="200" height="200" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"' +
+      ' allow="autoplay; encrypted-media" allowfullscreen></iframe></div>' +
+      '<div class="ar-soundtrack-controls">' +
+      '<button type="button" class="ar-soundtrack-btn" data-st-toggle aria-pressed="false">Pausar</button>' +
+      '<button type="button" class="ar-soundtrack-btn" data-st-mute aria-pressed="false">Silenciar</button>' +
+      '<label class="ar-soundtrack-volume"><span>Volume</span>' +
+      '<input type="range" min="0" max="100" step="1" value="' + st.volume + '" data-st-volume' +
+      ' aria-label="Volume da música"></label></div>' +
+      '<p class="ar-soundtrack-status" role="status" aria-live="polite" data-st-status>' +
+      (opts.autoplay ? 'Carregando a música no tocador oficial do YouTube…' : 'Toque em tocar para ouvir o teste.') + '</p>' +
+      '<p class="ar-soundtrack-fallback" data-st-fallback hidden>' +
+      'A música não carregou aqui (o YouTube pode ter bloqueado a incorporação). ' +
+      'O Jornal continua normal, sem travar. ' +
+      '<a href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer">Abrir no YouTube</a></p>' +
+      '</div>';
+    var frame = hostEl.querySelector('iframe');
+    var toggleBtn = hostEl.querySelector('[data-st-toggle]');
+    var muteBtn = hostEl.querySelector('[data-st-mute]');
+    var volumeInput = hostEl.querySelector('[data-st-volume]');
+    var statusEl = hostEl.querySelector('[data-st-status]');
+    var fallbackEl = hostEl.querySelector('[data-st-fallback]');
+    var destroyed = false, ready = false, playing = false, ended = false, muted = false;
+    var heardFromPlayer = false;
+    function command(func, args) {
+      if (destroyed || !frame.contentWindow) return;
+      try {
+        frame.contentWindow.postMessage(JSON.stringify({
+          event: 'command', func: func, args: args || [], id: uid
+        }), 'https://www.youtube-nocookie.com');
+      } catch (e) { /* player bloqueado: o aviso cuida disso */ }
+    }
+    function setStatus(msg) { if (statusEl) statusEl.textContent = msg; }
+    function paintToggle() {
+      toggleBtn.textContent = ended ? 'Tocar de novo' : (playing ? 'Pausar' : 'Tocar');
+      toggleBtn.setAttribute('aria-pressed', String(!playing && !ended));
+    }
+    function showFallback() {
+      if (destroyed) return;
+      fallbackEl.hidden = false;
+      setStatus('Sem música desta vez, mas a retrospectiva segue firme.');
+    }
+    function onMessage(ev) {
+      if (destroyed) return;
+      if (ev.origin !== 'https://www.youtube-nocookie.com' && ev.origin !== 'https://www.youtube.com') return;
+      if (ev.source !== frame.contentWindow) return;
+      var data = ev.data;
+      if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { return; } }
+      if (!isObj(data)) return;
+      heardFromPlayer = true;
+      if (data.event === 'onReady' || data.event === 'initialDelivery') {
+        if (!ready) {
+          ready = true;
+          command('setVolume', [st.volume]);
+          if (opts.autoplay) command('playVideo');
+        }
+      } else if (data.event === 'onStateChange') {
+        var stateCode = Number(data.info);
+        if (stateCode === 1) { playing = true; ended = false; fallbackEl.hidden = true; setStatus('Tocando: ' + st.title); }
+        else if (stateCode === 2) { playing = false; setStatus('Música pausada.'); }
+        else if (stateCode === 0) {
+          playing = false;
+          if (st.loop) { command('seekTo', [st.startSeconds, true]); command('playVideo'); }
+          else { ended = true; setStatus('A música terminou.'); }
+        }
+        paintToggle();
+      } else if (data.event === 'onError') {
+        playing = false; paintToggle(); showFallback();
+      }
+    }
+    window.addEventListener('message', onMessage);
+    frame.addEventListener('load', function () {
+      try {
+        frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: uid }),
+          'https://www.youtube-nocookie.com');
+      } catch (e) { /* idem */ }
+    });
+    frame.addEventListener('error', showFallback);
+    /* Sem resposta do player em 9s, avisa sem esconder o tocador oficial. */
+    var watchdog = setTimeout(function () { if (!heardFromPlayer && !playing) showFallback(); }, 9000);
+    toggleBtn.addEventListener('click', function () {
+      if (ended) { ended = false; command('seekTo', [st.startSeconds, true]); command('playVideo'); playing = true; }
+      else if (playing) { command('pauseVideo'); playing = false; setStatus('Música pausada.'); }
+      else { command('playVideo'); playing = true; setStatus('Tocando: ' + st.title); }
+      paintToggle();
+    });
+    muteBtn.addEventListener('click', function () {
+      muted = !muted;
+      command(muted ? 'mute' : 'unMute');
+      muteBtn.textContent = muted ? 'Ativar som' : 'Silenciar';
+      muteBtn.setAttribute('aria-pressed', String(muted));
+    });
+    volumeInput.addEventListener('input', function () {
+      var v = Math.max(0, Math.min(100, Number(volumeInput.value) || 0));
+      command('setVolume', [v]);
+      if (v > 0 && muted) { muted = false; command('unMute'); muteBtn.textContent = 'Silenciar'; muteBtn.setAttribute('aria-pressed', 'false'); }
+    });
+    paintToggle();
+    if (!opts.autoplay) { playing = false; paintToggle(); }
+    return {
+      soundtrack: st,
+      pause: function () { command('pauseVideo'); playing = false; paintToggle(); },
+      destroy: function () {
+        destroyed = true;
+        clearTimeout(watchdog);
+        window.removeEventListener('message', onMessage);
+        command('pauseVideo');
+        hostEl.innerHTML = '';
+      }
+    };
+  }
+
+  /* ------------------------------------------------- origem para o botão sair
+     Guarda de onde a pessoa abriu o Jornal (tela ativa ao tocar em Abrir),
+     para sair voltar para lá, e não sempre para o início. */
+  var JOURNAL_ORIGIN_KEY = 'sp7-journal-origin';
+  function journalOriginStore() {
+    try { return window.sessionStorage; } catch (e) { return null; }
+  }
+  function rememberJournalOrigin(page) {
+    var name = str(page).replace(/^page-/, '');
+    if (!name || name === 'journal' || name === 'member-journal') return;
+    var store = journalOriginStore();
+    if (store) { try { store.setItem(JOURNAL_ORIGIN_KEY, name); } catch (e) { /* sem storage, usa o padrão */ } }
+  }
+  function readJournalOrigin() {
+    var store = journalOriginStore();
+    var name = '';
+    if (store) { try { name = str(store.getItem(JOURNAL_ORIGIN_KEY)); } catch (e) { name = ''; } }
+    return /^[a-z0-9-]+$/.test(name) && name !== 'journal' && name !== 'member-journal' ? name : '';
+  }
+  var originWatcherInstalled = false;
+  function installJournalOriginWatcher() {
+    if (originWatcherInstalled || typeof document === 'undefined') return;
+    originWatcherInstalled = true;
+    document.addEventListener('click', function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest('[data-sp-route],[data-page]') : null;
+      if (!t) return;
+      var target = t.getAttribute('data-sp-route') || t.getAttribute('data-page') || '';
+      if (target === 'journal' || target === 'member-journal') {
+        var active = document.querySelector('.page.active');
+        if (active && active.id) rememberJournalOrigin(active.id);
+      } else if (target) {
+        rememberJournalOrigin(target);
+      }
+    }, true);
+  }
+  installJournalOriginWatcher();
+
   /* ------------------------------------------------------------- normalizar */
   function normBrawler(b) {
     if (!b) return null;
@@ -198,6 +478,8 @@
       heroBrawler: normBrawler(issue.heroBrawler),
       memberName: str(issue.memberName || (issue.member && (issue.member.name || issue.member.displayName)) || (memberItem && memberItem.name)),
       chapters: chapters,
+      soundtrack: soundtrackOf(issue),
+      soundtrackNote: str(issue.soundtrackNote),
       receipt: issue.receipt,
       raw: issue
     };
@@ -924,12 +1206,18 @@
         '</li>';
     }).join('');
 
+    var soundtrack = issue.soundtrack;
+    var soundtrackNote = issue.soundtrackNote ||
+      (mode === 'personal' && soundtrack ? 'Música da edição publicada mais recente.' : '');
+    var gateOpen = !soundtrack || !!options.embedded;
     host.innerHTML =
       '<section class="arena-replay' + (options.embedded ? ' arena-replay--embedded' : '') +
+      (soundtrack ? ' has-soundtrack' : '') +
       '" data-mode="' + mode + '" aria-label="' + esc(issue.title) + '">' +
       '<div class="ar-shell">' +
       '<aside class="ar-index" data-ar-index aria-label="Índice de capítulos">' +
       '<p class="ar-index-brand">STAR PARK<span>ARENA REPLAY</span></p>' +
+      '<p class="ar-index-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4zM4 11h3v3H4zM4 17h3v3H4zM10 6h10v2H10zM10 12h10v2H10zM10 18h10v2H10z"/></svg>Capítulos</p>' +
       (issue.period ? '<p class="ar-index-period">Semana de ' + esc(issue.period) + '</p>' : '') +
       '<ol class="ar-index-list">' + indexItems + '</ol>' +
       '<button type="button" class="ar-index-receipt-btn" data-ar-receipt aria-expanded="false">Recibo da Arena</button>' +
@@ -941,7 +1229,8 @@
       '<div class="ar-topbar">' +
       '<span class="ar-topbar-brand">ARENA <b>REPLAY</b></span>' +
       '<span class="ar-topbar-actions">' +
-      '<button type="button" class="ar-icon-btn ar-only-compact" data-ar-index-toggle aria-label="Abrir índice de capítulos" aria-expanded="false">☰</button>' +
+      '<button type="button" class="ar-icon-btn ar-chapters-btn ar-only-compact" data-ar-index-toggle aria-label="Abrir capítulos da retrospectiva" aria-expanded="false">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4zM4 11h3v3H4zM4 17h3v3H4zM10 6h10v2H10zM10 12h10v2H10zM10 18h10v2H10z"/></svg><span>Capítulos</span></button>' +
       '<button type="button" class="ar-icon-btn" data-ar-receipt aria-label="Abrir Recibo da Arena" aria-expanded="false">▤</button>' +
       '<button type="button" class="ar-icon-btn" data-ar-list aria-label="Ver alternativa em lista de texto" aria-expanded="false">☷</button>' +
       '<button type="button" class="ar-icon-btn" data-ar-share-open aria-label="Compartilhar este capítulo">↗</button>' +
@@ -959,6 +1248,17 @@
       '<button type="button" class="ar-nav-btn" data-ar-next aria-label="Próximo capítulo">›</button>' +
       '</div>' +
       '<p class="ar-paused-badge" data-ar-paused hidden>Pausado</p>' +
+      (soundtrack && !options.embedded
+        ? '<div class="ar-open-gate" data-ar-open-gate role="dialog" aria-label="Abrir a retrospectiva">' +
+          '<p class="ar-open-gate-brand">STAR PARK<span>ARENA REPLAY</span></p>' +
+          '<p class="ar-open-gate-title">' + esc(issue.title) + '</p>' +
+          '<p class="ar-open-gate-music">♪ ' + esc(soundtrack.title) +
+          (soundtrackNote ? '<small>' + esc(soundtrackNote) + '</small>' : '') + '</p>' +
+          '<button type="button" class="ar-btn ar-open-gate-btn" data-ar-open>▶ Abrir a retrospectiva</button>' +
+          '<button type="button" class="ar-btn ar-btn--ghost ar-open-gate-btn" data-ar-open-quiet>Abrir sem música</button>' +
+          '<p class="ar-open-gate-hint">A música toca no tocador oficial do YouTube, visível no cantinho da arena. Dá para pausar, silenciar e ajustar o volume.</p>' +
+          '<button type="button" class="ar-open-gate-back" data-ar-exit>Voltar</button></div>'
+        : '') +
       '<p class="ar-sr-only" role="status" aria-live="polite" data-ar-live></p>' +
       '<div class="ar-sheet ar-receipt" data-ar-receipt-panel hidden role="dialog" aria-label="Recibo da Arena">' +
       '<div class="ar-receipt-paper"><p class="ar-receipt-head">STAR PARK<span>RECIBO DA ARENA</span></p>' +
@@ -985,6 +1285,7 @@
       '<button type="button" class="ar-btn" data-ar-copy-all>Copiar resumo para WhatsApp</button>' +
       '<button type="button" class="ar-btn ar-btn--ghost" data-ar-list-close>Voltar ao palco</button>' +
       '</div>' +
+      (soundtrack ? '<div class="ar-soundtrack-dock" data-ar-soundtrack-dock></div>' : '') +
       '</div></div></section>';
 
     var root = host.querySelector('.arena-replay');
@@ -1020,10 +1321,58 @@
     });
 
     var state = {
-      index: 0, revealed: {}, paused: reducedMotion(), holdPaused: false,
+      index: 0, revealed: {}, paused: reducedMotion() || !gateOpen, holdPaused: false,
       elapsed: 0, timer: null, format: '9x16', destroyed: false,
       onNavigateChapter: typeof options.onNavigateChapter === 'function' ? options.onNavigateChapter : null
     };
+    var soundtrackDock = host.querySelector('[data-ar-soundtrack-dock]');
+    var soundtrackPlayer = null;
+    function startSoundtrack(autoplay) {
+      if (!soundtrack || !soundtrackDock || soundtrackPlayer) return;
+      if (options.embedded) {
+        soundtrackDock.innerHTML = '<p class="ar-soundtrack-preview-note">♪ ' +
+          esc(soundtrack.title) + '<small>Na edição publicada, a música toca no tocador oficial do YouTube após abrir a retrospectiva. Teste no editor, antes de publicar.</small></p>';
+        return;
+      }
+      soundtrackPlayer = mountSoundtrackPlayer(soundtrackDock, soundtrack, {
+        autoplay: !!autoplay, note: soundtrackNote
+      });
+    }
+    if (options.embedded) startSoundtrack(false);
+    function openGate(withMusic) {
+      if (gateOpen) return;
+      gateOpen = true;
+      var gate = host.querySelector('[data-ar-open-gate]');
+      if (gate) gate.remove();
+      if (withMusic) startSoundtrack(true);
+      else if (soundtrackDock) {
+        soundtrackDock.innerHTML = '<button type="button" class="ar-soundtrack-wake" data-ar-soundtrack-wake>' +
+          '♪ Tocar a música da edição: ' + esc(soundtrack.title) + '</button>';
+      }
+      if (!reducedMotion()) setPaused(false, false);
+      stage.focus({ preventScroll: true });
+    }
+    function exitReplay() {
+      if (soundtrackPlayer) { soundtrackPlayer.destroy(); soundtrackPlayer = null; }
+      var origin = str(options.origin || options.returnTo || options.fromPage).replace(/^page-/, '');
+      if (!/^[a-z0-9-]+$/.test(origin) || origin === 'journal' || origin === 'member-journal') {
+        origin = readJournalOrigin();
+      }
+      if (!origin) origin = mode === 'personal' ? 'member-home' : 'home';
+      try {
+        document.dispatchEvent(new CustomEvent('starpark:journal-exit', {
+          detail: { origin: origin, mode: mode }
+        }));
+      } catch (e) { /* evento é cortesia para o coordenador */ }
+      if (typeof options.onExit === 'function') {
+        try { options.onExit(origin); return; } catch (e) { /* cai para a navegação padrão */ }
+      }
+      document.body.classList.remove('sp7-replay-active');
+      var target = document.querySelector('.nav-item[data-page="' + origin + '"]') ||
+        document.querySelector('[data-sp-route="' + origin + '"]') ||
+        document.querySelector('.nav-item[data-page="home"]');
+      if (target) target.click();
+    }
     function sheetOpen() {
       return !receiptPanel.hidden || !sharePanel.hidden || !listPanel.hidden ||
         root.classList.contains('is-index-open');
@@ -1031,7 +1380,7 @@
     function isSpotlight(i) { return scenes[i] && scenes[i].hasAttribute('data-spotlight'); }
     function awaitingReveal() { return isSpotlight(state.index) && !state.revealed[state.index]; }
     function autoplayBlocked() {
-      return state.paused || state.holdPaused || sheetOpen() || awaitingReveal() ||
+      return !gateOpen || state.paused || state.holdPaused || sheetOpen() || awaitingReveal() ||
         document.hidden || state.index >= total - 1;
     }
     function paintProgress() {
@@ -1206,12 +1555,10 @@
         stage.focus({ preventScroll: true });
         return;
       }
-      if (t.closest('[data-ar-exit]')) {
-        document.body.classList.remove('sp7-replay-active');
-        var home = document.querySelector('.nav-item[data-page="home"]');
-        if (home) home.click();
-        return;
-      }
+      if (t.closest('[data-ar-open]')) { openGate(true); return; }
+      if (t.closest('[data-ar-open-quiet]')) { openGate(false); return; }
+      if (t.closest('[data-ar-soundtrack-wake]')) { startSoundtrack(true); return; }
+      if (t.closest('[data-ar-exit]')) { exitReplay(); return; }
       if (t.closest('[data-ar-reveal]')) { reveal(); return; }
       var flip = t.closest('[data-ar-flip]');
       if (flip) {
@@ -1259,7 +1606,8 @@
         return;
       }
       /* toque no palco: esquerda volta, resto avança; interativos não avançam */
-      if (t.closest('button, a, input, select, textarea, [data-ar-track], .ar-sheet')) return;
+      if (t.closest('button, a, input, select, textarea, [data-ar-track], .ar-sheet, .ar-soundtrack-dock')) return;
+      if (!gateOpen) return;
       if (!stage.contains(t) || sheetOpen()) return;
       if (suppressClick) return;
       var rect = stage.getBoundingClientRect();
@@ -1334,9 +1682,16 @@
       goTo: function (i) { goTo(i); },
       next: next, prev: prev,
       getIndex: function () { return state.index; },
+      open: function (withMusic) { openGate(withMusic !== false); },
+      exit: exitReplay,
       destroy: function () { destroy(host); }
     };
-    mounts.set(host, { ac: ac, state: state, api: api });
+    mounts.set(host, {
+      ac: ac, state: state, api: api,
+      cleanup: function () {
+        if (soundtrackPlayer) { soundtrackPlayer.destroy(); soundtrackPlayer = null; }
+      }
+    });
     return api;
   }
 
@@ -1447,6 +1802,31 @@
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
       '<label class="ae-field"><span>Brawler da capa</span>' +
       '<select data-ae-cover>' + coverOptions() + '</select></label>' +
+      '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
+      '<legend>♪ Música da edição (YouTube)</legend>' +
+      '<p class="ae-soundtrack-hint">Cole o link do YouTube. A música toca no tocador oficial, visível, quando a pessoa abre a retrospectiva. Nada é baixado. Deixe o link vazio para a edição ficar sem música.</p>' +
+      '<label class="ae-field"><span>Link do YouTube</span>' +
+      '<input type="url" data-ae-st-url maxlength="500" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Cole o link do YouTube"></label>' +
+      '<label class="ae-field"><span>Título da música (como aparece no Jornal)</span>' +
+      '<input type="text" data-ae-st-title maxlength="120" placeholder="Música da edição"></label>' +
+      '<div class="ae-soundtrack-grid">' +
+      '<label class="ae-field"><span>Início (segundos)</span>' +
+      '<input type="number" data-ae-st-start min="0" max="86400" step="1" inputmode="numeric" placeholder="0"></label>' +
+      '<label class="ae-field"><span>Fim (segundos, opcional)</span>' +
+      '<input type="number" data-ae-st-end min="0" max="86400" step="1" inputmode="numeric" placeholder="até o fim"></label>' +
+      '<label class="ae-field"><span>Volume inicial (0 a 100)</span>' +
+      '<span class="ae-soundtrack-volume"><input type="range" data-ae-st-volume min="0" max="100" step="1" value="70" aria-label="Volume inicial da música">' +
+      '<output data-ae-st-volume-out>70</output></span></label>' +
+      '<label class="ae-check ae-soundtrack-loop"><input type="checkbox" data-ae-st-loop>' +
+      '<span class="ae-check-box" aria-hidden="true"></span><span>Repetir a música</span></label>' +
+      '</div>' +
+      '<p class="ae-soundtrack-error" role="alert" data-ae-st-error hidden></p>' +
+      '<div class="ae-soundtrack-actions">' +
+      '<button type="button" class="ae-btn" data-ae-st-test>▶ Testar música</button>' +
+      '<button type="button" class="ae-btn ae-btn--ghost" data-ae-st-remove>Remover música</button>' +
+      '</div>' +
+      '<div class="ae-soundtrack-test" data-ae-st-test-host></div>' +
+      '</fieldset>' +
       (isObj(options.suggested)
         ? '<button type="button" class="ae-btn ae-btn--ghost" data-ae-suggested>Usar a sugestão da arena</button>' : '') +
       archiveOptions() +
@@ -1474,6 +1854,48 @@
     var previewApi = null;
     var previewTimer = null;
     var destroyed = false;
+    var soundtrackTestPlayer = null;
+    var stUrl = host.querySelector('[data-ae-st-url]');
+    var stTitle = host.querySelector('[data-ae-st-title]');
+    var stStart = host.querySelector('[data-ae-st-start]');
+    var stEnd = host.querySelector('[data-ae-st-end]');
+    var stVolume = host.querySelector('[data-ae-st-volume]');
+    var stVolumeOut = host.querySelector('[data-ae-st-volume-out]');
+    var stLoop = host.querySelector('[data-ae-st-loop]');
+    var stError = host.querySelector('[data-ae-st-error]');
+    var stTestHost = host.querySelector('[data-ae-st-test-host]');
+    function fillSoundtrackFields(st) {
+      st = normSoundtrack(st);
+      stUrl.value = st ? st.url : '';
+      stTitle.value = st ? st.title : '';
+      stStart.value = st && st.startSeconds ? String(st.startSeconds) : '';
+      stEnd.value = st && st.endSeconds != null ? String(st.endSeconds) : '';
+      stVolume.value = String(st ? st.volume : 70);
+      stVolumeOut.textContent = stVolume.value;
+      stLoop.checked = !!(st && st.loop);
+      stError.hidden = true;
+      stError.textContent = '';
+    }
+    function readSoundtrack() {
+      return parseSoundtrackInput({
+        url: stUrl.value,
+        title: stTitle.value,
+        startSeconds: stStart.value === '' ? null : Number(stStart.value),
+        endSeconds: stEnd.value === '' ? null : Number(stEnd.value),
+        volume: Number(stVolume.value),
+        loop: stLoop.checked
+      });
+    }
+    function showSoundtrackError(msg) {
+      stError.textContent = msg || '';
+      stError.hidden = !msg;
+      if (msg) status(msg);
+    }
+    function stopSoundtrackTest() {
+      if (soundtrackTestPlayer) { soundtrackTestPlayer.destroy(); soundtrackTestPlayer = null; }
+      if (stTestHost) stTestHost.innerHTML = '';
+    }
+    fillSoundtrackFields(soundtrackOf(draft));
 
     function status(msg) { statusEl.textContent = msg || ''; }
     function editorialIssue() {
@@ -1492,6 +1914,9 @@
           : (isObj(draft.heroBrawler) && heroName() === cover ? clone(draft.heroBrawler) : { name: cover });
       } else out.heroBrawler = null;
       out.chapters = draft.chapters.map(function (ch) { return clone(ch); });
+      var parsedSt = readSoundtrack();
+      out.soundtrack = parsedSt.error ? null : parsedSt.soundtrack;
+      out.soundtrackError = parsedSt.error || '';
       return out;
     }
     function renderChapters() {
@@ -1516,6 +1941,7 @@
       previewTimer = setTimeout(function () { refreshPreview(false); }, 450);
     }
     function validate(issue) {
+      if (issue.soundtrackError) return issue.soundtrackError;
       if (!issue.title) return 'Dê um título para a edição antes de salvar.';
       var enabled = issue.chapters.filter(function (c) { return c.enabled !== false; });
       if (!enabled.length) return 'Ligue pelo menos um capítulo para a edição existir.';
@@ -1529,14 +1955,18 @@
       var problem = validate(issue);
       if (problem) {
         status(problem);
-        if (!issue.title) host.querySelector('[data-ae-issue-title]').focus();
+        showSoundtrackError(issue.soundtrackError || '');
+        if (issue.soundtrackError) stUrl.focus();
+        else if (!issue.title) host.querySelector('[data-ae-issue-title]').focus();
         return;
       }
+      delete issue.soundtrackError;
       var editorial = clone(issue);
       editorial.editorial = {
         status: statusName,
         season: seasonLabel || null,
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        soundtrack: issue.soundtrack || null
       };
       if (typeof options.onSave === 'function') {
         var result;
@@ -1559,6 +1989,9 @@
       draft.chapters.forEach(function (ch) { currentById[ch.id] = ch; });
       draft.title = incoming.title || draft.title;
       draft.subtitle = incoming.subtitle || draft.subtitle;
+      draft.soundtrack = soundtrackOf(incoming);
+      stopSoundtrackTest();
+      fillSoundtrackFields(draft.soundtrack);
       if (incoming.heroBrawler) draft.heroBrawler = incoming.heroBrawler;
       if (Array.isArray(incoming.chapters) && incoming.chapters.length) {
         draft.chapters = incoming.chapters.map(function (ch, i) {
@@ -1596,6 +2029,11 @@
       if (t.closest('[data-ae-issue-title],[data-ae-issue-subtitle],[data-ae-start],[data-ae-end]')) {
         schedulePreview();
       }
+      if (t.closest('[data-ae-soundtrack]')) {
+        if (t === stVolume) stVolumeOut.textContent = stVolume.value;
+        showSoundtrackError('');
+        schedulePreview();
+      }
     }, sig);
     root.addEventListener('change', function (ev) {
       var t = ev.target;
@@ -1627,6 +2065,27 @@
           (t.closest('[data-ae-up]') ? '[data-ae-up]' : '[data-ae-down]'));
         if (moved && !moved.disabled) moved.focus();
         status('Capítulo movido para a posição ' + (j + 1) + '.');
+        return;
+      }
+      if (t.closest('[data-ae-st-test]')) {
+        var parsedTest = readSoundtrack();
+        if (parsedTest.error) { showSoundtrackError(parsedTest.error); stUrl.focus(); return; }
+        if (!parsedTest.soundtrack) {
+          showSoundtrackError('Cole um link do YouTube para testar a música, ou deixe vazio para a edição ficar sem música.');
+          stUrl.focus();
+          return;
+        }
+        showSoundtrackError('');
+        stopSoundtrackTest();
+        soundtrackTestPlayer = mountSoundtrackPlayer(stTestHost, parsedTest.soundtrack, { autoplay: true });
+        status('Testando no tocador oficial do YouTube. Confira início, fim e volume antes de publicar.');
+        return;
+      }
+      if (t.closest('[data-ae-st-remove]')) {
+        stopSoundtrackTest();
+        fillSoundtrackFields(null);
+        schedulePreview();
+        status('Música removida desta edição.');
         return;
       }
       if (t.closest('[data-ae-preview-btn]')) { refreshPreview(true); return; }
@@ -1664,6 +2123,7 @@
       cleanup: function () {
         destroyed = true;
         clearTimeout(previewTimer);
+        stopSoundtrackTest();
         destroy(previewHost);
       },
       api: api
@@ -1677,6 +2137,7 @@
     if (m) {
       m.state.destroyed = true;
       clearInterval(m.state.timer);
+      if (m.cleanup) m.cleanup();
       if (m.ac) m.ac.abort();
       mounts.delete(host);
     }
@@ -1692,6 +2153,9 @@
   window.StarParkJournalReplay = {
     mount: mount,
     mountEditor: mountEditor,
-    destroy: destroy
+    destroy: destroy,
+    parseYouTubeLink: parseYouTubeLink,
+    parseSoundtrackInput: parseSoundtrackInput,
+    rememberJournalOrigin: rememberJournalOrigin
   };
 })();

@@ -220,12 +220,15 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
       const hasMember = Boolean(window.starParkHasRole?.('MEMBER'));
       const hasAdmin = Boolean(window.starParkHasRole?.('ADMIN'));
       const area = window.starParkCurrentArea?.() || 'public';
-      const buttons = [{id:'public',label:'PÚBLICO',symbol:'⌂'}];
-      if (hasMember) buttons.push({id:'member',label:'MEMBRO',symbol:'♟'});
-      if (hasAdmin) buttons.push({id:'admin',label:'ADMIN',symbol:'⚙'});
-      host.innerHTML = buttons.map(item => `<button type="button" class="sp-workspace-button ${area===item.id?'active':''}" data-sp-workspace="${item.id}" aria-pressed="${area===item.id}"><span>${item.symbol}</span>${item.label}</button>`).join('');
+      const buttons = [{id:'public',label:'PÚBLICO',aria:'Área pública'}];
+      if (hasMember) buttons.push({id:'member',label:'MEMBRO',aria:'Área dos membros'});
+      if (hasAdmin) buttons.push({id:'admin',label:'ADMIN',aria:'Área administrativa'});
+      host.dataset.count = String(buttons.length);
+      host.setAttribute('role','group'); host.setAttribute('aria-label','Escolher área');
+      host.innerHTML = buttons.map(item => `<button type="button" class="sp-workspace-button ${area===item.id?'active':''}" data-sp-workspace="${item.id}" aria-pressed="${area===item.id}" aria-label="${item.aria}"${area===item.id?' aria-current="true"':''}><span class="nav-icon" data-workspace-icon="${item.id}" aria-hidden="true"></span>${item.label}</button>`).join('');
+      window.dispatchEvent(new Event('starpark:nav-icons'));
     };
-    host.addEventListener('click', event => { const button = event.target.closest('[data-sp-workspace]'); if (!button) return; window.starParkSelectWorkspace?.(button.dataset.spWorkspace); render(); });
+    host.addEventListener('click', event => { const button = event.target.closest('[data-sp-workspace]'); if (!button) return; event.stopPropagation(); window.starParkSelectWorkspace?.(button.dataset.spWorkspace); render(); });
     window.addEventListener('starpark:auth-change', render);
     render();
   }

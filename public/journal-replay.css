@@ -2045,3 +2045,471 @@ body.sp7-replay-active .sp7-journal-host{height:100dvh;min-height:100dvh;margin:
 .arena-replay .ar-body--personal-collection .ar-title{font-size:clamp(34px,10cqw,54px)}
 .arena-replay .ar-body--personal-collection .ar-value{font-size:clamp(48px,14cqw,76px)}
 .arena-replay .ar-body--personal-collection .ar-stamp{font-size:9px;padding:5px 9px}
+
+/* ==========================================================================
+   7.2.0: música do Jornal (YouTube oficial) + correções do palco
+   ========================================================================== */
+
+/* carregamento claro e legível (nada de tela quase preta com texto escuro) */
+.sp7-journal-host .sp7-journal-loading,
+.sp7-journal-host .sp7-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  min-height: min(72dvh, 640px);
+  margin: 16px;
+  padding: 40px 24px;
+  background:
+    radial-gradient(circle, rgba(25, 167, 224, .35) 2.5px, transparent 3px) 0 0 / 28px 28px,
+    #dff3fd;
+  color: #0a1f3d;
+  border: 4px solid #0a1f3d;
+  border-radius: 26px;
+  box-shadow: 8px 8px 0 rgba(10, 31, 61, .35);
+  font-family: "Space Grotesk", "DM Sans", system-ui, sans-serif;
+  font-size: clamp(18px, 4.5vw, 24px);
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+.sp7-journal-host .sp7-journal-loading::before {
+  content: "★";
+  display: grid;
+  place-items: center;
+  width: 72px; height: 72px;
+  background: #ffc91f;
+  color: #0a1f3d;
+  border: 4px solid #0a1f3d;
+  border-radius: 50%;
+  box-shadow: 5px 5px 0 #0a1f3d;
+  font-size: 38px;
+  line-height: 1;
+  animation: ar-loading-bounce 1s ease-in-out infinite alternate;
+}
+@keyframes ar-loading-bounce {
+  from { transform: translateY(0) rotate(-6deg); }
+  to { transform: translateY(-10px) rotate(6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp7-journal-host .sp7-journal-loading::before { animation: none; }
+}
+
+/* progresso e setas sempre dentro do palco, com respiro para a sombra dura */
+.arena-replay .ar-progress {
+  top: max(8px, env(safe-area-inset-top));
+  left: 16px; right: 16px;
+  height: 40px;
+  box-sizing: border-box;
+}
+.arena-replay .ar-segment { min-width: 0; height: 40px; }
+.arena-replay .ar-segment-fill { max-width: 100%; }
+.arena-replay .ar-topbar {
+  top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+  left: 16px; right: 16px;
+  box-sizing: border-box;
+}
+.arena-replay .ar-topbar-actions { flex: 0 0 auto; align-items: center; }
+.arena-replay .ar-controls {
+  left: 16px; right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+.arena-replay .ar-nav-btn { flex: 0 0 auto; }
+.arena-replay .ar-counter { flex: 0 1 auto; white-space: nowrap; }
+.arena-replay .ar-edge {
+  display: grid; place-items: center;
+  width: 34px; height: 54px;
+  background: rgba(10, 31, 61, .55);
+  border: 2px solid rgba(255, 255, 255, .65);
+  border-radius: 999px;
+  font-size: 30px;
+  color: #fff;
+}
+.arena-replay .ar-edge--prev { left: 8px; }
+.arena-replay .ar-edge--next { right: 8px; }
+
+/* capítulos: rótulo e ícone próprios, sem cara de menu principal */
+.arena-replay .ar-chapters-btn {
+  width: auto;
+  min-width: 44px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--ar-font-data);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .4px;
+}
+.arena-replay .ar-chapters-btn svg {
+  width: 20px; height: 20px;
+  fill: var(--ar-navy);
+  flex: 0 0 auto;
+}
+.arena-replay .ar-index-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 16px 0 0;
+  font-family: var(--ar-font-display);
+  font-size: 24px;
+  letter-spacing: .5px;
+  color: #fff;
+}
+.arena-replay .ar-index-title svg { width: 24px; height: 24px; fill: var(--ar-yellow); }
+@media (max-width: 430px) {
+  .arena-replay .ar-topbar-brand { font-size: 11px; letter-spacing: 1.6px; }
+  .arena-replay .ar-topbar-actions { gap: 6px; }
+  .arena-replay .ar-icon-btn { width: 42px; height: 42px; }
+  .arena-replay .ar-chapters-btn { width: auto; padding: 0 12px 0 9px; }
+}
+@media (max-width: 360px) {
+  .arena-replay .ar-topbar-brand { display: none; }
+  .arena-replay .ar-topbar { justify-content: flex-end; }
+}
+
+/* portão Abrir: a música só começa depois desse gesto */
+.arena-replay .ar-open-gate {
+  position: absolute; z-index: 45; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 14px;
+  padding: 28px 24px;
+  text-align: center;
+  color: #fff;
+  background:
+    radial-gradient(circle, rgba(127, 216, 247, .28) 2.5px, transparent 3px) 0 0 / 28px 28px,
+    linear-gradient(165deg, var(--ar-navy-2) 0 58%, var(--ar-navy) 58% 100%);
+}
+.arena-replay .ar-open-gate-brand {
+  margin: 0;
+  font-family: var(--ar-font-display);
+  font-size: 34px; letter-spacing: .5px;
+  color: var(--ar-yellow);
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, .45);
+}
+.arena-replay .ar-open-gate-brand span {
+  display: block;
+  font-family: var(--ar-font-data);
+  font-size: 12px; font-weight: 700; letter-spacing: 3px;
+  color: var(--ar-ice-2);
+}
+.arena-replay .ar-open-gate-title {
+  margin: 0; max-width: 22ch;
+  font-family: var(--ar-font-display);
+  font-size: clamp(30px, 9cqw, 46px);
+  line-height: 1.02;
+}
+.arena-replay .ar-open-gate-music {
+  margin: 0; max-width: 34ch;
+  padding: 10px 16px;
+  background: #fff; color: var(--ar-navy);
+  border: 3px solid var(--ar-navy);
+  border-radius: 14px;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .5);
+  font-weight: 700;
+}
+.arena-replay .ar-open-gate-music small {
+  display: block; margin-top: 3px;
+  font-size: 12px; font-weight: 600; opacity: .75;
+}
+.arena-replay .ar-open-gate-btn { min-width: min(320px, 88%); }
+.arena-replay .ar-open-gate .ar-btn--ghost {
+  background: transparent; color: #fff;
+  border-color: #fff; box-shadow: none;
+}
+.arena-replay .ar-open-gate-hint {
+  margin: 0; max-width: 38ch;
+  font-size: 13px; font-weight: 600; line-height: 1.45;
+  color: var(--ar-ice);
+}
+
+/* cantinho da trilha: dock sob o palco, tocador oficial visível 200x200 */
+.arena-replay.has-soundtrack .ar-stage-wrap {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+.arena-replay.has-soundtrack .ar-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.arena-replay.has-soundtrack .ar-scene-body,
+.arena-replay.has-soundtrack .ar-cover-poster { overflow-y: auto; scrollbar-width: none; }
+.arena-replay .ar-soundtrack-dock {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle, rgba(255, 201, 31, .4) 2px, transparent 2.5px) 0 0 / 22px 22px,
+    var(--ar-navy);
+  border-top: 4px solid var(--ar-navy);
+}
+.arena-replay .ar-soundtrack,
+.arena-editor .ar-soundtrack {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: start;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px;
+  background: #fff;
+  color: var(--ar-navy);
+  border: 4px solid var(--ar-navy);
+  border-radius: 18px;
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, .45);
+  transform: rotate(-.4deg);
+}
+.arena-replay .ar-soundtrack-frame,
+.arena-editor .ar-soundtrack-frame {
+  grid-row: 1 / span 4;
+  width: 200px; height: 200px;
+  border: 3px solid var(--ar-navy);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+.arena-replay .ar-soundtrack-frame iframe,
+.arena-editor .ar-soundtrack-frame iframe {
+  display: block;
+  width: 200px; height: 200px;
+  min-width: 200px; min-height: 200px;
+  border: 0;
+}
+.arena-replay .ar-soundtrack-head,
+.arena-editor .ar-soundtrack-head {
+  display: flex; gap: 9px; align-items: flex-start;
+  margin: 0; min-width: 0;
+}
+.arena-replay .ar-soundtrack-note,
+.arena-editor .ar-soundtrack-note {
+  flex: 0 0 auto;
+  display: grid; place-items: center;
+  width: 36px; height: 36px;
+  background: var(--ar-yellow);
+  border: 3px solid var(--ar-navy);
+  border-radius: 50%;
+  box-shadow: 3px 3px 0 var(--ar-navy);
+  font-size: 19px; font-weight: 700;
+}
+.arena-replay .ar-soundtrack-titles,
+.arena-editor .ar-soundtrack-titles { min-width: 0; }
+.arena-replay .ar-soundtrack-titles b,
+.arena-editor .ar-soundtrack-titles b {
+  display: block;
+  font-family: var(--ar-font-display);
+  font-size: 19px; letter-spacing: .4px; line-height: 1.05;
+}
+.arena-replay .ar-soundtrack-titles small,
+.arena-editor .ar-soundtrack-titles small {
+  display: block; margin-top: 2px;
+  font-size: 13px; font-weight: 700; line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.arena-replay .ar-soundtrack-from,
+.arena-editor .ar-soundtrack-from { opacity: .7; font-weight: 600 !important; }
+.arena-replay .ar-soundtrack-controls,
+.arena-editor .ar-soundtrack-controls {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.arena-replay .ar-soundtrack-btn,
+.arena-editor .ar-soundtrack-btn {
+  min-height: 42px;
+  padding: 8px 14px;
+  background: var(--ar-yellow);
+  color: var(--ar-navy);
+  border: 3px solid var(--ar-navy);
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--ar-navy);
+  font-family: var(--ar-font-data);
+  font-size: 13px; font-weight: 700;
+}
+.arena-replay .ar-soundtrack-btn:active,
+.arena-editor .ar-soundtrack-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ar-navy); }
+.arena-replay .ar-soundtrack-volume,
+.arena-editor .ar-soundtrack-volume {
+  display: flex; align-items: center; gap: 8px;
+  flex: 1 1 130px; min-width: 0;
+  font-family: var(--ar-font-data);
+  font-size: 12px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase;
+}
+.arena-replay .ar-soundtrack-volume input,
+.arena-editor .ar-soundtrack-volume input { flex: 1 1 auto; min-width: 70px; accent-color: var(--ar-purple); }
+.arena-replay .ar-soundtrack-status,
+.arena-editor .ar-soundtrack-status {
+  margin: 0;
+  font-size: 13px; font-weight: 600; line-height: 1.4;
+}
+.arena-replay .ar-soundtrack-fallback,
+.arena-editor .ar-soundtrack-fallback {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ar-ice);
+  border: 3px dashed var(--ar-navy);
+  border-radius: 12px;
+  font-size: 13px; font-weight: 600; line-height: 1.45;
+}
+.arena-replay .ar-soundtrack-fallback a,
+.arena-editor .ar-soundtrack-fallback a { color: var(--ar-purple); font-weight: 800; }
+.arena-replay .ar-soundtrack-wake {
+  display: block;
+  width: min(640px, 100%);
+  margin: 0 auto;
+  min-height: 52px;
+  padding: 12px 18px;
+  background: var(--ar-yellow);
+  color: var(--ar-navy);
+  border: 4px solid var(--ar-navy);
+  border-radius: 16px;
+  box-shadow: 5px 5px 0 rgba(0, 0, 0, .5);
+  font-family: var(--ar-font-data);
+  font-size: 15px; font-weight: 700;
+}
+.arena-replay .ar-soundtrack-preview-note {
+  max-width: 640px; margin: 0 auto;
+  padding: 12px 16px;
+  background: #fff; color: var(--ar-navy);
+  border: 3px dashed var(--ar-navy);
+  border-radius: 14px;
+  font-weight: 700; text-align: center;
+}
+.arena-replay .ar-soundtrack-preview-note small {
+  display: block; margin-top: 4px;
+  font-size: 12px; font-weight: 600; opacity: .75;
+}
+@media (min-width: 900px) {
+  .arena-replay.has-soundtrack:not(.arena-replay--embedded) .ar-stage {
+    width: min(calc((100dvh - 300px) * 9 / 16), calc(100vw - 380px));
+    max-height: calc(100dvh - 300px);
+  }
+  .arena-replay.has-soundtrack .ar-soundtrack-dock { border-radius: 0; }
+}
+@media (max-width: 430px) {
+  .arena-replay .ar-soundtrack,
+  .arena-editor .ar-soundtrack { gap: 6px 10px; padding: 10px; }
+  .arena-replay .ar-soundtrack-btn,
+  .arena-editor .ar-soundtrack-btn { padding: 8px 11px; font-size: 12px; }
+  .arena-replay .ar-soundtrack-titles b,
+  .arena-editor .ar-soundtrack-titles b { font-size: 16px; }
+}
+
+/* editor: campo da música */
+.arena-editor .ae-soundtrack {
+  display: grid; gap: 14px;
+  margin: 0; padding: 18px;
+  background:
+    radial-gradient(circle, rgba(124, 58, 237, .18) 2px, transparent 2.5px) 0 0 / 22px 22px,
+    #fff;
+  border: 4px solid var(--ar-navy);
+  border-radius: 20px;
+  box-shadow: 6px 6px 0 rgba(10, 31, 61, .8);
+  min-width: 0;
+}
+.arena-editor .ae-soundtrack legend {
+  padding: 6px 14px;
+  background: var(--ar-yellow);
+  color: var(--ar-navy);
+  border: 3px solid var(--ar-navy);
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--ar-navy);
+  font-family: var(--ar-font-display);
+  font-size: 19px; letter-spacing: .4px;
+}
+.arena-editor .ae-soundtrack-hint { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.arena-editor .ae-soundtrack-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.arena-editor .ae-soundtrack-volume {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px;
+  background: #fff;
+  border: 3px solid var(--ar-navy);
+  border-radius: 14px;
+}
+.arena-editor .ae-soundtrack-volume input { flex: 1 1 auto; min-width: 0; accent-color: var(--ar-purple); }
+.arena-editor .ae-soundtrack-volume output {
+  font-family: var(--ar-font-data);
+  font-size: 16px; font-weight: 700;
+  min-width: 2.2ch; text-align: right;
+}
+.arena-editor .ae-soundtrack-loop { align-self: end; min-height: 52px; }
+.arena-editor .ae-soundtrack-error {
+  margin: 0;
+  padding: 12px 14px;
+  background: #ffe4e0; color: #7a1d12;
+  border: 3px solid #b42318;
+  border-radius: 14px;
+  font-weight: 700; line-height: 1.45;
+}
+.arena-editor .ae-soundtrack-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.arena-editor .ae-soundtrack-test:empty { display: none; }
+@media (max-width: 560px) {
+  .arena-editor .ae-soundtrack-grid { grid-template-columns: 1fr; }
+  .arena-editor .ae-soundtrack { padding: 14px; }
+}
+
+.arena-replay .ar-open-gate-back {
+  min-height: 44px; padding: 8px 18px;
+  background: transparent; color: var(--ar-ice);
+  border: 0; text-decoration: underline;
+  font-family: var(--ar-font-data); font-size: 14px; font-weight: 700;
+}
+@media(max-width:760px){
+ .arena-replay.has-soundtrack .ar-cover-title{font-size:clamp(38px,12vw,54px)!important}
+ .arena-replay.has-soundtrack .ar-cover-subtitle{display:none!important}
+ .arena-replay.has-soundtrack .ar-cover-chips{transform:scale(.86);transform-origin:left bottom}
+}
+
+/* Correção visual da prévia 7.2.0: capa, tocador e editor de música */
+.arena-editor .ae-soundtrack-volume input{width:auto;padding:0;border:0;background:transparent;box-shadow:none}
+.arena-replay .ar-progress{left:14px;right:14px;gap:4px}
+@media(max-width:760px){
+  .arena-replay .ar-topbar{left:12px;right:12px;gap:6px}
+  .arena-replay .ar-topbar-brand{flex:0 1 auto;min-width:0;font-size:10px;letter-spacing:1.4px;line-height:1.25}
+  .arena-replay .ar-topbar-actions{gap:6px}
+  .arena-replay .ar-icon-btn{width:40px;height:40px}
+  .arena-replay.has-soundtrack .ar-scene{padding-top:96px;padding-bottom:78px}
+  .arena-replay.has-soundtrack .ar-cover-brand{margin-bottom:10px;font-size:20px}
+  .arena-replay.has-soundtrack .ar-title--poster{max-width:76%;font-size:clamp(36px,11vw,50px)!important;line-height:.98}
+  .arena-replay.has-soundtrack .ar-cover-sub,
+  .arena-replay.has-soundtrack .ar-cover-subtitle{display:none!important}
+  .arena-replay.has-soundtrack .ar-cover-chips{transform:none;max-width:72%}
+  .arena-replay.has-soundtrack .ar-hero-img--cover{right:-16%;bottom:64px;max-width:72%;max-height:46%}
+  .arena-replay .ar-edge--prev{left:8px}
+  .arena-replay .ar-edge--next{right:8px}
+  .arena-replay .ar-soundtrack-dock{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  .arena-replay .ar-soundtrack{grid-template-columns:200px minmax(0,1fr);gap:5px 10px;padding:10px}
+  .arena-replay .ar-soundtrack-controls{gap:6px}
+  .arena-replay .ar-soundtrack-volume{flex:1 1 100%}
+  .arena-replay .ar-soundtrack-volume input{min-width:0}
+}
+@media(max-width:430px){
+  .arena-replay .ar-topbar-brand{display:none}
+  .arena-replay .ar-topbar{justify-content:flex-end}
+}
+@media(max-width:760px){
+  .arena-replay .ar-chapters-btn{width:auto;height:40px;padding:0 12px;border-radius:999px;display:flex;align-items:center;gap:6px;font:900 11px 'DM Sans',sans-serif}
+  .arena-replay .ar-chapters-btn svg{width:17px;height:17px;flex:none}
+  .arena-replay .ar-edge{display:none}
+  .arena-replay.has-soundtrack .ar-cover-stats{width:100%;gap:7px}
+  .arena-replay.has-soundtrack .ar-cover-stats li{padding:8px}
+  .arena-replay.has-soundtrack .ar-cover-stats span{font-size:8.5px;letter-spacing:.3px;line-height:1.3}
+  .arena-replay.has-soundtrack .ar-hero-img--cover{right:-18%;bottom:104px;max-width:64%;max-height:40%}
+}
+@container (max-width:430px){
+  .arena-replay .ar-topbar-brand{display:none}
+  .arena-replay .ar-topbar{justify-content:flex-end;left:12px;right:12px}
+  .arena-replay .ar-chapters-btn{width:auto;height:40px;padding:0 12px;border-radius:999px;display:flex;align-items:center;gap:6px;font:900 11px 'DM Sans',sans-serif}
+  .arena-replay .ar-chapters-btn svg{width:17px;height:17px;flex:none}
+  .arena-replay .ar-edge{display:none}
+  .arena-replay .ar-cover-sub,.arena-replay .ar-cover-subtitle{display:none!important}
+  .arena-replay .ar-title--poster{max-width:76%;font-size:clamp(36px,11cqw,50px)!important;line-height:.98}
+  .arena-replay .ar-cover-stats{width:100%;gap:7px}
+  .arena-replay .ar-cover-stats li{padding:8px}
+  .arena-replay .ar-cover-stats span{font-size:8.5px;letter-spacing:.3px;line-height:1.3}
+  .arena-replay .ar-hero-img--cover{right:-18%;bottom:104px;max-width:64%;max-height:40%}
+}
