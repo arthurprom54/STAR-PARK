@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = (file) => readFile(new URL('../' + file, import.meta.url), 'utf8');
+
+test('7.3.1 perfil parcial não faz o scheduler repetir a sincronização', async () => {
+  const server = await read('server.mjs');
+  assert.match(server, /return \{ok:failed\.length===0,activeMembers:active\.length/);
+  assert.doesNotMatch(server, /ok:failed\.length===0&&partial===0/);
+});
+
+test('7.3.1 sinal de atividade não dispara sincronização no carregamento', async () => {
+  const server = await read('server.mjs');
+  const activityRoute = server.slice(server.indexOf("url.pathname==='/api/activity'"), server.indexOf("url.pathname==='/api/health'"));
+  assert.doesNotMatch(activityRoute, /syncScheduler\.tick/);
+});
+
+test('7.3.1 leituras não esperam a fila de atualização do Firestore', async () => {
+  const server = await read('server.mjs');
+  assert.match(server, /if\(req\.method==='GET'\)\{void refreshStoreIfNeeded\(\)\.catch/);
+  assert.match(server, /if\(refreshInFlight\)return refreshInFlight/);
+});
+
+test('7.3.1 lista de membros do admin não carrega históricos pesados', async () => {
+  const server = await read('server.mjs');
+  assert.match(server, /api\/admin\/members'\)\{requirePermission\(user,'members\.read'\);return sendJSON\(res,200,\{items:store\.members\.filter\(member=>!member\.hiddenAt\)\.map\(\(\{battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,\.\.\.member\}\)=>member\)\}\);}/);
+});
+
+test('7.3.1 admin carrega antes da parte pública e em duas etapas', async () => {
+  const app = await read('public/app.js');
+  const init = app.slice(app.indexOf('async function init()'));
+  assert.ok(init.indexOf('await loadAdminData()') < init.indexOf('void loadPublic()'));
+  assert.match(app, /const first=\['overview','applications','members'\]/);
+  assert.match(app, /const rest=\['events','announcements','audit','users','account-requests','privacy','settings'\]/);
+});
