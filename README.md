@@ -1,4 +1,4 @@
-# STAR PARK 7.3.0
+# STAR PARK 7.3.1
 
 Plataforma comunitária independente para organizar a House STAR PARK de Brawl Stars. Não é produto oficial, não possui vínculo, patrocínio nem aprovação da Supercell.
 
