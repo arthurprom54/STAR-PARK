@@ -297,3 +297,14 @@ test('Firebase exige credenciais válidas e falha com mensagem clara', async () 
   await assert.rejects(() => createFirestoreDb({}), /Configure FIREBASE_SERVICE_ACCOUNT_JSON/);
   await assert.rejects(() => createFirestoreDb({ FIREBASE_SERVICE_ACCOUNT_JSON: 'null' }), /objeto JSON de conta de serviço/);
 });
+
+test('mutação sem alterações não grava revisão nem documentos no Firestore', async () => {
+  const db = new FakeFirestore();
+  const store = await loadStoreFromFirestore(db, makeStore);
+  const initialRevision = revisionOf(db);
+  const initialCollectionReads = db.collectionReads;
+  await mutateStoreInFirestore(db, store, () => {}, makeStore);
+  assert.equal(revisionOf(db), initialRevision);
+  assert.equal(db.collectionReads, initialCollectionReads);
+  assert.equal(store.__firestoreRevision, initialRevision);
+});
