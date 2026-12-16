@@ -1,4 +1,4 @@
-# STAR PARK 6.0.0
+# STAR PARK 7.3.0
 
 Plataforma comunitária independente para organizar a House STAR PARK de Brawl Stars. Não é produto oficial, não possui vínculo, patrocínio nem aprovação da Supercell.
 
@@ -23,7 +23,7 @@ A aplicação possui três áreas separadas:
 - Enciclopédia de Brawlers com imagens, pesquisa, filtros por raridade/classe/estado e ficha de detalhes.
 - Rankings de troféus e evolução desde o baseline.
 - Estatísticas agregadas, eventos, comunicados e recrutamento.
-- Atualização visual automática de perfis e indicadores a cada 60 segundos por padrão.
+- Atualização visual automática de perfis e indicadores a cada 5 minutos por padrão.
 - Histórico próprio deduplicado das batalhas que a API forneceu durante a coleta.
 - Aviso de privacidade e aviso de independência da Supercell.
 

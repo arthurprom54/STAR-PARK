@@ -66,8 +66,9 @@ Em **Environment → Environment Variables**, crie:
 | `STAR_PARK_OWNER_PASSWORD` | Senha exclusiva com pelo menos 14 caracteres |
 | `STAR_PARK_SESSION_SECRET` | Segredo aleatório longo, diferente da senha |
 | `BRAWL_STARS_API_TOKEN` | Token oficial, depois de configurar a restrição de IP |
-| `BRAWLER_SYNC_INTERVAL_HOURS` | `6` (catálogo visual) |
-| `STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS` | `60` (intervalo-alvo entre ciclos; mínimo 30) |
+| `BRAWLER_SYNC_INTERVAL_HOURS` | `24` (catálogo visual) |
+| `STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS` | `900` (base; Scheduler usa 15 min Ativo e 2 h Econômico) |
+| `STAR_PARK_CLUB_SYNC_INTERVAL_MINUTES` | `240` (base; Scheduler usa 4 h Ativo e 12 h Econômico) |
 | `STAR_PARK_API_MIN_REQUEST_INTERVAL_MS` | `300` (espaçamento global mínimo entre chamadas oficiais) |
 | `STAR_PARK_RECRUITMENT_OPEN_ON_BOOT` | `false` |
 
@@ -140,15 +141,12 @@ Faça backups periódicos também pelas ferramentas do Google Cloud. O export JS
 - https://render.com/docs/dedicated-ips
 
 
-## Automação pelo GitHub (v5.0.2)
+## Automação pelo GitHub — ULTRA OPTIMIZATION 7.3.0
 
-O workflow `.github/workflows/star-park-release.yml` adiciona um botão em **Actions → STAR PARK — validar e publicar → Run workflow**. Primeiro executa verificações de sintaxe e todos os testes; só depois solicita o deploy do Render e aguarda o endpoint `/api/health` confirmar que a nova versão está ativa.
+O arquivo `.github/workflows/STAR-PARK-ULTRA-OPTIMIZATION.yml` prepara a atualização em uma branch isolada, instala os módulos Firestore Gateway/Activity Manager/Sync Scheduler, integra os pontos do servidor e da interface e executa `npm test` e verificações de sintaxe. Ao final, publica uma branch e tenta abrir um Pull Request para revisão.
 
-Antes de executar, configure no repositório:
+**Este workflow não faz deploy, não altera o `main` e não migra nem apaga dados.** Revise o Pull Request e faça o merge manual somente após a validação. O serviço de hospedagem só recebe a versão quando o deploy ligado ao repositório for iniciado.
 
-- Secret `RENDER_DEPLOY_HOOK_URL`: deploy hook privado do serviço Web no Render.
-- Variable `STAR_PARK_HEALTH_URL`: URL pública completa do endpoint `https://SEU-SITE/api/health`.
+A sincronização automática usa o Scheduler: jogadores 15 min no Ativo/2 h no Econômico; clubes 4 h/12 h; catálogo 24 h. Repouso não agenda sincronizações automáticas. A rota `/api/activity` atualiza somente o Activity Manager em memória.
 
-O serviço Render precisa estar com `STAR_PARK_STORAGE_DRIVER=firestore`, `BRAWL_STARS_API_TOKEN`, `STAR_PARK_SESSION_SECRET`, `STAR_PARK_OWNER_EMAIL` e `STAR_PARK_OWNER_PASSWORD` configurados em Environment. O workflow não contém nem imprime essas credenciais. A etapa de pós-deploy falha se Firestore, OWNER, chave da Supercell, versão 5.0.2, intervalo de 60 segundos, execução integral da última sincronização ou healthcheck não estiverem ativos.
-
-A sincronização de jogadores ocorre no processo Node.js do serviço web. O intervalo de 60 segundos é a frequência-alvo entre ciclos, não uma promessa de que qualquer quantidade de membros será consultada em 60 segundos: o tempo do ciclo depende do número de jogadores, latência e limites da API. Se a API responder HTTP 429, o servidor respeita `Retry-After` (ou uma pausa de segurança) e preserva os dados anteriores.
+O orçamento interno do Gateway é 20.000 leituras, 8.000 gravações e 2.000 exclusões. Esses números não são as cotas oficiais do Firebase. Cache, presença e contadores são locais à instância; mantenha apenas uma instância até implementar um controlador externo distribuído e durável.

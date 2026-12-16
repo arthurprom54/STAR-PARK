@@ -5,13 +5,16 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {loadStoreFromFirestore, mutateStoreInFirestore, refreshStoreFromFirestoreIfChanged, syncStoreObject} from './lib/firestore-store.mjs';
+import { initializeFirestoreGateway, beforeFirestoreOperation, getFirestoreGatewaySnapshot, canRunBackgroundFirestoreWork, MultiLayerCache, singleFlight } from './lib/firestore-gateway.mjs';
+import { IntelligentActivityManager } from './lib/activity-manager.mjs';
+import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.2.2';
+const APP_VERSION = '7.3.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -23,10 +26,10 @@ const WHATSAPP_COMMUNITY_URL = (()=>{try{const url=new URL(process.env.STAR_PARK
 const OWNER_USERNAME = (process.env.STAR_PARK_OWNER_USERNAME || '').trim().toLowerCase();
 const OWNER_EMAIL = (process.env.STAR_PARK_OWNER_EMAIL || '').trim().toLowerCase(); // compatibilidade temporária para o OWNER legado
 const OWNER_PASSWORD = process.env.STAR_PARK_OWNER_PASSWORD || '';
-const CATALOG_INTERVAL_RAW = Number(process.env.BRAWLER_SYNC_INTERVAL_HOURS || 6);
-const PLAYER_INTERVAL_RAW = Number(process.env.STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS || 60);
+const CATALOG_INTERVAL_RAW = Math.max(24,Number(process.env.BRAWLER_SYNC_INTERVAL_HOURS || 24));
+const PLAYER_INTERVAL_RAW = Math.max(900,Number(process.env.STAR_PARK_PLAYER_SYNC_INTERVAL_SECONDS || 900));
 const API_REQUEST_INTERVAL_RAW = Number(process.env.STAR_PARK_API_MIN_REQUEST_INTERVAL_MS || 300);
-const CLUB_SYNC_INTERVAL_RAW = Number(process.env.STAR_PARK_CLUB_SYNC_INTERVAL_MINUTES || 30);
+const CLUB_SYNC_INTERVAL_RAW = Math.max(240,Number(process.env.STAR_PARK_CLUB_SYNC_INTERVAL_MINUTES || 240));
 const CATALOG_SYNC_INTERVAL_HOURS = Number.isFinite(CATALOG_INTERVAL_RAW) ? Math.min(336, Math.max(1, Math.round(CATALOG_INTERVAL_RAW))) : 6;
 const PLAYER_SYNC_INTERVAL_SECONDS = Number.isFinite(PLAYER_INTERVAL_RAW) ? Math.min(3600, Math.max(30, Math.round(PLAYER_INTERVAL_RAW))) : 60;
 const PLAYER_SYNC_INTERVAL_MS = PLAYER_SYNC_INTERVAL_SECONDS * 1000;
@@ -48,7 +51,7 @@ let lastStoreRefreshCheckAt=0;
 let lastStoreRefreshError=null;
 let lastStorePersistenceAt=null;
 let lastStorePersistenceError=null;
-const STORE_REVISION_CHECK_INTERVAL_MS=2000;
+const STORE_REVISION_CHECK_INTERVAL_MS=Math.max(900_000,Math.min(3_600_000,Number(process.env.STAR_PARK_STORE_REVISION_CHECK_INTERVAL_MS)||900_000));
 let officialApiQueue = Promise.resolve();
 let nextOfficialApiRequestAt = 0;
 let firestoreDb = null;
@@ -71,7 +74,10 @@ let officialApiFailureCount = 0;
 let clubSyncInProgress = false;
 let lastClubSyncAt = null;
 let lastClubSyncError = null;
-const playerCache = new Map();
+const playerCache = new MultiLayerCache({l1TtlMs:30_000,l2TtlMs:300_000,maxEntries:1_000});
+const activityManager = new IntelligentActivityManager();
+const syncScheduler = new IntelligentSyncScheduler({activityManager,maxConcurrent:2,onError:(name,error)=>console.error(`[STAR PARK] Tarefa ${name} falhou:`,fmtError(error))});
+const activitySignalLastByIp = new Map();
 
 const defaultStore = () => ({
   users: [], applications: [], members: [], events: [], announcements: [], weeklyJournal: [], audit: [],
@@ -122,8 +128,8 @@ function defaultPermissions(role){return rolePermissions[role]||[];}
 
 async function readJSON(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return fallback;}}
 async function saveStore(){if(firestoreDb)throw new Error('saveStore local não pode ser usado com Firestore.');await fs.mkdir(DATA_DIR,{recursive:true});const temp=`${STORE_FILE}.${process.pid}.tmp`;await fs.writeFile(temp,JSON.stringify(store,null,2),{mode:0o600});await fs.rename(temp,STORE_FILE);}
-async function mutate(fn){const run=storeQueue.then(async()=>{if(firestoreDb){try{const result=await mutateStoreInFirestore(firestoreDb,store,fn,defaultStore);lastStorePersistenceAt=nowISO();lastStorePersistenceError=null;return result;}catch(error){lastStorePersistenceError=error.code||fmtError(error);console.error('[STAR PARK] Falha ao persistir no Firestore:',lastStorePersistenceError);throw error;}}const result=await fn();await saveStore();return result;});storeQueue=run.catch(()=>{});return run;}
-async function refreshStoreIfNeeded(){if(!firestoreDb)return;const run=storeQueue.then(async()=>{if(Date.now()-lastStoreRefreshCheckAt<STORE_REVISION_CHECK_INTERVAL_MS){if(lastStoreRefreshError)throw lastStoreRefreshError;return;}lastStoreRefreshCheckAt=Date.now();try{const changed=await refreshStoreFromFirestoreIfChanged(firestoreDb,store,defaultStore);lastStoreRefreshError=null;if(changed)console.info('[STAR PARK] Dados atualizados a partir de outra instância. Revisão:',store.__firestoreRevision);}catch(error){lastStoreRefreshError=error;console.error('[STAR PARK] Falha ao verificar a revisão do Firestore:',error.code||fmtError(error));throw error;}});storeQueue=run.catch(()=>{});return run;}
+async function mutate(fn,{essential=true}={}){const run=storeQueue.then(async()=>{if(firestoreDb){try{const result=await mutateStoreInFirestore(firestoreDb,store,fn,defaultStore,{essential});lastStorePersistenceAt=nowISO();lastStorePersistenceError=null;return result;}catch(error){lastStorePersistenceError=error.code||fmtError(error);console.error('[STAR PARK] Falha ao persistir no Firestore:',lastStorePersistenceError);throw error;}}const result=await fn();await saveStore();return result;});storeQueue=run.catch(()=>{});return run;}
+async function refreshStoreIfNeeded(){if(!firestoreDb||!canRunBackgroundFirestoreWork())return;const run=storeQueue.then(async()=>{if(Date.now()-lastStoreRefreshCheckAt<STORE_REVISION_CHECK_INTERVAL_MS){if(lastStoreRefreshError)throw lastStoreRefreshError;return;}lastStoreRefreshCheckAt=Date.now();try{beforeFirestoreOperation('reads',1,{essential:false});const changed=await refreshStoreFromFirestoreIfChanged(firestoreDb,store,defaultStore,{essential:false});lastStoreRefreshError=null;if(changed)console.info('[STAR PARK] Dados atualizados a partir de outra instância. Revisão:',store.__firestoreRevision);}catch(error){if(error.code==='FIRESTORE_GATEWAY_BUDGET_PROTECTED'){lastStoreRefreshError=null;return;}lastStoreRefreshError=error;console.error('[STAR PARK] Falha ao verificar a revisão do Firestore:',error.code||fmtError(error));throw error;}});storeQueue=run.catch(()=>{});return run;}
 const sleep=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function syncAllMembers(){
   if(!API_TOKEN_VALID)return {ok:false,reason:'API_NOT_CONFIGURED'};
@@ -156,6 +162,11 @@ async function syncAllMembers(){
       for(const item of successful){
         const current=store.members.find(m=>m.id===item.memberId&&m.status==='ACTIVE');
         if(!current)continue;
+        const ignoredMetadata=new Set(['currentTrophiesCapturedAt','lastSyncAttemptAt','lastBattleLogSyncAt','baselineCapturedAt']);
+        const meaningfulChange=Object.entries(item.refresh.updates).some(([key,value])=>!ignoredMetadata.has(key)&&JSON.stringify(current[key])!==JSON.stringify(value));
+        const knownBefore=new Set((current.battleHistory||[]).map(b=>b.id));
+        const hasNewBattle=(item.refresh.battleRecords||[]).some(battle=>!knownBefore.has(battle.id));
+        if(!meaningfulChange&&!(item.refresh.snapshots||[]).length&&!hasNewBattle)continue;
         const previousTrophies=current.currentTrophies;
         const previousTrophiesAt=current.currentTrophiesCapturedAt;
         Object.assign(current,item.refresh.updates);
@@ -172,12 +183,13 @@ async function syncAllMembers(){
       }
       for(const item of failed){
         const current=store.members.find(m=>m.id===item.memberId);
-        if(current){current.apiSyncStatus=item.status===429?'RATE_LIMITED':'STALE';current.apiSyncError=item.error;current.lastSyncAttemptAt=nowISO();}
+        const nextStatus=item.status===429?'RATE_LIMITED':'STALE';
+        if(current&&(current.apiSyncStatus!==nextStatus||current.apiSyncError!==item.error)){current.apiSyncStatus=nextStatus;current.apiSyncError=item.error;current.lastSyncAttemptAt=nowISO();}
         if(!store.audit.some(a=>a.action==='Falha na sincronização automática'&&a.detail.startsWith(`${item.displayName}:`)&&Date.now()-Date.parse(a.at)<15*60*1000))audit(null,'Falha na sincronização automática',`${item.displayName}: ${item.error}`);
       }
       // Battle details and usage counters live inside each member document to keep Firestore writes bounded.
       store.snapshots=store.snapshots.slice(-50000);
-    });
+    },{essential:false});
     const partial=successful.filter(item=>item.refresh.updates.apiSyncStatus==='PARTIAL').length;
     lastPlayerSyncAt=nowISO();
     lastPlayerSyncError=failed.length||partial?`${failed.length} falha(s) e ${partial} perfil(is) parcial(is) na última rodada.${failed[0]?.error?` Primeira falha: ${failed[0].error}`:''}`:null;
@@ -195,8 +207,8 @@ async function initStore(){
     firestoreDb=await createFirestoreDb(process.env);
     const loaded=await loadStoreFromFirestore(firestoreDb,defaultStore);
     syncStoreObject(store,loaded);
-    const settingsRef=firestoreDb.collection('settings').doc('main');
-    await firestoreDb.runTransaction(async(transaction)=>{const settingsSnapshot=await transaction.get(settingsRef);if(!settingsSnapshot.exists)transaction.set(settingsRef,store.settings);});
+    // loadStoreFromFirestore já leu settings/main; os padrões permanecem em memória quando o documento não existe.
+    // Evita uma segunda leitura no boot apenas para confirmar um documento opcional.
     console.log('[STAR PARK] Persistência Firestore conectada.');
   }else if(STORAGE_DRIVER==='json'){
     await fs.mkdir(DATA_DIR,{recursive:true});
@@ -534,10 +546,8 @@ async function initRoster(){
   const cache=await readJSON(CACHE_FILE,null),snapshot=await readJSON(SNAPSHOT_FILE,[]);
   if(Array.isArray(cache?.items)&&cache.items.length){roster=normalizeRoster(cache.items);rosterSource=cache.source==='brawlapi-catalog'?'cached-brawlapi-catalog':'cached-catalog';lastSuccessfulSync=cache.savedAt||null;}
   else{roster=normalizeRoster(snapshot);rosterSource='local-fallback';}
-  if(process.env.STAR_PARK_DISABLE_CATALOG_SYNC!=='1'){
-    syncBrawlers().catch(e=>console.warn(`[STAR PARK] Catálogo visual não foi atualizado; mantendo cache/fallback: ${fmtError(e)}`));
-    const timer=setInterval(()=>syncBrawlers().catch(e=>console.warn(`[STAR PARK] Atualização do catálogo falhou; mantendo última versão: ${fmtError(e)}`)),CATALOG_SYNC_INTERVAL_HOURS*3600000);timer.unref();
-  }
+  // A atualização do catálogo é agendada pelo Intelligent Sync Scheduler apenas quando há atividade humana.
+  // O snapshot e o cache locais continuam disponíveis mesmo quando a fonte externa falha.
 }
 function rosterEntry(value){return roster.find(b=>String(b.id)===String(value)||b.key===String(value)||b.name.toLowerCase()===String(value).toLowerCase());}
 function memberForBrawler(key){return store.members.find(m=>m.status==='ACTIVE'&&m.representedBrawlerKey===key);}
@@ -592,6 +602,9 @@ async function refreshStoredClub(clubId) {
       leftAt:capturedAt,
       previousSnapshotAt:original.lastSyncedAt || null,
     }));
+    const beforeData={name:original.name,tag:original.tag,badgeId:original.badgeId,description:original.description,type:original.type,requiredTrophies:original.requiredTrophies,trophies:original.trophies,memberCount:original.memberCount,members:original.members||[]};
+    const afterData={name:latest.name,tag:latest.tag,badgeId:latest.badgeId,description:latest.description,type:latest.type,requiredTrophies:latest.requiredTrophies,trophies:latest.trophies,memberCount:latest.memberCount,members:latest.members||[]};
+    if(!exitRecords.length&&JSON.stringify(beforeData)===JSON.stringify(afterData))return {ok:true,clubId,unchanged:true,memberCount:latest.memberCount,trophies:latest.trophies};
     await mutate(() => {
       const current = (store.clubs || []).find(item => item.id === clubId && !item.archivedAt);
       if (!current) return;
@@ -615,18 +628,18 @@ async function refreshStoredClub(clubId) {
         store.clubExitArchive = [...exitRecords, ...(store.clubExitArchive || [])].slice(0, 10000);
         audit(null, 'Saídas detectadas na Rede de Clubes', `${current.name}: ${exitRecords.length} jogador(es) saíram desde a última lista.`);
       }
-    });
+    },{essential:false});
     return {ok:true, clubId, memberCount:latest.memberCount, departed:exitRecords.length, trophies:latest.trophies};
   } catch (error) {
     const message = fmtError(error);
     try {
       await mutate(() => {
         const current = (store.clubs || []).find(item => item.id === clubId);
-        if (current) {
+        if (current && current.lastSyncError !== message) {
           current.lastAttemptAt = nowISO();
           current.lastSyncError = message;
         }
-      });
+      },{essential:false});
     } catch (persistError) {
       console.error('[STAR PARK] Não foi possível registrar falha do clube:', fmtError(persistError));
     }
@@ -659,19 +672,22 @@ async function syncAllClubs() {
 async function fetchPlayer(tag,forceFresh=false){
   const normalized=cleanTag(tag);
   if(!tagIsValid(normalized))throw httpError(400,'Tag inválida. Confira os caracteres e tente novamente.');
-  const cached=playerCache.get(normalized);
-  if(!forceFresh&&cached&&Date.now()-cached.at<300000)return {...cached.data,cached:true};
-  const encoded=encodeURIComponent(`#${normalized}`);
-  const [playerResult,battleResult]=await Promise.allSettled([
-    officialFetch(`/players/${encoded}`),
-    officialFetch(`/players/${encoded}/battlelog`),
-  ]);
-  if(playerResult.status==='rejected')throw playerResult.reason;
-  const battlelog=battleResult.status==='fulfilled'?(Array.isArray(battleResult.value?.items)?battleResult.value.items:[]):[];
-  const result={player:playerResult.value,battlelog,battlelogAvailable:battleResult.status==='fulfilled',battlelogError:battleResult.status==='rejected'?fmtError(battleResult.reason):null,fetchedAt:nowISO()};
-  playerCache.set(normalized,{at:Date.now(),data:result});
-  if(playerCache.size>1000){const oldest=[...playerCache.entries()].sort((a,b)=>a[1].at-b[1].at).slice(0,200);for(const [key] of oldest)playerCache.delete(key);}
-  return {...result,cached:false};
+  const cached=forceFresh?null:playerCache.get(normalized);
+  if(cached)return {...cached.value,cached:true};
+  return singleFlight(`player:${normalized}`,async()=>{
+    const secondLook=forceFresh?null:playerCache.get(normalized);
+    if(secondLook)return {...secondLook.value,cached:true};
+    const encoded=encodeURIComponent(`#${normalized}`);
+    const [playerResult,battleResult]=await Promise.allSettled([
+      officialFetch(`/players/${encoded}`),
+      officialFetch(`/players/${encoded}/battlelog`),
+    ]);
+    if(playerResult.status==='rejected')throw playerResult.reason;
+    const battlelog=battleResult.status==='fulfilled'?(Array.isArray(battleResult.value?.items)?battleResult.value.items:[]):[];
+    const result={player:playerResult.value,battlelog,battlelogAvailable:battleResult.status==='fulfilled',battlelogError:battleResult.status==='rejected'?fmtError(battleResult.reason):null,fetchedAt:nowISO()};
+    playerCache.set(normalized,result);
+    return {...result,cached:false};
+  });
 }
 function battleBrawlerName(item,tag){
   const battle=item?.battle||{};
@@ -940,15 +956,27 @@ async function refreshMember(member){
   return {updates,snapshots,battleRecords};
 }
 
+await initializeFirestoreGateway(path.join(DATA_DIR,'firestore-gateway-state.json'));
 await initStore();
 await initRoster();
+const oldestTimestamp=(items,field)=>{const values=(items||[]).map(item=>Date.parse(item?.[field]||'' )).filter(Number.isFinite);return values.length?Math.min(...values):null;};
+syncScheduler.register('players',{activeIntervalMs:PLAYER_SYNC_INTERVAL_MS,economicIntervalMs:2*60*60_000,enabled:()=>API_TOKEN_VALID&&store.members.some(member=>member.status==='ACTIVE'),lastSuccessAt:oldestTimestamp(store.members.filter(member=>member.status==='ACTIVE'),'currentTrophiesCapturedAt'),run:()=>syncAllMembers()});
+syncScheduler.register('clubs',{activeIntervalMs:CLUB_SYNC_INTERVAL_MS,economicIntervalMs:12*60*60_000,enabled:()=>API_TOKEN_VALID&&(store.clubs||[]).some(club=>!club.archivedAt),lastSuccessAt:oldestTimestamp((store.clubs||[]).filter(club=>!club.archivedAt),'lastSyncedAt'),run:()=>syncAllClubs()});
+syncScheduler.register('catalog',{activeIntervalMs:CATALOG_SYNC_INTERVAL_HOURS*60*60_000,economicIntervalMs:CATALOG_SYNC_INTERVAL_HOURS*60*60_000,enabled:()=>process.env.STAR_PARK_DISABLE_CATALOG_SYNC!=='1',lastSuccessAt:lastSuccessfulSync?Date.parse(lastSuccessfulSync):null,run:()=>syncBrawlers()});
+const schedulerTimer=setInterval(()=>{if(canRunBackgroundFirestoreWork())void syncScheduler.tick().catch(error=>console.error('[STAR PARK] Scheduler falhou:',fmtError(error)));},30_000);schedulerTimer.unref();
 const expiryTimer=setInterval(()=>expireAbandonedReservations().catch(e=>console.error('[STAR PARK] Falha ao expirar reservas:',fmtError(e))),10*60*1000);expiryTimer.unref();
-if(API_TOKEN_VALID){const firstPlayerSync=setTimeout(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização inicial falhou:',fmtError(e))),5000);firstPlayerSync.unref();const playerSyncTimer=setInterval(()=>syncAllMembers().catch(e=>console.error('[STAR PARK] Sincronização dos membros falhou:',fmtError(e))),PLAYER_SYNC_INTERVAL_MS);playerSyncTimer.unref();const firstClubSync=setTimeout(()=>syncAllClubs().catch(e=>console.error('[STAR PARK] Sincronização inicial dos clubes falhou:',fmtError(e))),12000);firstClubSync.unref();const clubSyncTimer=setInterval(()=>syncAllClubs().catch(e=>console.error('[STAR PARK] Sincronização automática dos clubes falhou:',fmtError(e))),CLUB_SYNC_INTERVAL_MS);clubSyncTimer.unref();}
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
   try{
+    if(req.method==='POST'&&url.pathname==='/api/activity'){
+      const now=Date.now(),ip=req.socket.remoteAddress||'unknown',last=activitySignalLastByIp.get(ip)||0;
+      if(now-last>=1_000){activitySignalLastByIp.set(ip,now);activityManager.markHumanActivity(now);if(canRunBackgroundFirestoreWork())void syncScheduler.tick(now);}
+      if(activitySignalLastByIp.size>2_000){for(const [key,value] of activitySignalLastByIp){if(now-value>60*60_000)activitySignalLastByIp.delete(key);}}
+      if(activitySignalLastByIp.size>5_000){const oldest=[...activitySignalLastByIp.entries()].sort((a,b)=>a[1]-b[1]).slice(0,activitySignalLastByIp.size-4_000);for(const [key] of oldest)activitySignalLastByIp.delete(key);}
+      return sendJSON(res,200,{ok:true,mode:activityManager.modeAt(now)});
+    }
     if(firestoreDb&&url.pathname.startsWith('/api/')&&url.pathname!=='/api/health')await refreshStoreIfNeeded();
-    if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,apiConfigured:API_TOKEN_VALID,brawlerCount:roster.length,catalogSource:rosterSource,catalogCount:roster.length,catalogLastSuccessfulSync:lastSuccessfulSync,catalogLastSyncError:lastSyncError,catalogAutomaticSyncHours:process.env.STAR_PARK_DISABLE_CATALOG_SYNC==='1'?null:CATALOG_SYNC_INTERVAL_HOURS,playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,activeMembers:store.members.filter(m=>m.status==='ACTIVE').length,updatedMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='OK').length,partialMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='PARTIAL').length,staleMembers:store.members.filter(m=>m.status==='ACTIVE'&&['STALE','RATE_LIMITED'].includes(m.apiSyncStatus)).length,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET),storageDriver:STORAGE_DRIVER,storage:{configured:STORAGE_DRIVER==='firestore'?Boolean(firestoreDb):true,revision:store.__firestoreRevision??null,lastWriteAt:lastStorePersistenceAt,lastWriteHadError:Boolean(lastStorePersistenceError)},clubSync:{registered:(store.clubs||[]).filter(club=>!club.archivedAt).length,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES,lastSyncAt:lastClubSyncAt,lastError:lastClubSyncError,inProgress:clubSyncInProgress}});
+    if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,apiConfigured:API_TOKEN_VALID,brawlerCount:roster.length,catalogSource:rosterSource,catalogCount:roster.length,catalogLastSuccessfulSync:lastSuccessfulSync,catalogLastSyncError:lastSyncError,catalogAutomaticSyncHours:process.env.STAR_PARK_DISABLE_CATALOG_SYNC==='1'?null:CATALOG_SYNC_INTERVAL_HOURS,playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,activeMembers:store.members.filter(m=>m.status==='ACTIVE').length,updatedMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='OK').length,partialMembers:store.members.filter(m=>m.status==='ACTIVE'&&m.apiSyncStatus==='PARTIAL').length,staleMembers:store.members.filter(m=>m.status==='ACTIVE'&&['STALE','RATE_LIMITED'].includes(m.apiSyncStatus)).length,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},ownerConfigured:Boolean((OWNER_USERNAME||OWNER_EMAIL)&&OWNER_PASSWORD&&SESSION_SECRET),storageDriver:STORAGE_DRIVER,storage:{configured:STORAGE_DRIVER==='firestore'?Boolean(firestoreDb):true,revision:store.__firestoreRevision??null,lastWriteAt:lastStorePersistenceAt,lastWriteHadError:Boolean(lastStorePersistenceError)},clubSync:{registered:(store.clubs||[]).filter(club=>!club.archivedAt).length,intervalMinutes:CLUB_SYNC_INTERVAL_MINUTES,lastSyncAt:lastClubSyncAt,lastError:lastClubSyncError,inProgress:clubSyncInProgress},firestoreGateway:getFirestoreGatewaySnapshot(),activity:activityManager.snapshot(),syncScheduler:syncScheduler.snapshot()});
     if(req.method==='GET'&&url.pathname==='/api/brawlers')return sendJSON(res,200,{items:roster.map(b=>({...b,rarity:translateRarity(b.rarity),class:translateClass(b.class),status:brawlerState(b.key),statusLabel:translateStatus(brawlerState(b.key)),representative:memberForBrawler(b.key)?cleanDisplayName(memberForBrawler(b.key).displayName,60):null})),count:roster.length,source:rosterSource,lastSuccessfulSync,apiConfigured:API_TOKEN_VALID,catalogApiUrl:'https://api.brawlapi.com/v1/brawlers',lastSyncError});
 
     if(req.method==='GET'&&url.pathname==='/api/public/journal'){
@@ -1213,7 +1241,8 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         if(clubSyncInProgress)throw httpError(409,'A atualização da Rede de Clubes já está em andamento.');
         if(!(store.clubs||[]).some(club=>!club.archivedAt))throw httpError(400,'Cadastre pelo menos um clube antes de atualizar.');
         if(Date.now()<apiCooldownUntil)throw httpError(429,'A API oficial está em pausa de segurança. Aguarde a liberação antes de atualizar os clubes.');
-        syncAllClubs().then(result=>console.log('[STAR PARK] Atualização manual da Rede de Clubes finalizada:',result)).catch(error=>console.error('[STAR PARK] Atualização manual da Rede de Clubes falhou:',fmtError(error)));
+        syncScheduler.noteManualStart('clubs');
+        syncAllClubs().then(result=>{if(result.ok)syncScheduler.noteManualSuccess('clubs');console.log('[STAR PARK] Atualização manual da Rede de Clubes finalizada:',result);}).catch(error=>console.error('[STAR PARK] Atualização manual da Rede de Clubes falhou:',fmtError(error)));
         await mutate(()=>audit(user,'Atualização manual da Rede de Clubes','Solicitada pelo painel administrativo.'));
         return sendJSON(res,202,{ok:true,queued:true,message:'Atualização dos clubes iniciada. A lista será substituída pela versão atual e as saídas serão arquivadas.'});
        }
@@ -1573,11 +1602,12 @@ if(req.method==='POST'&&manageUser){
         if(!API_TOKEN_VALID)throw httpError(503,'Configure BRAWL_STARS_API_TOKEN no servidor antes de sincronizar jogadores.');
         if(playerSyncInProgress)throw httpError(409,'Já existe uma sincronização de jogadores em andamento.');
         if(Date.now()<apiCooldownUntil)throw httpError(429,'A API oficial está em pausa de segurança. Tente novamente após o horário informado no painel.');
-        syncAllMembers().then(result=>console.log('[STAR PARK] Sincronização manual finalizada:',result)).catch(error=>console.error('[STAR PARK] Sincronização manual falhou:',fmtError(error)));
+        syncScheduler.noteManualStart('players');
+        syncAllMembers().then(result=>{if(result.ok)syncScheduler.noteManualSuccess('players');console.log('[STAR PARK] Sincronização manual finalizada:',result);}).catch(error=>console.error('[STAR PARK] Sincronização manual falhou:',fmtError(error)));
         await mutate(()=>audit(user,'Sincronização manual de todos os jogadores','Solicitada pelo painel de integração.'));
         return sendJSON(res,202,{ok:true,queued:true,intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,message:'Sincronização iniciada no servidor. Acompanhe o resultado nesta tela.'});
       }
-      if(req.method==='POST'&&url.pathname==='/api/admin/sync-brawlers'){checkCsrf(req);requirePermission(user,'api.sync');const result=await syncBrawlers();await mutate(()=>audit(user,'Catálogo visual sincronizado',`${result.count} Brawlers`));return sendJSON(res,200,result);}
+      if(req.method==='POST'&&url.pathname==='/api/admin/sync-brawlers'){checkCsrf(req);requirePermission(user,'api.sync');const result=await syncBrawlers();syncScheduler.noteManualSuccess('catalog');await mutate(()=>audit(user,'Catálogo visual sincronizado',`${result.count} Brawlers`));return sendJSON(res,200,result);}
       if(req.method==='POST'&&url.pathname==='/api/admin/privacy/resolve'){checkCsrf(req);requirePermission(user,'privacy.read');const body=await bodyJSON(req);const r=store.privacyRequests.find(x=>x.id===body.id);if(!r)throw httpError(404,'Solicitação não encontrada.');await mutate(()=>{r.status='REVIEWED';r.reviewedAt=nowISO();r.reviewedBy=user.id;audit(user,'Solicitação de privacidade analisada',r.type);});return sendJSON(res,200,{ok:true});}
       return sendJSON(res,404,{error:'Rota administrativa inexistente.'});
     }
