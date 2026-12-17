@@ -125,8 +125,8 @@ test('7.2.0 entrada Jornal e Meu Replay restaura composicao aprovada em cartao',
 
 test('7.2.0 index carrega replay com cache 7.2.0', async () => {
   const html = await read('public/index.html');
-  assert.match(html, /replay-7-2\.css\?v=7\.5\.1/);
-  assert.match(html, /replay-7-2\.js\?v=7\.5\.1/);
-  assert.match(html, /app\.js\?v=7\.5\.1/);
+  assert.match(html, /replay-7-2\.css\?v=7\.5\.2/);
+  assert.match(html, /replay-7-2\.js\?v=7\.5\.2/);
+  assert.match(html, /app\.js\?v=7\.5\.2/);
   assert.doesNotMatch(html, /\?v=7\.1\.1/);
 });

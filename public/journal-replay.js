@@ -588,7 +588,13 @@
   function heroImg(issue, ch, cls) {
     var b = ch.brawler || issue.heroBrawler;
     if (!b) return '';
-    return imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    var img = imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    if (!img || cls === 'ar-rep-img') return img;
+    var modifier = String(cls || 'ar-hero-img').split(/\s+/).filter(function (name) {
+      return name.indexOf('ar-hero-img--') === 0;
+    })[0] || '';
+    return '<figure class="ar-art-box' + (modifier ? ' ar-art-box--' + modifier.slice(13) : '') +
+      '" aria-hidden="true">' + img + '</figure>';
   }
   function itemValue(it) {
     if (it.value === '' || it.value == null) return '';
@@ -1252,6 +1258,7 @@
       '<div class="ar-shell">' +
       '<aside class="ar-index" data-ar-index aria-label="Índice de capítulos">' +
       '<p class="ar-index-brand">STAR PARK<span>ARENA REPLAY</span></p>' +
+      '<button type="button" class="ar-index-close" data-ar-index-toggle aria-label="Fechar capítulos">× Fechar</button>' +
       '<p class="ar-index-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4zM4 11h3v3H4zM4 17h3v3H4zM10 6h10v2H10zM10 12h10v2H10zM10 18h10v2H10z"/></svg>Capítulos</p>' +
       (issue.period ? '<p class="ar-index-period">Semana de ' + esc(issue.period) + '</p>' : '') +
       '<ol class="ar-index-list">' + indexItems + '</ol>' +
@@ -1279,10 +1286,10 @@
       '<div class="ar-controls">' +
       '<button type="button" class="ar-nav-btn" data-ar-prev aria-label="Capítulo anterior">‹</button>' +
       '<span class="ar-counter" data-ar-counter aria-hidden="true">1 / ' + total + '</span>' +
+      '<p class="ar-paused-badge" data-ar-paused hidden>Pausado</p>' +
       '<button type="button" class="ar-nav-btn ar-nav-btn--pause" data-ar-pause aria-label="Pausar avanço automático" aria-pressed="false">❚❚</button>' +
       '<button type="button" class="ar-nav-btn" data-ar-next aria-label="Próximo capítulo">›</button>' +
       '</div>' +
-      '<p class="ar-paused-badge" data-ar-paused hidden>Pausado</p>' +
       (soundtrack && !options.embedded
         ? '<div class="ar-open-gate" data-ar-open-gate role="dialog" aria-label="Abrir a retrospectiva">' +
           '<p class="ar-open-gate-brand">STAR PARK<span>ARENA REPLAY</span></p>' +

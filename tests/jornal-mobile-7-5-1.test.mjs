@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 
 const read = (p) => fs.readFile(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('7.5.1 spotlight usa representante e não inventa retrato pelo nome do membro', async () => {
+test('7.5.2 spotlight usa representante e não inventa retrato pelo nome do membro', async () => {
   const js = await read('public/journal-replay.js');
   assert.ok(js.includes("var key = slugOf(b.key || '');"));
   assert.ok(!js.includes("slugOf(b.key || b.name)"));
@@ -13,7 +13,7 @@ test('7.5.1 spotlight usa representante e não inventa retrato pelo nome do memb
   assert.ok(js.includes('ar-rep-fallback'));
 });
 
-test('7.5.1 Brawler mantém tamanho e muda âncora para dentro do palco', async () => {
+test('7.5.2 Brawler mantém tamanho e muda âncora para dentro do palco', async () => {
   const css = await read('public/journal-replay.css');
   const layer = css.slice(css.indexOf('7.5.1 Jornal mobile enquadrado'));
   assert.ok(layer.includes('.ar-hero-img--cover{right:1%;bottom:96px;max-width:64%;max-height:40%}'));
@@ -23,7 +23,7 @@ test('7.5.1 Brawler mantém tamanho e muda âncora para dentro do palco', async 
   assert.ok(layer.includes('max-width:46%;max-height:30%'));
 });
 
-test('7.5.1 toolbar mobile mostra rótulos e capítulos cabem sem controles sobre conteúdo', async () => {
+test('7.5.2 toolbar mobile mostra rótulos e capítulos cabem sem controles sobre conteúdo', async () => {
   const css = await read('public/journal-replay.css');
   const layer = css.slice(css.indexOf('7.5.1 Jornal mobile enquadrado'));
   for (const token of [
@@ -39,14 +39,14 @@ test('7.5.1 toolbar mobile mostra rótulos e capítulos cabem sem controles sobr
   ]) assert.ok(layer.includes(token), token);
 });
 
-test('7.5.1 versão consistente nos arquivos vivos', async () => {
+test('7.5.2 versão consistente nos arquivos vivos', async () => {
   const [pkg, server, html, sw, sp7] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'),
     read('public/sw.js'), read('public/starpark-7.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.5.1');
-  assert.ok(server.includes("APP_VERSION = '7.5.1'"));
-  assert.ok(html.includes('?v=7.5.1'));
-  assert.ok(sw.includes('star-park-public-shell-7.5.1'));
-  assert.ok(sp7.includes('/journal-replay.js?v=7.5.1'));
+  assert.equal(JSON.parse(pkg).version, '7.5.2');
+  assert.ok(server.includes("APP_VERSION = '7.5.2'"));
+  assert.ok(html.includes('?v=7.5.2'));
+  assert.ok(sw.includes('star-park-public-shell-7.5.2'));
+  assert.ok(sp7.includes('/journal-replay.js?v=7.5.2'));
 });

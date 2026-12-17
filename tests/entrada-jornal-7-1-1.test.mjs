@@ -9,7 +9,7 @@ test('7.2.0: entrada do Jornal restaura cartão aprovado e Meu Replay combina se
     readFile(new URL('../public/replay-7-2.css', import.meta.url), 'utf8'),
     readFile(new URL('../package.json', import.meta.url), 'utf8'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.5.1');
+  assert.equal(JSON.parse(pkg).version, '7.5.2');
   assert.match(js, /sp7-replay-entry/);
   assert.match(js, /ABRIR A RETROSPECTIVA/);
   assert.match(js, /sp7-member-replay-entry/);
