@@ -47,8 +47,8 @@ test('auditoria: Jornal novo substitui editor de linhas e cache do index é 7.2.
   assert.match(sp7, /StarParkJournalReplay\.mountEditor/);
   assert.match(sp7, /member-journal/);
   assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
-  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.5\.2/);
-  assert.match(html, /app\.js\?v=7\.5\.2/);
-  assert.match(sw, /7\.5\.2/);
-  assert.equal(JSON.parse(pkg).version, '7.5.2');
+  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.5\.3/);
+  assert.match(html, /app\.js\?v=7\.5\.3/);
+  assert.match(sw, /7\.5\.3/);
+  assert.equal(JSON.parse(pkg).version, '7.5.3');
 });
