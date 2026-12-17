@@ -81,7 +81,7 @@ test('7.5.2 Jornal sai da abertura e carrega sob demanda com tentar de novo', as
   assert.ok(!html.includes('/journal-replay.js'));
   assert.ok(!html.includes('/journal-replay.css'));
   assert.ok(sp7.includes('ensureJournalAssets'));
-  assert.ok(sp7.includes('/journal-replay.js?v=7.5.3'));
+  assert.ok(sp7.includes('/journal-replay.js?v=7.5.4'));
   assert.ok(sp7.includes('data-journal-retry')); assert.ok(sp7.includes('Ainda não há edição publicada.')); assert.ok(sp7.includes('Voltar para o início')); assert.ok(sp7.includes("classList.remove('sp7-replay-active')"));
   assert.ok(!sw.split('\n')[2].includes('journal-replay'));
   assert.ok(sw.includes('journalAsset'));
@@ -89,7 +89,7 @@ test('7.5.2 Jornal sai da abertura e carrega sob demanda com tentar de novo', as
 
 test('7.5.2 texto usa Brotli/gzip, cache por versão e ETag', async () => {
   const raw = await fs.readFile(path.join(ROOT, 'public/app.js'));
-  const br = await fetch(`${base}/app.js?v=7.5.3`, { headers: { 'accept-encoding': 'br' } });
+  const br = await fetch(`${base}/app.js?v=7.5.4`, { headers: { 'accept-encoding': 'br' } });
   assert.equal(br.status, 200);
   assert.equal(br.headers.get('content-encoding'), 'br');
   assert.match(br.headers.get('cache-control'), /immutable/);
@@ -99,12 +99,12 @@ test('7.5.2 texto usa Brotli/gzip, cache por versão e ETag', async () => {
   assert.ok(Number(br.headers.get('content-length')) < raw.length / 2);
   assert.deepEqual(brBody, raw); // fetch já entrega descomprimido; o tamanho vem do Content-Length
 
-  const gz = await fetch(`${base}/styles.css?v=7.5.3`, { headers: { 'accept-encoding': 'gzip' } });
+  const gz = await fetch(`${base}/styles.css?v=7.5.4`, { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(gz.headers.get('content-encoding'), 'gzip');
   assert.ok(Number(gz.headers.get('content-length')) < (await fs.stat(path.join(ROOT, 'public/styles.css'))).size / 2); await gz.arrayBuffer();
 
   const etag = br.headers.get('etag');
-  const cached = await fetch(`${base}/app.js?v=7.5.3`, {
+  const cached = await fetch(`${base}/app.js?v=7.5.4`, {
     headers: { 'accept-encoding': 'br', 'if-none-match': etag },
   });
   assert.equal(cached.status, 304);

@@ -2863,3 +2863,115 @@ body.sp7-replay-active .sp7-journal-host{height:100dvh;min-height:100dvh;margin:
   .arena-replay .ar-receipt-paper{padding:20px 16px 28px}
   .arena-replay .ar-receipt-lines li{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);font-size:13.5px}
 }
+
+/* ==========================================================================
+   7.5.4 Jornal tela inteira sem arrastar, Brawler corpo inteiro atrás
+   Erro anterior: poses alternadas viraram ícone/retrato e a faixa reservada
+   roubou altura, obrigando rolagem. Nova regra: arte principal é sempre
+   corpo inteiro, absoluta atrás do conteúdo; a cena inteira cabe na tela.
+   ========================================================================== */
+.arena-replay .ar-stage{grid-template-rows:auto auto minmax(0,1fr) auto}
+.arena-replay .ar-progress{height:24px;padding:6px 14px 0}
+.arena-replay .ar-segment{height:16px}
+.arena-replay .ar-topbar{padding:0 12px 6px}
+.arena-replay .ar-controls{padding:6px 12px calc(8px + env(safe-area-inset-bottom))}
+.arena-replay .ar-scene{display:block;padding:8px 16px 10px;overflow:hidden}
+.arena-replay .ar-scene::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(10,31,61,.34),transparent 34%,transparent 58%,rgba(10,31,61,.46))}
+.arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{position:relative;z-index:3;height:100%;min-height:0;max-height:none;overflow:hidden!important;display:flex;flex-direction:column;padding:0}
+.arena-replay .ar-personal-tag{position:absolute;z-index:4;top:8px;right:14px;margin:0}
+/* arte atrás: nenhuma faixa, nenhum espaço roubado */
+.arena-replay .ar-art-box{position:absolute;inset:0;z-index:0;height:auto;margin:0;padding:0;overflow:hidden;pointer-events:none}
+.arena-replay .ar-art-box .ar-hero-img{position:absolute;bottom:0;width:auto;height:min(82cqh,640px);max-width:86%;max-height:100%;object-fit:contain;object-position:center bottom;opacity:.52;filter:drop-shadow(10px 12px 0 rgba(4,18,38,.38))}
+.arena-replay .ar-art-box--right .ar-hero-img{right:0;object-position:right bottom}
+.arena-replay .ar-art-box--left .ar-hero-img{left:0;object-position:left bottom}
+.arena-replay .ar-art-box--center .ar-hero-img{left:50%;transform:translateX(-50%)}
+.arena-replay .ar-art-box--cover .ar-hero-img,.arena-replay .ar-art-box--personal-cover .ar-hero-img{height:min(88cqh,700px);max-width:94%;opacity:.86}
+.arena-replay .ar-art-box--side .ar-hero-img{opacity:.62}
+.arena-replay .ar-art-box--final .ar-hero-img{opacity:.58}
+/* spotlight/carta/representante: corpo inteiro atrás, texto na frente */
+.arena-replay .ar-portrait,.arena-replay .ar-collect-card,.arena-replay .ar-rep-stage{position:absolute;inset:0;z-index:0;width:auto;height:auto;margin:0;overflow:hidden;background:transparent;border:0;box-shadow:none;pointer-events:none}
+.arena-replay .ar-portrait-img,.arena-replay .ar-card-img,.arena-replay .ar-rep-img{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:auto;height:min(86cqh,660px);max-width:92%;max-height:100%;object-fit:contain;object-position:center bottom;opacity:.72}
+.arena-replay .ar-portrait-ring,.arena-replay .ar-rep-sun,.arena-replay .ar-card-shine{display:none}
+.arena-replay .ar-body--spotlight,.arena-replay .ar-body--brawler,.arena-replay .ar-body--personal-rep{text-align:center}
+.arena-replay .ar-reveal-zone{margin-top:auto;position:relative;z-index:3}
+.arena-replay .ar-collect-card .ar-card-plate{position:absolute;left:12px;right:12px;bottom:64px;margin:0;z-index:3}
+.arena-replay .ar-body--brawler .ar-reveal-btn{margin-top:auto;align-self:center;position:relative;z-index:3}
+.arena-replay .ar-rep-nameplate{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);z-index:3}
+.arena-replay .ar-body--personal-rep .ar-desc{margin-top:auto}
+/* densidade por altura: tudo visível sem arrastar */
+.arena-replay .ar-kicker{margin:0 0 6px}
+.arena-replay .ar-title{max-width:100%;font-size:min(10cqw,6.4cqh,54px);line-height:.98;margin:0}
+.arena-replay .ar-title--poster{font-size:min(13cqw,8.4cqh,68px)!important}
+.arena-replay .ar-value{font-size:min(14cqw,9cqh,76px);line-height:1;margin:6px 0 0}
+.arena-replay .ar-value--giant{font-size:min(16cqw,10cqh,88px)}
+.arena-replay .ar-desc{max-width:min(92%,560px);font-size:min(4.2cqw,2.35cqh,17px);line-height:1.3;margin:8px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;background:rgba(10,31,61,.55);color:#fff;border-radius:12px;padding:7px 10px}
+.arena-replay .ar-scene[data-base="cover"] .ar-desc,.arena-replay .ar-scene[data-base="new-members"] .ar-desc,.arena-replay .ar-scene[data-base="final-card"] .ar-desc,.arena-replay .ar-scene[data-base="personal-number"] .ar-desc,.arena-replay .ar-scene[data-base="personal-personality"] .ar-desc{background:rgba(255,255,255,.9);color:var(--ar-navy)}
+.arena-replay .ar-stamp{margin-top:6px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.arena-replay .ar-more-note{align-self:flex-start;margin:6px 0 0;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.92);color:var(--ar-navy);font-size:11px;font-weight:900}
+.arena-replay .ar-cover-brand{margin-bottom:4px}
+.arena-replay .ar-cover-sub{font-size:min(4.4cqw,2.5cqh,18px);margin:6px 0 0}
+.arena-replay .ar-cover-stats{width:100%;margin:auto 0 8px;padding-top:8px;gap:7px}
+.arena-replay .ar-cover-stats li{background:rgba(255,255,255,.94);padding:8px}
+.arena-replay .ar-cover-cta{margin:0}
+.arena-replay .ar-personal-name{font-size:min(15cqw,9.5cqh,92px)}
+.arena-replay .ar-personal-chips{margin:auto 0 8px}
+.arena-replay .ar-num-tiles{gap:8px;margin-top:10px;width:100%}
+.arena-replay .ar-num-tile{padding:9px 10px;background:rgba(255,255,255,.94)}
+.arena-replay .ar-num-tile b{font-size:min(8cqw,5cqh,40px)}
+.arena-replay .ar-track{margin-top:10px;padding:10px 12px 2px;width:100%;background:rgba(255,255,255,.92)}
+.arena-replay .ar-track-svg{height:min(24cqh,150px)}
+.arena-replay .ar-scrub{height:44px}
+.arena-replay .ar-lanes{gap:6px;margin-top:10px;width:100%}
+.arena-replay .ar-lane{padding:5px 9px;background:rgba(255,255,255,.94)}
+.arena-replay .ar-lane-img{flex-basis:40px;width:40px;height:40px}
+.arena-replay .ar-lane-rank{flex-basis:34px;height:34px}
+.arena-replay .ar-lane small{display:none}
+.arena-replay .ar-flips{gap:8px;margin-top:10px;width:100%}
+.arena-replay .ar-flip,.arena-replay .ar-flip-inner{min-height:min(25cqh,168px)}
+.arena-replay .ar-flip-img{height:min(15cqh,96px);max-height:min(15cqh,96px)}
+.arena-replay .ar-flips-intro{margin-top:6px;font-size:14px}
+.arena-replay .ar-stickers{gap:8px;margin-top:10px;width:100%}
+.arena-replay .ar-sticker{padding:7px 6px;background:rgba(255,255,255,.95)}
+.arena-replay .ar-sticker-img{height:min(10cqh,64px)}
+.arena-replay .ar-sticker small{display:none}
+.arena-replay .ar-mode-chips,.arena-replay .ar-score-rows,.arena-replay .ar-club-rows,.arena-replay .ar-generic-rows,.arena-replay .ar-final-rows,.arena-replay .ar-goal-rows,.arena-replay .ar-ticket-rows{gap:6px;margin-top:10px;width:100%}
+.arena-replay .ar-mode-chip,.arena-replay .ar-score-row,.arena-replay .ar-club-row,.arena-replay .ar-generic-rows li,.arena-replay .ar-final-rows li,.arena-replay .ar-goal-rows li,.arena-replay .ar-ticket-rows li{padding:7px 10px;background:rgba(255,255,255,.94);color:var(--ar-navy)}
+.arena-replay .ar-scoreboard,.arena-replay .ar-ticket{width:100%;padding:14px 14px 12px;background:rgba(255,255,255,.9)}
+.arena-replay .ar-goal-flex{margin-top:10px;width:100%}
+.arena-replay .ar-thermo-tube{min-height:min(30cqh,190px)}
+.arena-replay .ar-final-actions{margin-top:10px}
+.arena-replay .ar-final-actions .ar-btn{min-height:44px}
+.arena-replay .ar-collection-meter{flex-basis:44px;height:44px;min-height:44px;margin-top:10px}
+.arena-replay .ar-position-rank{font-size:min(24cqw,15cqh,140px);line-height:.9;margin:0}
+.arena-replay .ar-reveal-btn{min-height:48px}
+/* diálogos cabem: sem rolagem, fechar visível sem sobrepor */
+.arena-replay .ar-index,.arena-replay .ar-sheet,.arena-replay .ar-list-alt,.arena-replay .ar-open-gate{overflow:hidden!important}
+.arena-replay .ar-index{padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
+.arena-replay .ar-index-list{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;padding:0}
+.arena-replay .ar-index-btn{min-height:44px;padding:6px 8px;width:100%}
+.arena-replay .ar-index-text b{font-size:12px;line-height:1.1}
+.arena-replay .ar-index-text small{font-size:9px}
+.arena-replay .ar-index-receipt-btn{position:static;width:100%;min-height:48px}
+.arena-replay .ar-sheet{padding:14px 14px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+.arena-replay .ar-receipt-paper{width:min(100%,540px);padding:16px 16px 14px}
+.arena-replay .ar-receipt-lines{margin-top:10px;padding-top:10px;gap:6px;font-size:12.5px}
+.arena-replay .ar-receipt .ar-btn{position:static;width:min(100%,540px);margin:12px auto 0;min-height:48px;flex:none}
+.arena-replay .ar-list-alt{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.arena-replay .ar-list-alt h2{font-size:26px}
+.arena-replay .ar-list-items{grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.arena-replay .ar-list-item{padding:9px 10px;font-size:12.5px}
+.arena-replay .ar-share-sheet{justify-content:center}
+/* prévia editor: escala proporcional, cena inteira */
+.arena-editor .ae-preview-frame.is-phone{width:min(100%,380px,calc((100dvh - 205px)*.5625));aspect-ratio:9/16;max-height:none}
+.arena-editor .ae-preview-frame.is-desktop{width:min(100%,calc((100dvh - 205px)*1.6));aspect-ratio:16/10;max-height:none;margin-inline:auto}
+@container (max-height:560px){
+  .arena-replay .ar-title{font-size:min(9cqw,5.6cqh,44px)}
+  .arena-replay .ar-value{font-size:min(12cqw,7.6cqh,60px)}
+  .arena-replay .ar-desc{-webkit-line-clamp:2}
+  .arena-replay .ar-stamp{display:none}
+  .arena-replay .ar-flip,.arena-replay .ar-flip-inner{min-height:min(22cqh,132px)}
+  .arena-replay .ar-lane-img{flex-basis:34px;width:34px;height:34px}
+}
+@media(min-width:900px){
+  .arena-replay:not(.arena-replay--embedded) .ar-index{overflow:hidden}
+}

@@ -1,6 +1,6 @@
-# STAR PARK 7.5.3
+# STAR PARK 7.5.4
 
-## Jornal palco em áreas reservadas (7.5.3)
+## Jornal tela inteira, Brawler corpo inteiro atrás (7.5.4)
 
 - Palco redesenhado em áreas reservadas: progresso, toolbar, conteúdo rolável, caixa própria da arte e controles não competem entre si.
 - Brawler da capa continua grande e visível numa caixa própria; spotlight e carta mantêm arte acima do texto, sem cobrir título ou nome.

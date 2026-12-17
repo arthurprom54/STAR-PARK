@@ -411,14 +411,8 @@
     return list.filter(function (url, i) { return list.indexOf(url) === i; });
   }
   function defaultArt(ch, i) {
-    var poses = {
-      cover: 'model', 'personal-cover': 'model', representative: 'portrait',
-      'member-spotlight': 'model', 'brawler-spotlight': 'model',
-      'final-card': 'portrait'
-    };
-    var cycle = ['model', 'portrait', 'bordered', 'icon'];
     return {
-      pose: poses[ch.type] || cycle[i % cycle.length],
+      pose: 'model', // 7.5.4: cena grande nunca usa ícone/retrato/borda
       placement: /cover|spotlight|final/.test(ch.type) ? 'center' : (i % 2 ? 'left' : 'right'),
       reason: ''
     };
@@ -506,7 +500,7 @@
         var fallback = defaultArt(ch, i);
         var art = isObj(ch.art) ? ch.art : {};
         return {
-          pose: ART_POSE_ORDER[art.pose] ? art.pose : fallback.pose,
+          pose: 'model',
           placement: /^(left|center|right)$/.test(art.placement || '') ? art.placement : fallback.placement,
           reason: str(art.reason)
         };
@@ -627,15 +621,15 @@
     var b = ch.brawler || (signature ? issue.heroBrawler : null);
     if (!b) return '';
     var art = ch.art || defaultArt(ch, 0);
-    var img = imgHtml(artCandidates(b, art.pose), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    var img = imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
     if (!img || cls === 'ar-rep-img') return img;
     var modifier = String(cls || 'ar-hero-img').split(/\s+/).filter(function (name) {
       return name.indexOf('ar-hero-img--') === 0;
     })[0] || '';
     return '<figure class="ar-art-box' + (modifier ? ' ar-art-box--' + modifier.slice(13) : '') +
-      ' ar-art-box--pose-' + art.pose + ' ar-art-box--' + art.placement +
-      '" data-art-brawler="' + esc(b.name || '') + '" data-art-pose="' + art.pose +
-      '" aria-hidden="true">' + img + '</figure>';
+      ' ar-art-box--pose-model ar-art-box--backdrop' + ' ar-art-box--' + art.placement +
+      '" data-art-brawler="' + esc(b.name || '') + '" data-art-pose="model"' +
+      ' aria-hidden="true">' + img + '</figure>';
   }
   function itemValue(it) {
     if (it.value === '' || it.value == null) return '';
@@ -644,6 +638,10 @@
   }
   function descHtml(ch, cls) {
     return ch.description ? '<p class="ar-desc ' + (cls || '') + '">' + esc(ch.description) + '</p>' : '';
+  }
+  function moreNote(ch, shown) {
+    var extra = Math.max(0, (ch.items || []).length - shown);
+    return extra ? '<p class="ar-more-note">+' + extra + ' no modo Texto</p>' : '';
   }
   function personalTag(ch) {
     return ch.personal ? '<span class="ar-personal-tag">Seu replay</span>' : '';
@@ -672,7 +670,7 @@
       }).join('');
       return '<div class="ar-scene-body ar-body--numbers">' + kickerHtml(ch, 'A house em números') +
         '<h2 class="ar-title">' + esc(ch.title) + '</h2>' + valueHtml(ch, 'ar-value--giant') +
-        descHtml(ch) + (tiles ? '<ul class="ar-num-tiles">' + tiles + '</ul>' : '') +
+        descHtml(ch) + (tiles ? '<ul class="ar-num-tiles">' + tiles + '</ul>' : '') + moreNote(ch,4) +
         stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--numbers') + personalTag(ch);
     },
     'house-growth': function (issue, ch) {
@@ -704,8 +702,8 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      var candidates = artCandidates(rep, ch.art && ch.art.pose).concat(artCandidates(it, 'portrait').filter(function (url) {
-        return artCandidates(rep, ch.art && ch.art.pose).indexOf(url) < 0;
+      var candidates = artCandidates(rep, 'model').concat(artCandidates(it, 'portrait').filter(function (url) {
+        return artCandidates(rep, 'model').indexOf(url) < 0;
       }));
       var img = imgHtml(candidates, rep && rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
@@ -737,11 +735,11 @@
       return '<div class="ar-scene-body ar-body--race">' + kickerHtml(ch, 'Corrida da semana') +
          '<h2 class="ar-title">' + esc(ch.title) + '</h2>' +
         (lanes ? '<ol class="ar-lanes">' + lanes + '</ol>' : '') +
-        descHtml(ch) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--race') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--race') + personalTag(ch);
     },
     'brawler-spotlight': function (issue, ch) {
       var b = ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler;
-      var img = b ? imgHtml(artCandidates(b, ch.art && ch.art.pose), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
+      var img = b ? imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
         '<span class="ar-card-shine" aria-hidden="true"></span>' +
@@ -777,7 +775,7 @@
          '<h2 class="ar-title">' + esc(ch.title) + '</h2>' +
         '<p class="ar-flips-intro">Cinco cartas, cinco presenças. Toque em uma para abrir os detalhes.</p>' +
         (cards ? '<ul class="ar-flips">' + cards + '</ul>' : '') +
-        descHtml(ch) + stampHtml(ch) + '</div>' + personalTag(ch);
+        descHtml(ch) + stampHtml(ch) + moreNote(ch,5) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--side') + personalTag(ch);
     },
     'mode': function (issue, ch) {
       var chips = ch.items.slice(1, 5).map(function (it) {
@@ -789,7 +787,7 @@
         '<div class="ar-scene-body ar-body--mode">' + kickerHtml(ch, 'Modo em chamas') +
         '<h2 class="ar-title ar-title--arena">' + esc(ch.title) + '</h2>' + valueHtml(ch, 'ar-value--arena') +
         (chips ? '<ul class="ar-mode-chips">' + chips + '</ul>' : '') +
-        descHtml(ch) + stampHtml(ch) + '</div>' +
+        descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' +
         heroImg(issue, ch, 'ar-hero-img ar-hero-img--side') + personalTag(ch);
     },
     'battles': function (issue, ch) {
@@ -803,7 +801,7 @@
         '<h2 class="ar-title ar-title--score">' + esc(ch.title) + '</h2>' +
         valueHtml(ch, 'ar-value--score') +
         (rows ? '<ul class="ar-score-rows">' + rows + '</ul>' : '') + '</div>' +
-        descHtml(ch) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--battles') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--battles') + personalTag(ch);
     },
     'club-movement': function (issue, ch) {
       var rows = ch.items.slice(1, 5).map(function (it) {
@@ -821,7 +819,7 @@
         '<path class="ar-crest-star" d="M50 26l7 17 18 1-14 12 4 18-15-10-15 10 4-18-14-12 18-1Z"/></svg>' +
         '<h2 class="ar-title">' + esc(ch.title) + '</h2>' + valueHtml(ch) +
         (rows ? '<ul class="ar-club-rows">' + rows + '</ul>' : '') +
-        descHtml(ch) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--club') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--club') + personalTag(ch);
     },
     'new-members': function (issue, ch) {
       var stickers = ch.items.slice(0, 8).map(function (it, i) {
@@ -835,7 +833,7 @@
       return '<div class="ar-scene-body ar-body--wall">' + kickerHtml(ch, 'Chegaram para a arena') +
         '<h2 class="ar-title">' + esc(ch.title) + '</h2>' + valueHtml(ch) +
         (stickers ? '<ul class="ar-stickers">' + stickers + '</ul>' : '') +
-        descHtml(ch) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--wall') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,8) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--wall') + personalTag(ch);
     },
     'goal': function (issue, ch) {
       var p = parseValue(ch.value);
@@ -1086,7 +1084,7 @@
   /* Cartaz PNG 1080x1920 (9:16) ou 1080x1350 (4:5), desenhado do zero. */
   function drawCard(issue, ch, w, h) {
     var b = ch.brawler || issue.heroBrawler;
-    var imgUrls = artCandidates(b, ch.art && ch.art.pose);
+    var imgUrls = artCandidates(b, 'model');
     var fonts = (document.fonts && document.fonts.load)
       ? Promise.all([
           document.fonts.load('120px "Lilita One"').catch(function () {}),
@@ -1902,7 +1900,7 @@
       '<label class="ae-field"><span>Período, fim</span>' +
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
        '<label class="ae-field"><span>Brawler da capa</span>' +
-      '<select data-ae-cover>' + coverOptions() + '</select><small>Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e alterna as poses.</small></label></div></details></section>' +
+      '<select data-ae-cover>' + coverOptions() + '</select><small>Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e usa sempre o corpo inteiro atrás do conteúdo, sem roubar espaço nem pedir rolagem.</small></label></div></details></section>' +
        '<section class="ae-step" aria-labelledby="ae-step-2"><p class="ae-step-kicker">PASSO 2 DE 4</p><h3 id="ae-step-2">Coloque ou troque a música</h3>' +
       '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
       '<legend>♪ Música da edição</legend>' +
