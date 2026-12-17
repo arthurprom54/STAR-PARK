@@ -170,8 +170,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.5.5';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.5.5';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.5.6';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.5.6';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Jornal agora. Confira a conexão e toque em tentar de novo.'));};
@@ -232,12 +232,12 @@
         suggested:data.suggested,
         archive:data.items||data.archive||[],
         season:data.season||null,
-        brawlers:state.brawlers,
+        brawlers:state.brawlers,currentPublished:data.currentPublished||null,partialMembers:data.partialMembers||[],
         onSave:async(editorial,status)=>{
           const payload={...editorial,id:state.editingJournalId||undefined,status:status==='published'?'PUBLISHED':'DRAFT'};
           const result=await api('/api/admin/journal',{method:'POST',body:JSON.stringify(payload)});
           state.editingJournalId=result.issue?.id||state.editingJournalId;
-          if(feedback)feedback.textContent=status==='published'?'Edição publicada e congelada na área pública.':'Rascunho salvo. A edição ainda não está pública.';
+          if(feedback)feedback.textContent=status==='published'?'Edição publicada e congelada na área pública.':(result.preservedPublishedId?'Rascunho salvo em cópia própria. A edição publicada continua no ar.':'Rascunho salvo. A edição ainda não está pública.');
           if(status==='published'){state.journal=result.issue;await loadPublicData();}
           return result;
         },

@@ -410,6 +410,20 @@
       .map(safeUrl).filter(Boolean);
     return list.filter(function (url, i) { return list.indexOf(url) === i; });
   }
+  var FULL_BODY_RE = /^https:\/\/cdn\.brawlify\.com\/brawlers\/model\/\d+\.png$/i;
+  function hasValidatedFullBody(b) { return !!(b && FULL_BODY_RE.test(str(b.modelImageUrl))); }
+  function artDecision(b) {
+    if (!b || !b.name) return { kind: 'none', brawler: null, label: 'Sem arte de cena' };
+    if (hasValidatedFullBody(b)) return { kind: 'full-body', brawler: b, label: b.name + ': corpo inteiro validado' };
+    return { kind: 'medallion', brawler: b, label: b.name + ': medalhão (sem corpo inteiro validado)' };
+  }
+  function medallionHtml(b, cls) {
+    if (!b) return '';
+    var img = imgHtml(artCandidates(b, 'portrait'), b.name ? 'Retrato de ' + b.name : 'Brawler', 'ar-medallion-img');
+    return '<figure class="ar-medallion ' + esc(cls || '') + '" data-art-kind="medallion" data-art-brawler="' + esc(b.name || '') + '" aria-label="' + esc(b.name || 'Brawler') + ', medalhão">' +
+      '<span class="ar-medallion-ring">' + (img || '<span class="ar-medallion-star" aria-hidden="true">★</span>') + '</span>' +
+      '<figcaption>' + esc(b.name || '') + '<small>medalhão</small></figcaption></figure>';
+  }
   function defaultArt(ch, i) {
     return {
       pose: 'model', // 7.5.5: cena grande nunca usa ícone/retrato/borda
@@ -598,8 +612,8 @@
     if (ch.value === '' || ch.value == null) return '';
     var p = parseValue(ch.value);
     var unit = ch.unit ? '<small class="ar-unit">' + esc(ch.unit) + '</small>' : '';
-    if (p.num == null) return '<p class="ar-value ' + (cls || '') + '">' + esc(p.raw) + unit + '</p>';
-    return '<p class="ar-value ' + (cls || '') + '"><span data-count="' + p.num +
+    if (p.num == null) return '<p class="ar-value ' + (cls || '') + '" data-ar-essential="value">' + esc(p.raw) + unit + '</p>';
+    return '<p class="ar-value ' + (cls || '') + '" data-ar-essential="value"><span data-count="' + p.num +
       '" data-prefix="' + esc(p.prefix) + '" data-suffix="' + esc(p.suffix) +
       '" data-decimals="' + p.decimals + '">' + esc(p.raw) + '</span>' + unit + '</p>';
   }
@@ -612,34 +626,27 @@
       ' alt="' + esc(alt) +
       '" loading="lazy" decoding="async" data-ar-img>';
   }
-  function eligibleArt(issue, preferred) {
-    if (preferred && preferred.modelImageUrl) return preferred;
-    var found = null;
-    (issue.chapters || []).some(function (c) {
-      if (c.brawler && c.brawler.modelImageUrl) { found = c.brawler; return true; }
-      return (c.items || []).some(function (it) {
-        if (it.modelImageUrl) { found = normBrawler(it); return true; }
-        return false;
-      });
-    });
-    return found;
+  function sceneBrawler(issue, ch) {
+    var signature = /^(cover|personal-cover|representative|final-card)$/.test(ch.type || '');
+    return ch.brawler || (signature ? issue.heroBrawler : null);
   }
   function heroImg(issue, ch, cls) {
-    /* O Brawler da capa só volta como assinatura no fechamento (e no fio
-       condutor do Meu Replay). Capítulo antigo sem arte própria não herda
-       o hero em todas as cenas: fica sem arte ou com o fallback da cena. */
-    var signature = /^(cover|personal-cover|representative|final-card)$/.test(ch.type || '');
-    var b = eligibleArt(issue, ch.brawler || (signature ? issue.heroBrawler : null));
+    /* 7.5.6: nunca troca o Brawler da cena em silêncio. Corpo inteiro só
+       com URL de modelo validada; sem isso, medalhão assumido do mesmo
+       Brawler, sem retrato ampliado fingindo corpo inteiro. */
+    var b = sceneBrawler(issue, ch);
     if (!b) return '';
+    var decision = artDecision(b);
+    if (decision.kind === 'medallion') return medallionHtml(b, 'ar-medallion--scene');
     var art = ch.art || defaultArt(ch, 0);
-    var img = imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    var img = imgHtml([b.modelImageUrl], b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
     if (!img || cls === 'ar-rep-img') return img;
     var modifier = String(cls || 'ar-hero-img').split(/\s+/).filter(function (name) {
       return name.indexOf('ar-hero-img--') === 0;
     })[0] || '';
     return '<figure class="ar-art-box' + (modifier ? ' ar-art-box--' + modifier.slice(13) : '') +
       ' ar-art-box--pose-model ar-art-box--backdrop' + ' ar-art-box--' + art.placement +
-      '" data-art-brawler="' + esc(b.name || '') + '" data-art-pose="model"' +
+      '" data-art-kind="full-body" data-art-brawler="' + esc(b.name || '') + '" data-art-pose="model"' +
       ' aria-hidden="true">' + img + '</figure>';
   }
   function itemValue(it) {
@@ -648,7 +655,7 @@
     return p.num == null ? esc(p.raw) : esc(p.prefix + fmtNum(p.num, p.decimals) + p.suffix);
   }
   function descHtml(ch, cls) {
-    return ch.description ? '<p class="ar-desc ' + (cls || '') + '">' + esc(ch.description) + '</p>' : '';
+    return ch.description ? '<p class="ar-desc ' + (cls || '') + '" data-ar-essential="description">' + esc(ch.description) + '</p>' : '';
   }
   function moreNote(ch, shown) {
     var extra = Math.max(0, (ch.items || []).length - shown);
@@ -713,9 +720,10 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      rep = eligibleArt(issue, rep);
-      var candidates = artCandidates(rep, 'model');
-      var img = imgHtml(candidates, rep && rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img');
+      var decision = artDecision(rep);
+      var img = decision.kind === 'full-body'
+        ? imgHtml([rep.modelImageUrl], rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img')
+        : medallionHtml(rep, 'ar-medallion--spotlight');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
         '<div class="ar-portrait">' + img + '<span class="ar-portrait-fallback" aria-hidden="true">★</span>' +
         '<span class="ar-portrait-ring" aria-hidden="true"></span></div>' +
@@ -748,8 +756,10 @@
         descHtml(ch) + moreNote(ch,4) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--race') + personalTag(ch);
     },
     'brawler-spotlight': function (issue, ch) {
-      var b = eligibleArt(issue, ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler);
-      var img = b ? imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
+      var b = ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, key: ch.items[0].key, imageUrl: ch.items[0].imageUrl, imageUrl2: ch.items[0].imageUrl2, imageUrl3: ch.items[0].imageUrl3, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler;
+      var img = !b ? '' : (artDecision(b).kind === 'full-body'
+        ? imgHtml([b.modelImageUrl], b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img')
+        : medallionHtml(b, 'ar-medallion--card'));
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
         '<span class="ar-card-shine" aria-hidden="true"></span>' +
@@ -763,7 +773,7 @@
     },
     'top-brawlers': function (issue, ch) {
       var cards = ch.items.slice(0, 4).map(function (it, i) {
-        var img = imgHtml(artCandidates(it, 'model'), it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
+        var img = hasValidatedFullBody(it) ? imgHtml([it.modelImageUrl], it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img') : medallionHtml(it, 'ar-medallion--flip');
         return '<li><button type="button" class="ar-flip" data-ar-flip aria-pressed="false" ' +
           'aria-label="Carta de ' + esc(it.name) + ': toque para virar">' +
           '<span class="ar-flip-inner">' +
@@ -1094,7 +1104,7 @@
   /* Cartaz PNG 1080x1920 (9:16) ou 1080x1350 (4:5), desenhado do zero. */
   function drawCard(issue, ch, w, h) {
     var b = ch.brawler || issue.heroBrawler;
-    var imgUrls = artCandidates(b, 'model');
+    var imgUrls = hasValidatedFullBody(b) ? [b.modelImageUrl] : []; // cartaz não amplia retrato como corpo inteiro
     var fonts = (document.fonts && document.fonts.load)
       ? Promise.all([
           document.fonts.load('120px "Lilita One"').catch(function () {}),
@@ -1253,6 +1263,72 @@
   var editors = new WeakMap();
   var SCENE_MS = 7000;
 
+  function fitEssentialText(root) {
+    if (!root || !root.querySelectorAll) return [];
+    var report = [];
+    root.querySelectorAll('.ar-scene:not([hidden]) .ar-title, .ar-scene:not([hidden]) .ar-spot-name, .ar-scene:not([hidden]) .ar-value, .ar-scene:not([hidden]) .ar-desc, .ar-scene:not([hidden]) .ar-cover-sub').forEach(function (el) {
+      el.style.removeProperty('font-size');
+      el.removeAttribute('data-ar-fit');
+      var floor = el.classList.contains('ar-desc') || el.classList.contains('ar-cover-sub') ? 14 : 24;
+      var size = parseFloat(window.getComputedStyle ? window.getComputedStyle(el).fontSize : 16) || 16;
+      var guard = 0;
+      while (guard++ < 24 && size > floor && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+        size = Math.max(floor, size - 1);
+        el.style.fontSize = size + 'px';
+      }
+      var overflow = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+      el.setAttribute('data-ar-fit', overflow ? 'overflow' : 'ok');
+      report.push({ text: el.textContent.trim().slice(0, 80), fontSize: size, overflow: overflow });
+    });
+    return report;
+  }
+  function rectOf(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    var r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }
+  function rectOverlap(a, b) {
+    if (!a || !b) return 0;
+    var w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    var h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    return Math.round(w * h);
+  }
+  function measureStageDom(root) {
+    if (!root || !root.querySelector) return { ok: false, reason: 'sem DOM' };
+    var stage = root.querySelector('[data-ar-stage]');
+    var scene = root.querySelector('.ar-scene:not([hidden])');
+    if (!stage || !scene) return { ok: false, reason: 'palco ou cena ausente' };
+    var stageRect = rectOf(stage);
+    var essential = Array.prototype.slice.call(scene.querySelectorAll('.ar-title,.ar-spot-name,.ar-value,.ar-desc,.ar-cover-sub')).map(function (el) {
+      var r = rectOf(el);
+      return { text: el.textContent.trim().slice(0, 80), rect: r,
+        overflowX: el.scrollWidth > el.clientWidth + 1,
+        overflowY: el.scrollHeight > el.clientHeight + 1,
+        outsideStage: !!(r && stageRect && (r.left < stageRect.left - 1 || r.right > stageRect.right + 1 || r.top < stageRect.top - 1 || r.bottom > stageRect.bottom + 1)) };
+    });
+    var art = scene.querySelector('[data-art-kind]');
+    var artRect = rectOf(art);
+    var overlaps = essential.map(function (item) { return { text: item.text, artOverlapPx2: rectOverlap(item.rect, artRect) }; });
+    return { ok: essential.every(function (i) { return !i.overflowX && !i.overflowY && !i.outsideStage; }),
+      surface: stage.getAttribute('data-stage-surface'), logical: stage.getAttribute('data-stage-logical'),
+      stage: stageRect, essential: essential, artKind: art ? art.getAttribute('data-art-kind') : 'none',
+      artBrawler: art ? art.getAttribute('data-art-brawler') : '', overlaps: overlaps };
+  }
+  function auditStage(issueInput, mode) {
+    var issue = normIssue(issueInput, mode === 'personal' ? 'personal' : 'weekly');
+    return { logicalStage: '390x693', chapters: issue.chapters.map(function (ch, i) {
+      var b = ch.base === 'member-spotlight' || ch.base === 'brawler-spotlight'
+        ? (ch.brawler || issue.heroBrawler) : sceneBrawler(issue, ch);
+      var decision = artDecision(b);
+      var html = sceneHtml(issue, ch, i, issue.chapters.length);
+      return { index: i, id: ch.id, type: ch.type, base: ch.base, title: ch.title,
+        value: ch.value == null ? '' : String(ch.value), description: ch.description,
+        artKind: decision.kind, artBrawler: b ? b.name : '', artLabel: decision.label,
+        htmlHasMedallion: html.indexOf('data-art-kind="medallion"') >= 0,
+        htmlHasFullBody: html.indexOf('data-art-kind="full-body"') >= 0 || html.indexOf('ar-portrait-img') >= 0 || html.indexOf('ar-card-img') >= 0 };
+    }) };
+  }
+
   function mount(host, options) {
     if (!host || !host.appendChild) return null;
     destroy(host);
@@ -1315,7 +1391,7 @@
       '<button type="button" class="ar-index-receipt-btn" data-ar-receipt aria-expanded="false">Recibo da Arena</button>' +
       '</aside>' +
       '<div class="ar-stage-wrap">' +
-      '<div class="ar-stage" data-ar-stage tabindex="0" role="region" aria-roledescription="retrospectiva" ' +
+      '<div class="ar-stage ar-stage--logical" data-ar-stage data-stage-logical="390x693" data-stage-surface="' + (options.embedded ? 'preview' : 'public') + '" tabindex="0" role="region" aria-roledescription="retrospectiva" ' +
       'aria-label="' + esc(issue.title) + '. Use as setas do teclado ou toque para avançar.">' +
       '<div class="ar-progress" role="group" aria-label="Progresso dos capítulos">' + segments + '</div>' +
       '<div class="ar-topbar">' +
@@ -1544,6 +1620,7 @@
         });
       });
       paintProgress();
+      fitEssentialText(root);
       countUp(scenes[next]);
       if (!opts.silent && state.onNavigateChapter) {
         try { state.onNavigateChapter(clone(ch.raw), next); } catch (e) { /* callback do coordenador */ }
@@ -1565,6 +1642,7 @@
       if (btn) btn.remove();
       var ch = issue.chapters[state.index];
       live.textContent = 'Revelado: ' + ch.title + (ch.value !== '' && ch.value != null ? ', ' + ch.value + (ch.unit ? ' ' + ch.unit : '') : '') + (ch.description ? '. ' + ch.description : '');
+      fitEssentialText(root);
       countUp(scene);
       state.elapsed = 0;
       return true;
@@ -1782,6 +1860,7 @@
       }
     }, sig);
 
+    if (window.addEventListener) window.addEventListener('resize', function () { fitEssentialText(root); }, sig);
     setPaused(state.paused, false);
     goTo(0, { silent: true });
 
@@ -1791,6 +1870,7 @@
       getIndex: function () { return state.index; },
       open: function (withMusic) { openGate(withMusic !== false); },
       exit: exitReplay,
+      measure: function () { fitEssentialText(root); return measureStageDom(root); },
       destroy: function () { destroy(host); }
     };
     mounts.set(host, {
@@ -1844,7 +1924,7 @@
     }
     function coverOptions() {
       var current = heroName();
-      var names = brawlers.filter(function (b) { return b.modelImageUrl; }).map(function (b) { return b.name; });
+      var names = brawlers.filter(hasValidatedFullBody).map(function (b) { return b.name; });
       return '<option value="">Sem capa (só o cartaz)</option>' + names.map(function (n) {
         return '<option value="' + esc(n) + '"' + (n === current ? ' selected' : '') + '>' + esc(n) + '</option>';
       }).join('');
@@ -1917,7 +1997,7 @@
       '<label class="ae-field"><span>Período, fim</span>' +
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
        '<label class="ae-field"><span>Brawler da capa</span>' +
-      '<select data-ae-cover>' + coverOptions() + '</select><small>Só entram Brawlers com imagem de corpo inteiro comprovada. Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e usa sempre o corpo inteiro atrás do conteúdo, sem roubar espaço nem pedir rolagem.</small></label></div></details></section>' +
+      '<select data-ae-cover>' + coverOptions() + '</select><small>Só entram Brawlers com corpo inteiro validado. Nas outras cenas, o Brawler dos dados não é trocado em silêncio: sem corpo inteiro validado, ele aparece como medalhão assumido.</small></label></div></details></section>' +
        '<section class="ae-step" aria-labelledby="ae-step-2"><p class="ae-step-kicker">PASSO 2 DE 4</p><h3 id="ae-step-2">Coloque ou troque a música</h3>' +
       '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
       '<legend>♪ Música da edição</legend>' +
@@ -1951,9 +2031,9 @@
       '<h3 class="ae-chapters-title">Capítulos <small>ligue, desligue e ordene</small></h3>' +
       '<ol class="ae-chapters" data-ae-chapters></ol>' +
        '<p class="ae-empty" data-ae-empty hidden>Nenhum capítulo nesta edição ainda. Use a sugestão da arena ou escolha uma edição anterior como modelo.</p></div></details></section></div>' +
-       '<div class="ae-preview-col"><section class="ae-step" aria-labelledby="ae-step-3"><p class="ae-step-kicker">PASSO 3 DE 4</p><h3 id="ae-step-3">Veja como fica no celular</h3><div class="ae-device-toggle" role="group" aria-label="Tamanho da prévia"><button type="button" class="is-active" data-ae-device="phone" aria-pressed="true">Celular</button><button type="button" data-ae-device="desktop" aria-pressed="false">Computador</button></div>' +
+       '<div class="ae-preview-col"><section class="ae-step" aria-labelledby="ae-step-3"><p class="ae-step-kicker">PASSO 3 DE 4</p><h3 id="ae-step-3">Veja como fica no celular</h3><div class="ae-device-toggle" role="group" aria-label="Prévia no mesmo palco público"><button type="button" class="is-active" data-ae-device="phone" aria-pressed="true">Mesmo palco 9:16</button><button type="button" data-ae-fullscreen>Ver em tela inteira</button></div>' +
       '<div class="ae-preview-frame is-phone"><div class="ae-preview-host" data-ae-preview></div></div>' +
-      '<p class="ae-preview-note">Prévia fiel da retrospectiva. Toque nos capítulos para conferir sem publicar nada.</p></section>' +
+      '<p class="ae-preview-note">Mesmo palco lógico 390×693 do público, só escalado. Confira capa e capítulo 4; aceite visual final pede screenshot do celular real.</p></section>' +
        '<section class="ae-step ae-step--publish" aria-labelledby="ae-step-4"><p class="ae-step-kicker">PASSO 4 DE 4</p><h3 id="ae-step-4">Publique quando estiver certo</h3><ul class="ae-checklist" data-ae-checklist></ul><div class="ae-actions">' +
       '<button type="button" class="ae-btn ae-btn--publish" data-ae-save="published">Publicar para todo mundo</button>' +
       '<button type="button" class="ae-btn ae-btn--draft" data-ae-save="draft">Salvar rascunho e terminar depois</button>' +
@@ -2022,11 +2102,23 @@
       if (summary) summary.innerHTML = '<b>' + esc(issue.title || 'Edição sem título') + '</b><span>' + enabled + ' capítulo(s) ligado(s)' + (issue.periodStart || issue.periodEnd ? ' · ' + esc(periodLabel(issue)) : '') + '</span>';
       var list = host.querySelector('[data-ae-checklist]');
       if (list) {
+        var audit = auditStage(issue, 'weekly');
+        var coverArt = audit.chapters.find(function (c) { return c.base === 'cover'; }) || audit.chapters[0];
+        var spotlightArt = audit.chapters.find(function (c) { return c.base === 'member-spotlight'; });
+        var medallions = audit.chapters.filter(function (c) { return c.artKind === 'medallion'; });
+        var partials = arr(options.partialMembers);
+        var current = isObj(options.currentPublished) ? options.currentPublished : null;
         var items = [
           [!!issue.title, issue.title ? 'Título pronto' : 'Falta dar um título'],
           [enabled > 0, enabled > 0 ? enabled + ' capítulo(s) na edição' : 'Ligue pelo menos um capítulo'],
-          [!issue.soundtrackError, issue.soundtrackError ? 'Confira o link da música' : (issue.soundtrack ? 'Música escolhida: ' + issue.soundtrack.title : 'Sem música (também pode publicar assim)')],
-          [true, 'Prévia disponível no passo 3']
+          [!issue.soundtrackError, issue.soundtrackError ? 'Confira o link da música' : (issue.soundtrack ? 'Música: ' + issue.soundtrack.title : 'Música: sem música (publicar assim é uma escolha)')],
+          [true, 'Arte da capa: ' + (coverArt ? coverArt.artLabel : 'sem arte')],
+          [true, 'Arte do destaque: ' + (spotlightArt ? spotlightArt.artLabel : 'sem capítulo de destaque')],
+          [true, medallions.length ? 'Medalhões assumidos: ' + medallions.map(function (c) { return c.artBrawler; }).join(', ') : 'Arte: nenhum medalhão nesta edição'],
+          [partials.length === 0, partials.length ? 'Parcial nomeado: ' + partials.map(function (m) { return str(m.displayName || m.name) + (m.reason ? ' (' + m.reason + ')' : ''); }).join('; ') : 'Dados: nenhum perfil parcial informado'],
+          [true, current ? 'No ar agora: ' + str(current.title, 'edição publicada') + (current.publishedAt ? ' · ' + fmtDate(current.publishedAt) : '') : 'No ar agora: nenhuma edição publicada'],
+          [true, 'Rascunho nunca despublica a edição que está no ar'],
+          [true, 'Prévia: mesmo palco 390×693; screenshot do celular real fecha o aceite visual']
         ];
         list.innerHTML = items.map(function (item) { return '<li class="' + (item[0] ? 'is-ok' : 'is-missing') + '">' + (item[0] ? '✓ ' : '! ') + esc(item[1]) + '</li>'; }).join('');
       }
@@ -2266,6 +2358,12 @@
         }).catch(function () { status('Não deu para copiar automaticamente neste aparelho.'); });
         return;
       }
+      if (t.closest('[data-ae-fullscreen]')) {
+        var frameEl = host.querySelector('.ae-preview-frame');
+        if (frameEl && frameEl.requestFullscreen) frameEl.requestFullscreen().catch(function () { status('Tela inteira não abriu neste navegador; a prévia continua no mesmo palco 390×693.'); });
+        else status('Tela inteira indisponível aqui; a prévia continua no mesmo palco 390×693.');
+        return;
+      }
       var deviceBtn = t.closest('[data-ae-device]');
       if (deviceBtn) {
         var device = deviceBtn.getAttribute('data-ae-device');
@@ -2274,7 +2372,7 @@
         });
         var frame = host.querySelector('.ae-preview-frame');
         if (frame) { frame.classList.toggle('is-phone', device === 'phone'); frame.classList.toggle('is-desktop', device === 'desktop'); }
-        status(device === 'phone' ? 'Prévia no tamanho do celular.' : 'Prévia mais larga, como no computador.');
+        status('Prévia no mesmo palco lógico 390×693 do público.');
         return;
       }
       var saveBtn = t.closest('[data-ae-save]');
@@ -2342,6 +2440,8 @@
     mount: mount,
     mountEditor: mountEditor,
     destroy: destroy,
+    auditStage: auditStage,
+    measureStageDom: measureStageDom,
     parseYouTubeLink: parseYouTubeLink,
     parseSoundtrackInput: parseSoundtrackInput,
     rememberJournalOrigin: rememberJournalOrigin

@@ -133,7 +133,7 @@ test('7.5.3 frontend usa fontes por pose, sem hero genérico, e editor explica a
   assert.match(js, /bordered: \['imageUrl', 'imageUrl3', 'imageUrl2', 'hub', 'modelImageUrl'\]/);
   assert.match(js, /icon: \['imageUrl3', 'imageUrl', 'imageUrl2', 'hub', 'modelImageUrl'\]/);
   assert.match(js, /data-art-brawler/);
-  assert.match(js, /volta só no fechamento/);
+  assert.match(js, /não é trocado em silêncio/);
   assert.match(js, /Arte desta cena:/);
 });
 
@@ -149,6 +149,6 @@ test('7.5.3 enquadramento vertical centraliza a arte inteira e recibo não espre
 
 test('7.5.3 versão consistente', () => {
   for (const file of ['package.json', 'server.mjs', 'public/index.html', 'public/sw.js', 'public/starpark-7.js', 'README.md']) {
-    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.5/, file);
+    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.6/, file);
   }
 });
