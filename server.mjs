@@ -16,7 +16,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.5.5';
+const APP_VERSION = '7.5.6';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -1398,7 +1398,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         const suggested=sanitizeJournalIssue(buildWeeklyJournal(store,roster,{now:nowISO(),status:'GENERATED'}),{admin:true});
         const season=journalSeasonState();
         const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()}),{admin:true}):null;
-        return sendJSON(res,200,{items,suggested,season,seasonIssue,archive:journalArchiveSummary()});
+        const currentPublished=latestPublishedSchema2Journal();const partialMembers=namedSyncProblems().filter(m=>m.status==='PARTIAL').map(m=>({id:m.id,displayName:m.displayName,status:m.status,reason:m.reason,since:m.since}));return sendJSON(res,200,{items,suggested,season,seasonIssue,archive:journalArchiveSummary(),currentPublished:currentPublished?{id:currentPublished.id,title:currentPublished.title,publishedAt:currentPublished.publishedAt||null}:null,partialMembers});
        }
        if(req.method==='POST'&&url.pathname==='/api/admin/journal'){
         checkCsrf(req);requirePermission(user,'announcements.write');
@@ -1410,12 +1410,20 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         const status=['PUBLISHED','PUBLISH','PUBLICAR'].includes(requestedStatus)?'PUBLISHED':'DRAFT';
         const editorial=journalEditorialFromBody(body);
         const requestedId=safeText(body.id,100);
-        let savedIssue=null;
+        let savedIssue=null;let preservedPublishedId=null;
         await mutate(()=>{
           store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
           reconcileJournalStore();
           const existing=requestedId?store.weeklyJournal.find(item=>item&&String(item.id)===requestedId):null;
-          const issueId=existing?.id||(/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)?requestedId:id());
+          // 7.5.6 trava: salvar rascunho nunca despublica. Se o id aponta para
+          // a edição publicada, o rascunho ganha id próprio e a publicada fica.
+          let issueId=existing?.id||(/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)?requestedId:id());
+          if(status==='DRAFT'&&existing?.status==='PUBLISHED'){
+            preservedPublishedId=existing.id;
+            const baseDraftId=`${existing.id}-rascunho`.slice(0,80);
+            const draftCopy=store.weeklyJournal.find(item=>item&&String(item.id)===baseDraftId&&item.status==='DRAFT');
+            issueId=draftCopy?draftCopy.id:(store.weeklyJournal.some(item=>item&&String(item.id)===baseDraftId)?id():baseDraftId);
+          }
           const rebuilt=buildWeeklyJournal(store,roster,{now:nowISO(),status,editorial,id:issueId});
           const frozenAt=nowISO();
           const issue=sanitizeJournalIssue({
@@ -1435,7 +1443,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
           audit(user,status==='PUBLISHED'?'Edição do Jornal STAR PARK publicada':'Rascunho do Jornal STAR PARK salvo',issue.title);
           savedIssue=issue;
         });
-        return sendJSON(res,200,{ok:true,issue:sanitizeJournalIssue(savedIssue,{admin:true}),status:savedIssue.status});
+        return sendJSON(res,200,{ok:true,issue:sanitizeJournalIssue(savedIssue,{admin:true}),status:savedIssue.status,preservedPublishedId:typeof preservedPublishedId!=='undefined'?preservedPublishedId:null});
        }
        const journalDeleteMatch=url.pathname.match(/^\/api\/admin\/journal\/([^/]+)$/);
        if(req.method==='DELETE'&&journalDeleteMatch){

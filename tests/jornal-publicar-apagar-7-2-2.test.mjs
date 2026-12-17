@@ -195,6 +195,20 @@ test('7.2.2 salvar rascunho, publicar com música, apagar, sumir e republicar', 
   result = await req('/api/public/journal');
   assert.equal(result.data.available, true);
   assert.equal(result.data.issue.soundtrack.videoId, 'dQw4w9WgXcQ');
+  const liveId = result.data.issue.id;
+
+  // 7.5.6: salvar rascunho com o id da publicada nunca despublica
+  result = await req('/api/admin/journal', {
+    method: 'POST', headers: { 'X-CSRF-Token': csrf },
+    body: compactPayload(suggested, 'draft', { id: liveId }),
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.issue.status, 'DRAFT');
+  assert.notEqual(result.data.issue.id, liveId);
+  assert.equal(result.data.preservedPublishedId, liveId);
+  result = await req('/api/public/journal');
+  assert.equal(result.data.available, true);
+  assert.equal(result.data.issue.id, liveId);
 
   // erros específicos em português, nunca genérico
   result = await req('/api/admin/journal', {

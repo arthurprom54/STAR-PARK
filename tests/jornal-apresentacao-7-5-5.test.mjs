@@ -5,14 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const layer = () => { const css = read('public/journal-replay.css'); return css.slice(css.indexOf('7.5.5 Jornal apresentação')); };
+const layer = () => { const css = read('public/journal-replay.css'); const start = css.indexOf('7.5.5 Jornal apresentação'); const end = css.indexOf('7.5.6 Prévia que não mente'); return css.slice(start, end > start ? end : undefined); };
 
 test('7.5.5 arte principal é corpo inteiro; ícone/retrato só miniatura', () => {
   const js = read('public/journal-replay.js');
   const metrics = read('lib/journal-metrics.mjs');
   assert.doesNotMatch(metrics, /pose: '(portrait|bordered|icon)'/);
-  assert.match(js, /artCandidates\(b, 'model'\)/);
-  assert.match(js, /artCandidates\(rep, 'model'\)/);
+  assert.match(js, /hasValidatedFullBody\(b\)/);
+  assert.match(js, /artDecision\(rep\)/);
   assert.doesNotMatch(js, /artCandidates\((b|rep), (art\.pose|ch\.art)/);
   assert.match(js, /artCandidates\(it, 'portrait'\), '', 'ar-lane-img'/);
 });
@@ -66,13 +66,13 @@ test('7.5.5 geometria story cabe em celulares e prévia escala', () => {
 
 test('7.5.5 versão consistente', () => {
   for (const f of ['package.json','server.mjs','public/index.html','public/sw.js','public/starpark-7.js','README.md'])
-    assert.match(read(f), /7\.5\.5/, f);
+    assert.match(read(f), /7\.5\.6/, f);
 });
 
 test('7.5.5 tribunal: full-body comprovado, lazy atual+próxima, acessibilidade', () => {
   const js = read('public/journal-replay.js'); const css = layer();
   assert.match(js, /model: \['modelImageUrl'\]/);
-  assert.match(js, /eligibleArt/);
+  assert.match(js, /artDecision/); assert.doesNotMatch(js, /eligibleArt/);
   assert.match(js, /data-src=/);
   assert.match(js, /\[next, next \+ 1\]/);
   assert.match(js, /aria-modal="true"/);

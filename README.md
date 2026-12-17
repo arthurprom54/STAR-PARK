@@ -1,4 +1,13 @@
-# STAR PARK 7.5.5
+# STAR PARK 7.5.6
+
+## Prévia que não mente (7.5.6)
+
+- Mesmo palco lógico 390×693 na prévia do editor e no Jornal público, só escalado; botão de tela inteira usa o mesmo palco.
+- Arte honesta: corpo inteiro só com URL de modelo validada; sem isso, o mesmo Brawler aparece como medalhão assumido, sem troca silenciosa nem retrato ampliado.
+- Título, nome, número e descrição essencial se ajustam e são medidos; overflow vira sinal visível, não corte silencioso.
+- Salvar rascunho nunca despublica a edição no ar: se o id for o da publicada, o rascunho ganha cópia própria.
+- Checklist curto antes de publicar: música, arte da capa/destaque, medalhões, parcial nomeado, edição atual e aceite visual no celular real.
+- Harness local: `node scripts/journal-stage-harness.mjs` reproduz capa + capítulo 4 e estima overflow/overlap; `measureStageDom` mede retângulos reais no navegador.
 
 ## Jornal apresentação story 9:16 (7.5.5)
 
