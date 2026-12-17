@@ -61,7 +61,7 @@ function richStore() {
 }
 
 const find = (issue, type) => issue.chapters.find((c) => c.type === type);
-const artKey = (c) => `${c.brawler?.name || '-'}|${c.art?.pose || '-'}`;
+const artKey = (c) => `${c.brawler?.name || '-'}|${c.art?.pose || '-'}|${c.art?.placement || '-'}`;
 
 test('7.5.3 semanal distribui arte por cena e capa só volta no fechamento', () => {
   const issue = buildWeeklyJournal(richStore(), roster, PERIOD);
@@ -69,7 +69,7 @@ test('7.5.3 semanal distribui arte por cena e capa só volta no fechamento', () 
   assert.equal(find(issue, 'cover').brawler.name, issue.heroBrawler.name);
   assert.equal(find(issue, 'cover').art.pose, 'model');
   assert.equal(find(issue, 'final-card').brawler.name, issue.heroBrawler.name);
-  assert.equal(find(issue, 'final-card').art.pose, 'portrait');
+  assert.equal(find(issue, 'final-card').art.pose, 'model');
   for (const type of ['house-numbers', 'house-growth', 'top-growth', 'top-brawlers', 'mode', 'battles', 'club-movement', 'goal', 'next-event']) {
     assert.notEqual(find(issue, type).brawler.name, issue.heroBrawler.name, `${type} não repete o Brawler da capa`);
   }
@@ -98,31 +98,31 @@ test('7.5.3 trocar a capa sincroniza capa e fechamento sem invadir as outras cen
   assert.equal(find(edited, 'house-numbers').brawler.name, before);
 });
 
-test('7.5.3 Meu Replay alterna representante, número um, coleção e poses', () => {
+test('7.5.3 Meu Replay alterna representante, número um e coleção, sempre corpo inteiro', () => {
   const store = richStore();
   const issue = buildPersonalJournal(store.members[9], { store, roster, now: NOW });
   assert.equal(validateJournalIssue(issue).valid, true);
   assert.equal(find(issue, 'cover').brawler.name, 'Colt');
   assert.equal(find(issue, 'cover').art.pose, 'model');
   assert.equal(find(issue, 'representative').brawler.name, 'Colt');
-  assert.equal(find(issue, 'representative').art.pose, 'portrait');
+  assert.equal(find(issue, 'representative').art.pose, 'model');
   assert.equal(find(issue, 'brawler-number-one').brawler.name, 'Shelly');
   assert.equal(find(issue, 'final-card').brawler.name, 'Colt');
-  assert.equal(find(issue, 'final-card').art.pose, 'portrait');
+  assert.equal(find(issue, 'final-card').art.pose, 'model');
   for (let i = 1; i < issue.chapters.length; i += 1) {
     assert.notEqual(artKey(issue.chapters[i]), artKey(issue.chapters[i - 1]), `vizinhos ${i - 1}/${i}`);
   }
 });
 
-test('7.5.3 edição antiga sem metadado de arte continua válida com poses alternadas', () => {
+test('7.5.3 edição antiga sem metadado de arte continua válida com corpo inteiro atrás', () => {
   const issue = buildWeeklyJournal(richStore(), roster, PERIOD);
   const old = JSON.parse(JSON.stringify(issue));
   for (const chapter of old.chapters) delete chapter.art;
   const restored = sanitizeJournalIssue(old);
   assert.equal(validateJournalIssue(restored).valid, true);
   assert.equal(find(restored, 'cover').art.pose, 'model');
-  assert.equal(find(restored, 'final-card').art.pose, 'portrait');
-  assert.ok(new Set(restored.chapters.map((c) => c.art.pose)).size >= 3);
+  assert.equal(find(restored, 'final-card').art.pose, 'model');
+  assert.deepEqual([...new Set(restored.chapters.map((c) => c.art.pose))], ['model']);
 });
 
 test('7.5.3 frontend usa fontes por pose, sem hero genérico, e editor explica a distribuição', () => {
@@ -149,6 +149,6 @@ test('7.5.3 enquadramento vertical centraliza a arte inteira e recibo não espre
 
 test('7.5.3 versão consistente', () => {
   for (const file of ['package.json', 'server.mjs', 'public/index.html', 'public/sw.js', 'public/starpark-7.js', 'README.md']) {
-    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.3/, file);
+    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.4/, file);
   }
 });

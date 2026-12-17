@@ -55,9 +55,9 @@ test('7.5.2 geometria das faixas cabe em celular e prévia',()=>{
 
 test('7.5.2 versão consistente',async()=>{
  const [pkg,server,html,sw,sp7]=await Promise.all([read('package.json'),read('server.mjs'),read('public/index.html'),read('public/sw.js'),read('public/starpark-7.js')]);
- assert.equal(JSON.parse(pkg).version,'7.5.3');
- assert.ok(server.includes("APP_VERSION = '7.5.3'"));
- assert.ok(html.includes('?v=7.5.3'));
- assert.ok(sw.includes('star-park-public-shell-7.5.3'));
- assert.ok(sp7.includes('/journal-replay.js?v=7.5.3'));
+ assert.equal(JSON.parse(pkg).version,'7.5.4');
+ assert.ok(server.includes("APP_VERSION = '7.5.4'"));
+ assert.ok(html.includes('?v=7.5.4'));
+ assert.ok(sw.includes('star-park-public-shell-7.5.4'));
+ assert.ok(sp7.includes('/journal-replay.js?v=7.5.4'));
 });
