@@ -1,4 +1,12 @@
-# STAR PARK 7.4.1
+# STAR PARK 7.5.0
+
+## Jornal simples, música no toque e abertura leve (7.5.0)
+
+- **Editor guiado em quatro passos:** conferir a edição pronta, colocar/trocar a música, ver a prévia no celular ou computador e publicar. Título, período, capa, capítulos, edições anteriores e ajustes finos da música ficam recolhidos em opções avançadas, sem apagar capacidades nem dados.
+- **Música respeitando o navegador:** o botão principal é “Abrir com música”; esse toque abre a retrospectiva e pede o som ao tocador oficial do YouTube. A política do site permite autoplay para o YouTube incorporado, o tocador carrega sem preguiça abaixo da tela e, se o som não começar, aparece estado claro com botão Tocar sem travar a leitura.
+- **Celular primeiro:** controles com área de toque maior, tocador dentro da tela sem cobrir a navegação, prévia em moldura de celular e ações de publicar alcançáveis.
+- **Abertura leve:** arquivos de texto usam Brotli ou gzip, cache correto por versão e o Jornal/Replay só é baixado quando alguém entra no Jornal, no Meu Replay ou na redação. Edições, rascunhos, replay pessoal e permissões são preservados.
+
 
 ## Painel completo e previsão honesta (7.4.1)
 

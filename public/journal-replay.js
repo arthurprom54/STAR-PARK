@@ -228,18 +228,18 @@
       '<div class="ar-soundtrack-frame">' +
       '<iframe id="' + uid + '" title="Tocador do YouTube: ' + esc(st.title) + '"' +
       ' src="' + esc(youtubeEmbedUrl(st, !!opts.autoplay)) + '"' +
-      ' width="200" height="200" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"' +
+      ' width="200" height="200" loading="eager" fetchpriority="high" referrerpolicy="strict-origin-when-cross-origin"' +
       ' allow="autoplay; encrypted-media" allowfullscreen></iframe></div>' +
       '<div class="ar-soundtrack-controls">' +
-      '<button type="button" class="ar-soundtrack-btn" data-st-toggle aria-pressed="false">Pausar</button>' +
+       '<button type="button" class="ar-soundtrack-btn" data-st-toggle aria-pressed="false">' + (opts.autoplay ? 'Carregando…' : 'Tocar') + '</button>' +
       '<button type="button" class="ar-soundtrack-btn" data-st-mute aria-pressed="false">Silenciar</button>' +
       '<label class="ar-soundtrack-volume"><span>Volume</span>' +
       '<input type="range" min="0" max="100" step="1" value="' + st.volume + '" data-st-volume' +
       ' aria-label="Volume da música"></label></div>' +
       '<p class="ar-soundtrack-status" role="status" aria-live="polite" data-st-status>' +
-      (opts.autoplay ? 'Carregando a música no tocador oficial do YouTube…' : 'Toque em tocar para ouvir o teste.') + '</p>' +
+      (opts.autoplay ? 'Abrindo o tocador oficial do YouTube. Se o som não começar, toque em Tocar.' : 'Toque em Tocar para ouvir o teste.') + '</p>' +
       '<p class="ar-soundtrack-fallback" data-st-fallback hidden>' +
-      'A música não carregou aqui (o YouTube pode ter bloqueado a incorporação). ' +
+      'A música ainda não começou. Toque em Tocar no tocador acima; se continuar sem som, o YouTube pode ter bloqueado esta incorporação. ' +
       'O Jornal continua normal, sem travar. ' +
       '<a href="' + esc(st.url) + '" target="_blank" rel="noopener noreferrer">Abrir no YouTube</a></p>' +
       '</div>';
@@ -251,6 +251,7 @@
     var fallbackEl = hostEl.querySelector('[data-st-fallback]');
     var destroyed = false, ready = false, playing = false, ended = false, muted = false;
     var heardFromPlayer = false;
+    var pendingPlay = !!opts.autoplay;
     function command(func, args) {
       if (destroyed || !frame.contentWindow) return;
       try {
@@ -267,7 +268,7 @@
     function showFallback() {
       if (destroyed) return;
       fallbackEl.hidden = false;
-      setStatus('Sem música desta vez, mas a retrospectiva segue firme.');
+      setStatus('A retrospectiva continua. Toque em Tocar para tentar a música de novo.');
     }
     function onMessage(ev) {
       if (destroyed) return;
@@ -281,12 +282,14 @@
         if (!ready) {
           ready = true;
           command('setVolume', [st.volume]);
-          if (opts.autoplay) command('playVideo');
+          if (pendingPlay) command('playVideo');
         }
       } else if (data.event === 'onStateChange') {
         var stateCode = Number(data.info);
         if (stateCode === 1) { playing = true; ended = false; fallbackEl.hidden = true; setStatus('Tocando: ' + st.title); }
-        else if (stateCode === 2) { playing = false; setStatus('Música pausada.'); }
+        else if (stateCode === 2) { playing = false; pendingPlay = false; setStatus('Música pausada. Toque em Tocar para continuar.'); }
+        else if (stateCode === 3) { setStatus('Carregando a música…'); }
+        else if (stateCode === -1 && pendingPlay) { setStatus('Tocador pronto. Se o som não começar, toque em Tocar.'); }
         else if (stateCode === 0) {
           playing = false;
           if (st.loop) { command('seekTo', [st.startSeconds, true]); command('playVideo'); }
@@ -306,11 +309,11 @@
     });
     frame.addEventListener('error', showFallback);
     /* Sem resposta do player em 9s, avisa sem esconder o tocador oficial. */
-    var watchdog = setTimeout(function () { if (!heardFromPlayer && !playing) showFallback(); }, 9000);
+    var watchdog = setTimeout(function () { if (!playing) { pendingPlay = false; paintToggle(); showFallback(); } }, 6000);
     toggleBtn.addEventListener('click', function () {
-      if (ended) { ended = false; command('seekTo', [st.startSeconds, true]); command('playVideo'); playing = true; }
-      else if (playing) { command('pauseVideo'); playing = false; setStatus('Música pausada.'); }
-      else { command('playVideo'); playing = true; setStatus('Tocando: ' + st.title); }
+      if (ended) { ended = false; pendingPlay = true; command('seekTo', [st.startSeconds, true]); command('playVideo'); }
+      else if (playing) { pendingPlay = false; command('pauseVideo'); playing = false; setStatus('Música pausada. Toque em Tocar para continuar.'); }
+      else { pendingPlay = true; command('playVideo'); setStatus(ready ? 'Começando a música…' : 'Carregando o tocador. A música começa assim que ele responder.'); }
       paintToggle();
     });
     muteBtn.addEventListener('click', function () {
@@ -1257,10 +1260,10 @@
       '<span class="ar-topbar-actions">' +
       '<button type="button" class="ar-icon-btn ar-chapters-btn ar-only-compact" data-ar-index-toggle aria-label="Abrir capítulos da retrospectiva" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4zM4 11h3v3H4zM4 17h3v3H4zM10 6h10v2H10zM10 12h10v2H10zM10 18h10v2H10z"/></svg><span>Capítulos</span></button>' +
-      '<button type="button" class="ar-icon-btn" data-ar-receipt aria-label="Abrir Recibo da Arena" aria-expanded="false">▤</button>' +
-      '<button type="button" class="ar-icon-btn" data-ar-list aria-label="Ver alternativa em lista de texto" aria-expanded="false">☷</button>' +
-      '<button type="button" class="ar-icon-btn" data-ar-share-open aria-label="Compartilhar este capítulo">↗</button>' +
-      (options.embedded ? '' : '<button type="button" class="ar-icon-btn ar-exit-btn" data-ar-exit aria-label="Sair da retrospectiva">×</button>') +
+      '<button type="button" class="ar-icon-btn" data-ar-receipt aria-label="Abrir Recibo da Arena" aria-expanded="false">▤<span>Recibo</span></button>' +
+      '<button type="button" class="ar-icon-btn" data-ar-list aria-label="Ver alternativa em lista de texto" aria-expanded="false">☷<span>Texto</span></button>' +
+      '<button type="button" class="ar-icon-btn" data-ar-share-open aria-label="Compartilhar este capítulo">↗<span>Enviar</span></button>' +
+      (options.embedded ? '' : '<button type="button" class="ar-icon-btn ar-exit-btn" data-ar-exit aria-label="Sair da retrospectiva">×<span>Sair</span></button>') +
       '</span></div>' +
       '<div class="ar-scenes">' + issue.chapters.map(function (ch, i) {
         return sceneHtml(issue, ch, i, total);
@@ -1280,9 +1283,9 @@
           '<p class="ar-open-gate-title">' + esc(issue.title) + '</p>' +
           '<p class="ar-open-gate-music">♪ ' + esc(soundtrack.title) +
           (soundtrackNote ? '<small>' + esc(soundtrackNote) + '</small>' : '') + '</p>' +
-          '<button type="button" class="ar-btn ar-open-gate-btn" data-ar-open>▶ Abrir a retrospectiva</button>' +
+           '<button type="button" class="ar-btn ar-open-gate-btn" data-ar-open>▶ Abrir com música</button>' +
           '<button type="button" class="ar-btn ar-btn--ghost ar-open-gate-btn" data-ar-open-quiet>Abrir sem música</button>' +
-          '<p class="ar-open-gate-hint">A música toca no tocador oficial do YouTube, visível no cantinho da arena. Dá para pausar, silenciar e ajustar o volume.</p>' +
+           '<p class="ar-open-gate-hint">Este toque abre a retrospectiva e pede o som ao YouTube. Se o navegador segurar o som, aparece um botão Tocar sem travar a leitura.</p>' +
           '<button type="button" class="ar-open-gate-back" data-ar-exit>Voltar</button></div>'
         : '') +
       '<p class="ar-sr-only" role="status" aria-live="polite" data-ar-live></p>' +
@@ -1355,7 +1358,7 @@
     });
 
     var state = {
-      index: 0, revealed: {}, paused: reducedMotion() || !gateOpen, holdPaused: false,
+      index: 0, revealed: {}, paused: reducedMotion() || !gateOpen || !!options.embedded, holdPaused: false,
       elapsed: 0, timer: null, format: '9x16', destroyed: false,
       onNavigateChapter: typeof options.onNavigateChapter === 'function' ? options.onNavigateChapter : null
     };
@@ -1788,7 +1791,7 @@
         (ch.enabled === false ? '' : ' checked') +
         ' aria-label="Mostrar capítulo ' + esc(norm.title) + ' na edição">' +
         '<span class="ae-check-box" aria-hidden="true"></span><span>Na edição</span></label>' +
-        '<span class="ae-type">' + esc(ch.type || 'capítulo') + '</span>' +
+         '<span class="ae-type">' + esc({cover:'Capa','house-numbers':'Números da House','house-growth':'Evolução da House','member-spotlight':'Destaque surpresa','brawler-spotlight':'Brawler em destaque','collection':'Coleção','battles':'Batalhas','club':'Clube','final':'Fechamento'}[ch.type] || 'Capítulo da edição') + '</span>' +
         '<span class="ae-move">' +
         '<button type="button" data-ae-up aria-label="Subir capítulo ' + esc(norm.title) + '"' +
         (i === 0 ? ' disabled' : '') + '>↑</button>' +
@@ -1825,10 +1828,11 @@
       '<header class="ae-head">' +
       '<p class="ae-brand">STAR PARK<span>ARENA REPLAY · EDITOR</span></p>' +
       (seasonLabel ? '<p class="ae-season">Temporada: <b>' + esc(seasonLabel) + '</b></p>' : '') +
-      '<p class="ae-hint">Você escolhe o cartaz e as palavras. Os números vêm da arena e ficam travados.</p>' +
+       '<p class="ae-hint">A edição já vem pronta. Siga os quatro passos: conferir, música, prévia no celular e publicar.</p>' +
       '</header>' +
       '<div class="ae-grid">' +
-      '<div class="ae-form">' +
+       '<div class="ae-form">' +
+      '<section class="ae-step" aria-labelledby="ae-step-1"><p class="ae-step-kicker">PASSO 1 DE 4</p><h3 id="ae-step-1">Confira a edição pronta</h3><p class="ae-step-help">Os números vêm dos registros reais e não precisam ser mexidos. Se estiver tudo certo, vá direto para a música.</p><div class="ae-ready-summary" data-ae-ready-summary role="status"></div><details class="ae-advanced"><summary>Quero trocar título, período ou capa</summary><div class="ae-advanced-body">' +
       '<label class="ae-field ae-field--big"><span>Título da edição</span>' +
       '<input type="text" data-ae-issue-title maxlength="80" value="' + esc(draft.title || '') +
       '" placeholder="Arena Replay da Semana"></label>' +
@@ -1840,16 +1844,17 @@
       '<input type="date" data-ae-start value="' + esc(str(draft.periodStart).slice(0, 10)) + '"></label>' +
       '<label class="ae-field"><span>Período, fim</span>' +
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
-      '<label class="ae-field"><span>Brawler da capa</span>' +
-      '<select data-ae-cover>' + coverOptions() + '</select></label>' +
+       '<label class="ae-field"><span>Brawler da capa</span>' +
+      '<select data-ae-cover>' + coverOptions() + '</select></label></div></details></section>' +
+       '<section class="ae-step" aria-labelledby="ae-step-2"><p class="ae-step-kicker">PASSO 2 DE 4</p><h3 id="ae-step-2">Coloque ou troque a música</h3>' +
       '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
-      '<legend>♪ Música da edição (YouTube)</legend>' +
-      '<p class="ae-soundtrack-hint">Cole o link do YouTube. A música toca no tocador oficial, visível, quando a pessoa abre a retrospectiva. Nada é baixado. Deixe o link vazio para a edição ficar sem música.</p>' +
+      '<legend>♪ Música da edição</legend>' +
+      '<p class="ae-soundtrack-hint">Cole o link do YouTube e toque em Testar música. Quem abrir a retrospectiva tocará em “Abrir com música”; esse toque é o que permite o som começar. Deixe vazio para publicar sem música.</p>' +
       '<label class="ae-field"><span>Link do YouTube</span>' +
       '<input type="url" data-ae-st-url maxlength="500" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Cole o link do YouTube"></label>' +
       '<label class="ae-field"><span>Título da música (como aparece no Jornal)</span>' +
       '<input type="text" data-ae-st-title maxlength="120" placeholder="Música da edição"></label>' +
-      '<div class="ae-soundtrack-grid">' +
+       '<details class="ae-advanced"><summary>Ajustes finos da música (opcional)</summary><div class="ae-soundtrack-grid ae-advanced-body">' +
       '<label class="ae-field"><span>Início (segundos)</span>' +
       '<input type="number" data-ae-st-start min="0" max="86400" step="1" inputmode="numeric" placeholder="0"></label>' +
       '<label class="ae-field"><span>Fim (segundos, opcional)</span>' +
@@ -1858,31 +1863,31 @@
       '<span class="ae-soundtrack-volume"><input type="range" data-ae-st-volume min="0" max="100" step="1" value="70" aria-label="Volume inicial da música">' +
       '<output data-ae-st-volume-out>70</output></span></label>' +
       '<label class="ae-check ae-soundtrack-loop"><input type="checkbox" data-ae-st-loop>' +
-      '<span class="ae-check-box" aria-hidden="true"></span><span>Repetir a música</span></label>' +
-      '</div>' +
+       '<span class="ae-check-box" aria-hidden="true"></span><span>Repetir a música</span></label>' +
+      '</div></details>' +
       '<p class="ae-soundtrack-error" role="alert" data-ae-st-error hidden></p>' +
       '<div class="ae-soundtrack-actions">' +
       '<button type="button" class="ae-btn" data-ae-st-test>▶ Testar música</button>' +
       '<button type="button" class="ae-btn ae-btn--ghost" data-ae-st-remove>Remover música</button>' +
       '</div>' +
       '<div class="ae-soundtrack-test" data-ae-st-test-host></div>' +
-      '</fieldset>' +
+       '</fieldset></section>' +
+      '<section class="ae-step ae-step--advanced" aria-labelledby="ae-advanced-title"><details class="ae-advanced"><summary id="ae-advanced-title">Opções avançadas: capítulos e edições anteriores</summary><div class="ae-advanced-body">' +
       (isObj(options.suggested)
         ? '<button type="button" class="ae-btn ae-btn--ghost" data-ae-suggested>Usar a sugestão da arena</button>' : '') +
       archiveOptions() +
       '<h3 class="ae-chapters-title">Capítulos <small>ligue, desligue e ordene</small></h3>' +
       '<ol class="ae-chapters" data-ae-chapters></ol>' +
-      '<p class="ae-empty" data-ae-empty hidden>Nenhum capítulo nesta edição ainda.</p>' +
-      '</div>' +
-      '<div class="ae-preview-col">' +
-      '<div class="ae-preview-frame"><div class="ae-preview-host" data-ae-preview></div></div>' +
-      '<p class="ae-preview-note">Prévia exata do palco, do jeito que o membro vai ver.</p>' +
-      '<div class="ae-actions">' +
-      '<button type="button" class="ae-btn" data-ae-preview-btn>Atualizar prévia exata</button>' +
+       '<p class="ae-empty" data-ae-empty hidden>Nenhum capítulo nesta edição ainda. Use a sugestão da arena ou escolha uma edição anterior como modelo.</p></div></details></section></div>' +
+       '<div class="ae-preview-col"><section class="ae-step" aria-labelledby="ae-step-3"><p class="ae-step-kicker">PASSO 3 DE 4</p><h3 id="ae-step-3">Veja como fica no celular</h3><div class="ae-device-toggle" role="group" aria-label="Tamanho da prévia"><button type="button" class="is-active" data-ae-device="phone" aria-pressed="true">Celular</button><button type="button" data-ae-device="desktop" aria-pressed="false">Computador</button></div>' +
+      '<div class="ae-preview-frame is-phone"><div class="ae-preview-host" data-ae-preview></div></div>' +
+      '<p class="ae-preview-note">Prévia fiel da retrospectiva. Toque nos capítulos para conferir sem publicar nada.</p></section>' +
+       '<section class="ae-step ae-step--publish" aria-labelledby="ae-step-4"><p class="ae-step-kicker">PASSO 4 DE 4</p><h3 id="ae-step-4">Publique quando estiver certo</h3><ul class="ae-checklist" data-ae-checklist></ul><div class="ae-actions">' +
+      '<button type="button" class="ae-btn ae-btn--publish" data-ae-save="published">Publicar para todo mundo</button>' +
+      '<button type="button" class="ae-btn ae-btn--draft" data-ae-save="draft">Salvar rascunho e terminar depois</button>' +
+      '<button type="button" class="ae-btn" data-ae-preview-btn>Atualizar prévia</button>' +
       '<button type="button" class="ae-btn ae-btn--ghost" data-ae-copy>Copiar texto para WhatsApp</button>' +
-      '<button type="button" class="ae-btn ae-btn--draft" data-ae-save="draft">Salvar rascunho</button>' +
-      '<button type="button" class="ae-btn ae-btn--publish" data-ae-save="published">Publicar edição</button>' +
-      '</div>' +
+      '</div></section>' +
       '<p class="ae-status" role="status" aria-live="polite" data-ae-status></p>' +
       '</div></div></section>';
 
@@ -1938,6 +1943,22 @@
     fillSoundtrackFields(soundtrackOf(draft));
 
     function status(msg) { statusEl.textContent = msg || ''; }
+    function paintGuidance() {
+      var issue = editorialIssue();
+      var enabled = issue.chapters.filter(function (c) { return c.enabled !== false; }).length;
+      var summary = host.querySelector('[data-ae-ready-summary]');
+      if (summary) summary.innerHTML = '<b>' + esc(issue.title || 'Edição sem título') + '</b><span>' + enabled + ' capítulo(s) ligado(s)' + (issue.periodStart || issue.periodEnd ? ' · ' + esc(periodLabel(issue)) : '') + '</span>';
+      var list = host.querySelector('[data-ae-checklist]');
+      if (list) {
+        var items = [
+          [!!issue.title, issue.title ? 'Título pronto' : 'Falta dar um título'],
+          [enabled > 0, enabled > 0 ? enabled + ' capítulo(s) na edição' : 'Ligue pelo menos um capítulo'],
+          [!issue.soundtrackError, issue.soundtrackError ? 'Confira o link da música' : (issue.soundtrack ? 'Música escolhida: ' + issue.soundtrack.title : 'Sem música (também pode publicar assim)')],
+          [true, 'Prévia disponível no passo 3']
+        ];
+        list.innerHTML = items.map(function (item) { return '<li class="' + (item[0] ? 'is-ok' : 'is-missing') + '">' + (item[0] ? '✓ ' : '! ') + esc(item[1]) + '</li>'; }).join('');
+      }
+    }
     function editorialIssue() {
       var out = clone(draft) || {};
       out.schemaVersion = 2;
@@ -1974,7 +1995,8 @@
       if (typeof options.onPreview === 'function') {
         try { options.onPreview(clone(issue)); } catch (e) { /* callback do coordenador */ }
       }
-      if (announce) status('Prévia atualizada com o palco exato.');
+      paintGuidance();
+      if (announce) status('Prévia atualizada. Nada foi publicado ainda.');
     }
     function schedulePreview() {
       clearTimeout(previewTimer);
@@ -2029,10 +2051,14 @@
         try { result = options.onSave(editorial, statusName); }
         catch (e) { status('Não foi possível salvar: ' + (e && e.message ? e.message : 'erro inesperado no editor.')); return; }
         if (result && typeof result.then === 'function') {
+          var saveButtons = host.querySelectorAll('[data-ae-save]');
+          saveButtons.forEach(function (b) { b.disabled = true; });
           status(statusName === 'published' ? 'Publicando…' : 'Salvando rascunho…');
           result.then(function () {
-            status(statusName === 'published' ? 'Edição publicada.' : 'Rascunho salvo.');
-          }).catch(function (e) { status('Não foi possível ' + (statusName === 'published' ? 'publicar' : 'salvar o rascunho') + ': ' + (e && e.message ? e.message : 'o servidor não respondeu. Confira a conexão e tente de novo.')); });
+            status(statusName === 'published' ? 'Edição publicada para todo mundo.' : 'Rascunho salvo. A edição ainda não está pública.');
+          }).catch(function (e) { status('Não foi possível ' + (statusName === 'published' ? 'publicar' : 'salvar o rascunho') + ': ' + (e && e.message ? e.message : 'o servidor não respondeu. Confira a conexão e tente de novo.')); }).finally(function () {
+            saveButtons.forEach(function (b) { b.disabled = false; });
+          });
           return;
         }
       }
@@ -2161,6 +2187,17 @@
         copyText(issueText(normIssue(issue, 'weekly'))).then(function () {
           status('Texto copiado, pronto para colar no WhatsApp.');
         }).catch(function () { status('Não deu para copiar automaticamente neste aparelho.'); });
+        return;
+      }
+      var deviceBtn = t.closest('[data-ae-device]');
+      if (deviceBtn) {
+        var device = deviceBtn.getAttribute('data-ae-device');
+        host.querySelectorAll('[data-ae-device]').forEach(function (b) {
+          var on = b === deviceBtn; b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', String(on));
+        });
+        var frame = host.querySelector('.ae-preview-frame');
+        if (frame) { frame.classList.toggle('is-phone', device === 'phone'); frame.classList.toggle('is-desktop', device === 'desktop'); }
+        status(device === 'phone' ? 'Prévia no tamanho do celular.' : 'Prévia mais larga, como no computador.');
         return;
       }
       var saveBtn = t.closest('[data-ae-save]');

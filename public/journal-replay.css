@@ -2517,3 +2517,74 @@ body.sp7-replay-active .sp7-journal-host{height:100dvh;min-height:100dvh;margin:
 /* 7.2.2 apagar edição do Jornal */
 .ae-btn--danger{background:#fff;color:#b3261e;border-color:#b3261e;box-shadow:3px 3px 0 #b3261e}
 .ae-btn--danger:hover{background:#fdeceb}
+
+/* 7.5.0 Jornal simples: passos guiados, celular primeiro */
+.arena-editor .ae-step{background:rgba(255,255,255,.72);border:3px solid var(--ar-navy);border-radius:22px;padding:18px;box-shadow:6px 6px 0 rgba(10,31,61,.75);min-width:0}
+.arena-editor .ae-step h3{margin:4px 0 8px;font-family:var(--ar-font-display);font-size:clamp(24px,5vw,34px);line-height:1.05}
+.arena-editor .ae-step-kicker{margin:0;font:800 12px var(--ar-font-data);letter-spacing:2px}
+.arena-editor .ae-step-help{margin:0 0 14px;font-weight:650;line-height:1.45}
+.arena-editor .ae-ready-summary{display:grid;gap:3px;padding:14px;background:var(--ar-yellow);border:3px solid var(--ar-navy);border-radius:16px;margin-bottom:12px;overflow-wrap:anywhere}
+.arena-editor .ae-advanced{margin-top:12px}
+.arena-editor .ae-advanced>summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:850;padding:10px 12px;border:3px dashed var(--ar-navy);border-radius:14px;background:#fff}
+.arena-editor .ae-advanced-body{display:grid;gap:14px;padding-top:14px;min-width:0}
+.arena-editor .ae-device-toggle{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.arena-editor .ae-device-toggle button{min-height:48px;border:3px solid var(--ar-navy);border-radius:999px;background:#fff;font-weight:850;cursor:pointer}
+.arena-editor .ae-device-toggle button.is-active{background:var(--ar-navy);color:#fff}
+.arena-editor .ae-preview-frame.is-phone{width:min(100%,380px);aspect-ratio:9/16}
+.arena-editor .ae-preview-frame.is-desktop{width:100%;aspect-ratio:16/10;border-radius:20px}
+.arena-editor .ae-checklist{list-style:none;display:grid;gap:8px;margin:12px 0;padding:0;font-weight:750}
+.arena-editor .ae-checklist li{padding:10px 12px;border-radius:12px;background:#e8f8ef;border:2px solid #137547;overflow-wrap:anywhere}
+.arena-editor .ae-checklist li.is-missing{background:#fff1d6;border-color:#9a6700}
+.arena-editor .ae-btn:disabled{opacity:.55;cursor:wait}
+.arena-replay .ar-soundtrack-btn{min-height:44px}
+.arena-replay .ar-icon-btn{min-width:44px;min-height:44px}
+@media(max-width:760px){
+  .arena-editor{padding:14px;border-radius:18px}
+  .arena-editor .ae-grid{gap:18px;margin-top:18px}
+  .arena-editor .ae-step{padding:14px;box-shadow:4px 4px 0 rgba(10,31,61,.75)}
+  .arena-editor .ae-preview-frame.is-phone{width:min(100%,360px)}
+  .arena-editor .ae-preview-frame.is-desktop{aspect-ratio:4/5}
+  .arena-editor .ae-actions{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom));z-index:5;background:rgba(223,243,253,.96);padding:10px;border:3px solid var(--ar-navy);border-radius:18px}
+  .arena-replay.has-soundtrack .ar-stage{min-height:0}
+  .arena-replay .ar-soundtrack-dock{max-height:46dvh;overflow-y:auto}
+  .arena-replay .ar-soundtrack{grid-template-columns:200px minmax(0,1fr);transform:none}
+  .arena-replay .ar-soundtrack-controls{align-content:start}
+  .arena-replay .ar-soundtrack-volume{display:none}
+  .arena-replay .ar-soundtrack-status{font-size:12px}
+  .arena-replay .ar-topbar-actions{gap:4px}
+  .arena-replay .ar-icon-btn{width:44px;height:44px}
+}
+@media(max-width:380px){
+  .arena-replay .ar-soundtrack{grid-template-columns:200px minmax(0,1fr);gap:5px 7px;padding:8px}
+  .arena-replay .ar-soundtrack-titles b{font-size:14px}
+  .arena-replay .ar-soundtrack-titles small{font-size:11px}
+  .arena-replay .ar-soundtrack-btn{padding:7px 8px;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .arena-editor .ae-chapter{transform:none}
+  .arena-replay .ar-soundtrack{transform:none}
+}
+
+/* 7.5.0 correções da inspeção: prévia sem sobreposição e saída clara */
+.arena-replay .ar-icon-btn{width:auto;min-width:44px;padding:0 10px;display:inline-flex;align-items:center;gap:5px}
+.arena-replay .ar-icon-btn span{font-size:11px;font-weight:900}
+.arena-replay .ar-index{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+.arena-replay .ar-index-list{padding-bottom:76px}
+.arena-replay .ar-index-receipt-btn{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 18px rgba(10,31,61,.35)}
+.arena-replay--embedded .ar-scene-body{overflow-y:auto;padding-top:104px;padding-bottom:92px;scrollbar-width:thin}
+.arena-replay--embedded .ar-index{width:min(88%,320px)}
+.arena-editor .ae-preview-col{max-height:calc(100dvh - 24px);overflow-y:auto;padding-right:4px}
+.arena-editor .ae-preview-frame.is-phone{max-height:calc(100dvh - 190px)}
+@media(max-width:760px){
+  .arena-replay .ar-icon-btn span{display:none}
+  .arena-replay .ar-chapters-btn span{display:inline}
+  .arena-replay .ar-flips{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .arena-replay .ar-num-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .arena-replay .ar-scene-body{overflow-y:auto;padding-top:104px;padding-bottom:92px;scrollbar-width:thin}
+  .arena-editor .ae-preview-col{max-height:none;overflow:visible}
+  .arena-editor .ae-preview-frame.is-phone{max-height:none}
+}
+@container (max-width:430px){
+  .arena-replay .ar-flips{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .arena-replay .ar-num-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
