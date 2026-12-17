@@ -15,7 +15,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.4.0';
+const APP_VERSION = '7.4.1';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -191,12 +191,46 @@ function gatewayPanelSnapshot() {
     syncProblems: namedSyncProblems(),
     baselinePending: namedBaselinePending(),
     pendingCaptures: vaultMeta.pendingCaptures || [],
-    playerSync: {
-      lastSyncAt: lastPlayerSyncAt, lastError: lastPlayerSyncError, inProgress: playerSyncInProgress,
-      durationMs: lastPlayerSyncDurationMs,
-      activeMembers: store.members.filter((m) => m.status === 'ACTIVE').length,
-      updatedMembers: store.members.filter((m) => m.status === 'ACTIVE' && m.apiSyncStatus === 'OK').length,
-      partialMembers: store.members.filter((m) => m.status === 'ACTIVE' && m.apiSyncStatus === 'PARTIAL').length,
+    generatedAt: nowISO(),
+    playerSync: (() => {
+      const active = store.members.filter((m) => m.status === 'ACTIVE');
+      const byStatus = {};
+      for (const member of active) {
+        const status = member.apiSyncStatus || 'PENDING';
+        byStatus[status] = (byStatus[status] || 0) + 1;
+      }
+      return {
+        lastSyncAt: lastPlayerSyncAt, lastError: lastPlayerSyncError, inProgress: playerSyncInProgress,
+        durationMs: lastPlayerSyncDurationMs,
+        intervalSeconds: PLAYER_SYNC_INTERVAL_SECONDS,
+        minRequestIntervalMs: API_MIN_REQUEST_INTERVAL_MS,
+        activeMembers: active.length,
+        updatedMembers: byStatus.OK || 0,
+        partialMembers: byStatus.PARTIAL || 0,
+        staleMembers: byStatus.STALE || 0,
+        rateLimitedMembers: byStatus.RATE_LIMITED || 0,
+        pendingMembers: byStatus.PENDING || 0,
+        baselinePendingMembers: active.filter((m) => m.baselineStatus === 'PENDING_CAPTURE').length,
+        baselineCapturedMembers: active.filter((m) => m.baselineStatus === 'CAPTURED').length,
+        byStatus,
+      };
+    })(),
+    catalogSync: {
+      inProgress: catalogSyncInProgress, lastSyncAt: lastSuccessfulSync, lastError: lastSyncError,
+      brawlers: roster.length, source: rosterSource, intervalHours: CATALOG_SYNC_INTERVAL_HOURS,
+    },
+    clubSync: {
+      inProgress: clubSyncInProgress, lastSyncAt: lastClubSyncAt, lastError: lastClubSyncError,
+      clubs: (store.clubs || []).filter((club) => !club.archivedAt).length,
+      intervalMinutes: CLUB_SYNC_INTERVAL_MINUTES,
+    },
+    officialApi: {
+      configured: API_TOKEN_VALID,
+      cooldownUntil: apiCooldownUntil > Date.now() ? new Date(apiCooldownUntil).toISOString() : null,
+      cooldownMessage: apiCooldownUntil > Date.now() ? apiCooldownMessage : null,
+      lastSuccessAt: lastOfficialApiSuccessAt,
+      lastFailureAt: lastOfficialApiFailureAt,
+      consecutiveFailures: officialApiFailureCount,
     },
     syncScheduler: syncScheduler.snapshot(),
     activity: activityManager.snapshot(),

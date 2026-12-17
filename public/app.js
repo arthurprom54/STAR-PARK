@@ -1005,38 +1005,432 @@ $('#staffRole').addEventListener('change',()=>{const memberSelect=$('#staffMembe
 function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Proprietário</option><option value="ADMIN">Administrador</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
 function renderPrivacy(){$('#privacyAdminList').innerHTML=admin.privacy.length?admin.privacy.map(p=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(genericStatusLabel(p.type))} · ${esc(genericStatusLabel(p.status))}</b><small>${dateTime(p.createdAt)} · ${esc(p.details)}</small></div><div class="admin-row-actions">${p.status==='OPEN'?`<button class="mini-action primary" data-resolve-privacy="${esc(p.id)}">MARCAR ANALISADA</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhuma solicitação aberta.</b></div>';}
 $('#privacyAdminList').addEventListener('click',async e=>{const b=e.target.closest('[data-resolve-privacy]');if(!b)return;try{await api('/api/admin/privacy/resolve',{method:'POST',body:JSON.stringify({id:b.dataset.resolvePrivacy})});await loadAdminData();}catch(err){toast(err.message);}});
-function gatewayBar(label,u,f){const pct=Math.min(100,u?.percent||0);const color=pct>=100?'#e5484d':pct>=85?'#f76b15':pct>=70?'#ffb224':pct>=50?'#ffe629':'#46a758';return `<div class="api-stat"><small>${esc(label)}</small><b>${fmt(u?.used||0)} / ${fmt(u?.limit||0)} (${u?.percent||0}%)</b><div style="height:8px;border-radius:99px;background:rgba(127,127,127,.25);overflow:hidden;margin-top:6px"><i style="display:block;height:100%;width:${pct}%;background:${color}"></i></div><small>Restam ${fmt(u?.remaining||0)} · previsão de fechamento ${fmt(f?.projected||0)} (${f?.projectedPercent||0}%)</small></div>`;}
-function renderGatewayPanel(d){const body=$('#gatewayPanelBody');if(!body)return;const g=d?.gateway||{},u=g.usage||{},f=g.forecast||{},s=d?.survival||{},v=d?.vault||{},q=d?.writeQueue||{};const lvl=$('#gatewayLevel');if(lvl)lvl.textContent=s.active?`SOBREVIVÊNCIA · carga ${s.chargePercent??0}%`:(d?.protectionLevel||g.level||'—');
- const originNames={boot:'Abertura/deploy',deploy:'Deploy',players:'Jogadores',clubs:'Clubes',catalog:'Catálogo',admin:'Admin',application:'Candidaturas',member:'Membros',queue:'Fila',survival:'Sobrevivência',refresh:'Verificação',script:'Scripts',other:'Outros'};
- const origins=Object.entries(g.origins||{}).filter(([,o])=>(o.reads||0)+(o.writes||0)+(o.deletes||0)>0).map(([k,o])=>`<div class="api-stat"><small>${esc(originNames[k]||k)}</small><b>${fmt(o.reads||0)} leituras · ${fmt(o.writes||0)} gravações · ${fmt(o.deletes||0)} exclusões</b></div>`).join('')||'<p class="method-note">Nenhum gasto registrado ainda hoje.</p>';
- const problems=(d?.syncProblems||[]).map(m=>`<div class="admin-alert">⚠ <b>${esc(m.displayName||'Membro')}</b> (#${esc(m.playerTag||'')}) · ${esc(m.status||'')} — ${esc(m.reason||'')} ${m.since?`· desde ${dateTime(m.since)}`:''}</div>`).join('');
- const pending=(d?.baselinePending||[]).map(m=>`<div class="admin-alert">⏳ Baseline pendente: <b>${esc(m.displayName||'Membro')}</b> (#${esc(m.playerTag||'')}) ${m.captureQueued?'· captura automática na fila':''} <button class="btn btn-outline" data-gateway-capture="${esc(m.id)}">CAPTURAR AGORA</button></div>`).join('');
- const deploys=(d?.deploysToday||[]).map(x=>`<div class="api-stat"><small>DEPLOY ${esc(x.version||'')}</small><b>${dateTime(x.at)} · abertura ${x.bootReads==null?'—':fmt(x.bootReads)+' leitura(s)'} · ${esc(x.source||'')}</b></div>`).join('')||'<p class="method-note">Nenhum deploy registrado hoje.</p>';
- const history=(g.history||[]).slice(-7).map(h=>`<div class="api-stat"><small>${esc(h.day)}</small><b>${fmt(h.reads)} leituras · ${fmt(h.writes)} gravações</b></div>`).join('')||'<p class="method-note">Histórico aparece a partir da primeira virada de dia com o contador novo.</p>';
- const alerts=(g.alerts||[]).slice(-5).reverse().map(a=>`<div class="admin-alert">🔔 ${dateTime(a.at)} — ${esc(a.cause||'')}</div>`).join('');
- const survivalHtml=s.active?`<div class="admin-alert">🛟 <b>Modo sobrevivência desde ${dateTime(s.startedAt)}</b> — ${esc(s.reason||'')}<br>Carga de funcionamento sem o banco: <b>${s.chargePercent??0}%</b> · restante ${Math.floor((s.remainingMs||0)/3600000)}h ${Math.floor(((s.remainingMs||0)%3600000)/60000)}min · decorrido ${Math.floor((s.elapsedMs||0)/60000)}min · acaba ${dateTime(s.endsAt)}<div style="height:10px;border-radius:99px;background:rgba(127,127,127,.25);overflow:hidden;margin-top:6px"><i style="display:block;height:100%;width:${s.chargePercent??0}%;background:${(s.chargePercent??0)<=25?'#e5484d':(s.chargePercent??0)<=50?'#ffb224':'#46a758'}"></i></div></div>`:'<div class="admin-alert">✅ Banco respondendo. Modo sobrevivência desligado, carga cheia (12 horas).</div>';
- body.innerHTML=`${survivalHtml}${d?.deployWarning?`<div class="admin-alert">⚠ ${esc(d.deployWarning)}</div>`:''}${d?.boot?.warning?`<div class="admin-alert">⚠ ${esc(d.boot.warning)}</div>`:''}
- <div class="api-status-grid">${gatewayBar('LEITURAS DO DIA',u.reads,f.reads)}${gatewayBar('GRAVAÇÕES DO DIA',u.writes,f.writes)}${gatewayBar('EXCLUSÕES DO DIA',u.deletes,f.deletes)}
- <div class="api-stat"><small>NÍVEL DE PROTEÇÃO</small><b>${esc(d?.protectionLevel||g.level||'—')}</b><small>50% atenção · 70% fundo para · 85% só essencial · 100% somente leitura</small></div>
- <div class="api-stat"><small>ECONOMIA GERADA</small><b>${fmt(g.writesAvoided||0)} gravações evitadas · ${fmt(g.duplicateRequestsAvoided||0)} duplicidades evitadas</b><small>Cache ${g.cache?.hitRatePercent||0}% de acertos</small></div>
- <div class="api-stat"><small>COFRE</small><b>${v.present?'Íntegro':'Ausente neste disco'}</b><small>${v.savedAt?`Cópia de ${dateTime(v.savedAt)}`:''} ${v.error?esc(v.error):''}</small></div>
- <div class="api-stat"><small>FILA DE ESCRITA</small><b>${fmt(q.size||0)} aguardando</b><small>${q.oldestAt?`Mais antiga: ${dateTime(q.oldestAt)}`:'Fila vazia'}</small></div>
- <div class="api-stat"><small>ABERTURA DESTE DEPLOY</small><b>${d?.boot?.bootReads==null?'—':fmt(d.boot.bootReads)+' leitura(s)'}</b><small>${esc(d?.boot?.source||'')} · orçamento ${fmt(d?.deployReadBudget||0)}</small></div></div>
- <h4>Quem gastou o quê</h4><div class="api-status-grid">${origins}</div>
- <h4>Deploys de hoje</h4><div class="api-status-grid">${deploys}</div>
- <h4>Histórico (7 dias)</h4><div class="api-status-grid">${history}</div>
- ${problems?`<h4>Sincronizações com problema (com nome)</h4>${problems}`:''}${pending?`<h4>Membros sem baseline</h4>${pending}`:''}${alerts?`<h4>Alertas recentes</h4>${alerts}`:''}
- <div class="row-actions" style="margin-top:12px;flex-wrap:wrap;gap:8px">
- <button class="btn btn-outline" data-gateway-action="${d?.controls?.syncsPaused?'resume-syncs':'pause-syncs'}">${d?.controls?.syncsPaused?'RETOMAR SINCRONIZAÇÕES':'PAUSAR SINCRONIZAÇÕES'}</button>
- <button class="btn btn-outline" data-gateway-action="${d?.controls?.forceEconomic?'release-economic':'force-economic'}">${d?.controls?.forceEconomic?'SAIR DO MODO ECONÔMICO':'FORÇAR MODO ECONÔMICO'}</button>
- <button class="btn btn-outline" data-gateway-action="release-update-lock">LIBERAR TRAVA DE ATUALIZAÇÃO</button>
- <button class="btn btn-outline" data-gateway-action="reconnect">TENTAR RECONECTAR NO BANCO</button>
- <a class="btn btn-navy" href="${esc(d?.firebaseUsageUrl||'https://console.firebase.google.com/')}" target="_blank" rel="noopener">COTA OFICIAL NO FIREBASE ↗</a></div>
- <p class="method-note">${esc(d?.note||'')}</p>`;
- body.querySelectorAll('[data-gateway-action]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const r=await api('/api/admin/gateway/actions',{method:'POST',body:JSON.stringify({action:btn.dataset.gatewayAction})});renderGatewayPanel(r);toast('Painel Cota e Gateway atualizado.');}catch(e){toast(e.message);}finally{btn.disabled=false;}}));
- body.querySelectorAll('[data-gateway-capture]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const r=await api('/api/admin/gateway/actions',{method:'POST',body:JSON.stringify({action:'capture-baseline',memberId:btn.dataset.gatewayCapture})});renderGatewayPanel(r);toast('Captura de baseline agendada.');}catch(e){toast(e.message);}finally{btn.disabled=false;}}));
+// ===== Painel único API & sincronização (7.4.1) =====
+// Uma única fonte para cada número: resumo contextualiza, cada seção detalha
+// a sua métrica uma vez. Gráficos SVG/CSS próprios, sem biblioteca externa.
+let gatewayPanelData = null;
+let gatewayHourlyMetric = 'total';
+let gatewayHistoryDays = 7;
+const GW_COLORS = { reads: '#1686e7', writes: '#34b88b', deletes: '#e85d3c', warn: '#ffb224', danger: '#e5484d', muted: '#9db4c6', navy: '#173752', yellow: '#ffe629' };
+const GW_ORIGIN_NAMES = { boot: 'Abertura do deploy', deploy: 'Deploy', players: 'Jogadores', clubs: 'Clubes', catalog: 'Catálogo de Brawlers', admin: 'Administração', application: 'Candidaturas', member: 'Membros', queue: 'Fila de escrita', survival: 'Sobrevivência', refresh: 'Verificação de revisão', script: 'Scripts', other: 'Outros' };
+const GW_ORIGIN_COLORS = ['#1686e7', '#34b88b', '#ffb224', '#e85d3c', '#7c5cff', '#00a6a6', '#e5484d', '#5b8c5a', '#b5651d', '#386b94', '#c2188b', '#607d8b', '#9db4c6'];
+const gwNum = (v) => Number.isFinite(Number(v)) ? Number(v) : 0;
+const gwPct = (part, total) => total > 0 ? Math.round((part / total) * 1000) / 10 : 0;
+const gwPctLabel = (v) => `${String(v).replace('.', ',')}%`;
+function gwDuration(ms) {
+  if (ms == null || !Number.isFinite(Number(ms))) return '—';
+  const totalSeconds = Math.max(0, Math.round(Number(ms) / 1000));
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  if (minutes < 60) return `${minutes} min ${totalSeconds % 60} s`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ${minutes % 60} min`;
+  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
-function renderApiStatus(){api('/api/admin/gateway').then(d=>{const g=d.gateway||{},p=d.playerSync||{},a=d.activity||{},sched=d.syncScheduler||{};renderGatewayPanel(d);$('#apiAdminStatus').innerHTML=[['FIRESTORE GATEWAY',g.level||'—'],['MODO DE ATIVIDADE',a.mode||'—'],['LEITURAS INTERNAS',`${fmt(g.usage?.reads?.used||0)} / ${fmt(g.usage?.reads?.limit||0)} (${g.usage?.reads?.percent||0}%)`],['GRAVAÇÕES INTERNAS',`${fmt(g.usage?.writes?.used||0)} / ${fmt(g.usage?.writes?.limit||0)} (${g.usage?.writes?.percent||0}%)`],['EFICIÊNCIA DO CACHE',`${g.cache?.hitRatePercent||0}%`],['DUPLICIDADES EVITADAS',fmt(g.duplicateRequestsAvoided||0)],['GRAVAÇÕES EVITADAS',fmt(g.writesAvoided||0)],['TAREFAS EM EXECUÇÃO',(sched.running||[]).join(', ')||'Nenhuma'],['ÚLTIMO CICLO DE JOGADORES',dateTime(p.lastSyncAt)],['PERFIS ATIVOS',fmt(p.activeMembers||0)],['PERFIS ATUALIZADOS',fmt(p.updatedMembers||0)],['PERFIS PARCIAIS',fmt(p.partialMembers||0)],['DURAÇÃO DO ÚLTIMO CICLO',p.durationMs==null?'—':`${(p.durationMs/1000).toFixed(1)} s`]].map(x=>`<div class="api-stat"><small>${esc(x[0])}</small><b>${esc(x[1])}</b></div>`).join('');$('#apiAdminFeedback').textContent=p.lastError?`Último ciclo: ${p.lastError}`:'Gateway, cofre e sincronizações sob controle. Detalhes no painel Cota e Gateway acima.';}).catch(e=>{$('#apiAdminStatus').textContent=e.message;const b=$('#gatewayPanelBody');if(b)b.innerHTML=`<p class="method-note">Painel indisponível agora: ${esc(e.message)}</p>`;});}
+function gwUntil(iso) {
+  if (!iso) return '—';
+  const diff = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(diff)) return dateTime(iso);
+  return diff <= 0 ? `vencido há ${gwDuration(-diff)}` : `em ${gwDuration(diff)}`;
+}
+function gwSection(id, kicker, title, note, inner) {
+  return `<section class="gw-section" id="${id}" aria-labelledby="${id}-title"><div class="gw-section-head"><div><span class="kicker">${esc(kicker)}</span><h4 id="${id}-title">${esc(title)}</h4></div>${note ? `<p>${esc(note)}</p>` : ''}</div>${inner}</section>`;
+}
+function gwEmpty(text) { return `<div class="gw-empty">${esc(text)}</div>`; }
+function gwDonut(parts, centerLabel, centerValue, ariaLabel) {
+  const total = parts.reduce((sum, part) => sum + gwNum(part.value), 0);
+  const radius = 42, circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const circles = total > 0 ? parts.filter((part) => gwNum(part.value) > 0).map((part) => {
+    const fraction = gwNum(part.value) / total;
+    const dash = Math.max(0, fraction * circumference - 2);
+    const circle = `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="${part.color}" stroke-width="17" stroke-dasharray="${dash} ${circumference - dash}" stroke-dashoffset="${-offset * circumference}" transform="rotate(-90 60 60)"><title>${esc(part.label)}: ${fmt(part.value)} (${gwPctLabel(gwPct(part.value, total))})</title></circle>`;
+    offset += fraction;
+    return circle;
+  }).join('') : `<circle cx="60" cy="60" r="${radius}" fill="none" stroke="#e3edf5" stroke-width="17"></circle>`;
+  const legend = parts.map((part) => `<li><i style="background:${part.color}"></i><span>${esc(part.label)}</span><b>${fmt(part.value)}</b><small>${total ? gwPctLabel(gwPct(part.value, total)) : '—'}</small></li>`).join('');
+  return `<div class="gw-donut-wrap"><svg class="gw-donut" viewBox="0 0 120 120" role="img" aria-label="${esc(ariaLabel)}">${circles}<text x="60" y="57" text-anchor="middle" class="gw-donut-value">${esc(centerValue)}</text><text x="60" y="73" text-anchor="middle" class="gw-donut-label">${esc(centerLabel)}</text></svg><ul class="gw-legend">${legend}</ul></div>`;
+}
+function gwQuotaCard(label, usage, forecast, pace, color) {
+  const used = gwNum(usage?.used), limit = gwNum(usage?.limit), percent = gwNum(usage?.percent);
+  const projected = gwNum(forecast?.projected), projectedPercent = gwNum(forecast?.projectedPercent);
+  const barPercent = Math.min(100, percent);
+  const forecastLeft = limit > 0 ? Math.min(100, (projected / limit) * 100) : 0;
+  const ticks = [50, 70, 85, 100].map((mark) => `<span class="gw-tick" style="left:${mark}%"><i></i><small>${mark}%</small></span>`).join('');
+  return `<article class="gw-quota-card">
+    <div class="gw-quota-top"><small>${esc(label)}</small><strong>${percent}%</strong></div>
+    <div class="gw-quota-used"><b>${fmt(used)}</b><span>de ${fmt(limit)} no dia</span></div>
+    <div class="gw-meter" role="img" aria-label="${esc(label)}: ${fmt(used)} de ${fmt(limit)}, ${percent} por cento usados. Previsão de fechamento ${fmt(projected)}.">
+      <span class="gw-meter-fill" style="width:${barPercent}%;background:${color}"></span>
+      <span class="gw-forecast-marker" style="left:${forecastLeft}%" title="Previsão de fechamento: ${fmt(projected)}"></span>${ticks}
+    </div>
+    <dl class="gw-facts">
+      <div><dt>Restam</dt><dd>${fmt(usage?.remaining)}</dd></div>
+      <div><dt>Previsão de fechamento</dt><dd>${fmt(projected)} (${projectedPercent}%)</dd></div>
+      <div><dt>Ritmo atual</dt><dd>${fmt(pace?.excludingBoot)}/hora</dd></div>
+      <div><dt>Ritmo com abertura</dt><dd>${fmt(pace?.total)}/hora</dd></div>
+    </dl>
+    <p class="gw-note">A marca vertical é a previsão. As marcas 50/70/85/100 são os degraus de proteção.</p>
+  </article>`;
+}
+function gwHourlyChart(hourly) {
+  const buckets = Array.isArray(hourly?.buckets) ? hourly.buckets : [];
+  const metric = gatewayHourlyMetric;
+  const valueOf = (bucket) => metric === 'total'
+    ? gwNum(bucket.reads) + gwNum(bucket.writes) + gwNum(bucket.deletes)
+    : metric === 'economy'
+      ? gwNum(bucket.cacheHits) + gwNum(bucket.duplicateRequestsAvoided) + gwNum(bucket.writesAvoided)
+      : gwNum(bucket[metric]);
+  const max = Math.max(1, ...buckets.map(valueOf));
+  const width = 720, height = 230, base = 190, top = 18, slot = width / 24, barWidth = Math.min(20, slot - 6);
+  const bars = buckets.map((bucket, index) => {
+    const value = valueOf(bucket);
+    const x = index * slot + (slot - barWidth) / 2;
+    const label = `${String(bucket.hour).padStart(2, '0')}h`;
+    if (bucket.future) {
+      return `<g><rect x="${x}" y="${base - 8}" width="${barWidth}" height="8" rx="3" class="gw-bar-future"><title>${label}: ainda não chegou</title></rect><text x="${x + barWidth / 2}" y="${base + 18}" text-anchor="middle" class="gw-axis">${bucket.hour % 3 === 0 ? label : ''}</text></g>`;
+    }
+    if (!bucket.collected) {
+      return `<g><rect x="${x}" y="${top + 12}" width="${barWidth}" height="${base - top - 12}" rx="3" fill="url(#gwHatch)" class="gw-bar-uncollected"><title>${label}: sem coleta detalhada por hora</title></rect><text x="${x + barWidth / 2}" y="${base + 18}" text-anchor="middle" class="gw-axis">${bucket.hour % 3 === 0 ? label : ''}</text></g>`;
+    }
+    let y = base;
+    const segments = metric === 'total'
+      ? [['reads', GW_COLORS.reads], ['writes', GW_COLORS.writes], ['deletes', GW_COLORS.deletes]]
+      : metric === 'economy'
+        ? [['cacheHits', '#7c5cff'], ['duplicateRequestsAvoided', GW_COLORS.warn], ['writesAvoided', GW_COLORS.writes]]
+        : [[metric, GW_COLORS[metric] || GW_COLORS.reads]];
+    const rects = segments.map(([key, color]) => {
+      const segmentValue = gwNum(bucket[key]);
+      const segmentHeight = segmentValue > 0 ? Math.max(2, (segmentValue / max) * (base - top)) : 0;
+      y -= segmentHeight;
+      return segmentHeight ? `<rect x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="2" fill="${color}"><title>${label} · ${esc(key)}: ${fmt(segmentValue)}</title></rect>` : '';
+    }).join('');
+    const zeroMark = value === 0 ? `<rect x="${x}" y="${base - 3}" width="${barWidth}" height="3" rx="2" fill="#c7dce9"><title>${label}: zero medido</title></rect>` : '';
+    const valueLabel = value > 0 && (value === max || bucket.hour === hourly.currentHour)
+      ? `<text x="${x + barWidth / 2}" y="${Math.max(11, y - 5)}" text-anchor="middle" class="gw-bar-value">${fmt(value)}</text>` : '';
+    return `<g>${rects}${zeroMark}${valueLabel}<text x="${x + barWidth / 2}" y="${base + 18}" text-anchor="middle" class="gw-axis">${bucket.hour % 3 === 0 ? label : ''}</text></g>`;
+  }).join('');
+  const buttons = [['total', 'Tudo'], ['reads', 'Leituras'], ['writes', 'Gravações'], ['deletes', 'Exclusões'], ['economy', 'Economia']]
+    .map(([key, label]) => `<button type="button" class="gw-chip ${metric === key ? 'active' : ''}" data-gw-hourly="${key}" aria-pressed="${metric === key}">${label}</button>`).join('');
+  const remainder = hourly?.uncollectedRemainder || {};
+  const remainderTotal = gwNum(remainder.reads) + gwNum(remainder.writes) + gwNum(remainder.deletes);
+  const rows = buckets.map((bucket) => {
+    const topOrigin = Object.entries(bucket.origins || {}).sort((a, b) =>
+      (gwNum(b[1].reads) + gwNum(b[1].writes) + gwNum(b[1].deletes)) - (gwNum(a[1].reads) + gwNum(a[1].writes) + gwNum(a[1].deletes)))[0];
+    const state = bucket.future ? 'Ainda não chegou' : !bucket.collected ? 'Sem coleta detalhada' : bucket.partial ? 'Coleta parcial' : 'Coletada';
+    return `<tr><th scope="row">${String(bucket.hour).padStart(2, '0')}h–${String((bucket.hour + 1) % 24).padStart(2, '0')}h</th><td>${bucket.collected ? fmt(bucket.reads) : '—'}</td><td>${bucket.collected ? fmt(bucket.writes) : '—'}</td><td>${bucket.collected ? fmt(bucket.deletes) : '—'}</td><td>${bucket.collected ? fmt(gwNum(bucket.cacheHits) + gwNum(bucket.duplicateRequestsAvoided) + gwNum(bucket.writesAvoided)) : '—'}</td><td>${topOrigin ? esc(GW_ORIGIN_NAMES[topOrigin[0]] || topOrigin[0]) : '—'}</td><td>${state}</td></tr>`;
+  }).join('');
+  return `<div class="gw-toolbar" role="group" aria-label="Métrica do gráfico por hora">${buttons}</div>
+    <div class="gw-chart-scroll"><svg class="gw-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Gráfico de consumo por hora no fuso do Firestore. Hora atual ${hourly?.currentHour ?? '—'}h. Pico ${hourly?.peakHour ? `${hourly.peakHour.hour}h com ${fmt(hourly.peakHour.total)} operações` : 'ainda sem pico medido'}.">
+      <defs><pattern id="gwHatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#eef4f9"></rect><line x1="0" y1="0" x2="0" y2="7" stroke="#b9cddd" stroke-width="2"></line></pattern></defs>
+      <line x1="0" y1="${base}" x2="${width}" y2="${base}" class="gw-baseline"></line>${bars}
+    </svg></div>
+    <ul class="gw-inline-legend"><li><i style="background:${GW_COLORS.reads}"></i>Leituras</li><li><i style="background:${GW_COLORS.writes}"></i>Gravações</li><li><i style="background:${GW_COLORS.deletes}"></i>Exclusões</li><li><i class="gw-hatch-key"></i>Sem coleta detalhada</li><li><i style="background:#e3edf5"></i>Hora futura</li></ul>
+    <div class="gw-mini-stats">
+      <span><small>COLETA DETALHADA DESDE</small><b>${dateTime(hourly?.startedAt)}</b></span>
+      <span><small>HORA DE PICO</small><b>${hourly?.peakHour ? `${String(hourly.peakHour.hour).padStart(2, '0')}h · ${fmt(hourly.peakHour.total)} operações` : 'Ainda sem pico'}</b></span>
+      <span><small>DISTRIBUÍDO POR HORA</small><b>${fmt(gwNum(hourly?.totals?.reads) + gwNum(hourly?.totals?.writes) + gwNum(hourly?.totals?.deletes))} operações</b></span>
+      <span><small>ANTES DA COLETA DETALHADA</small><b>${fmt(remainderTotal)} operações</b></span>
+    </div>
+    ${remainderTotal ? `<p class="gw-note">Antes da coleta detalhada houve ${fmt(remainder.reads)} leitura(s), ${fmt(remainder.writes)} gravação(ões) e ${fmt(remainder.deletes)} exclusão(ões). Elas contam na cota do dia, mas não são distribuídas por hora porque o passado não foi medido assim.</p>` : ''}
+    <details class="gw-details"><summary>Ver os números exatos de cada hora</summary><div class="gw-table-scroll"><table class="gw-table"><caption>Consumo por hora no fuso America/Los_Angeles</caption><thead><tr><th>Hora</th><th>Leituras</th><th>Gravações</th><th>Exclusões</th><th>Economia</th><th>Maior origem</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
+function gwOrigins(gateway) {
+  const entries = Object.entries(gateway?.origins || {})
+    .map(([key, value], index) => ({ key, ...value, total: gwNum(value.reads) + gwNum(value.writes) + gwNum(value.deletes), color: GW_ORIGIN_COLORS[index % GW_ORIGIN_COLORS.length] }))
+    .filter((item) => item.total > 0)
+    .sort((a, b) => b.total - a.total);
+  if (!entries.length) return gwEmpty('Nenhum gasto registrado ainda hoje. Quando algo consumir cota, a origem aparece aqui com nome e participação.');
+  const total = entries.reduce((sum, item) => sum + item.total, 0);
+  const donut = gwDonut(entries.map((item) => ({ label: GW_ORIGIN_NAMES[item.key] || item.key, value: item.total, color: item.color })), 'operações', fmt(total), 'Participação de cada origem no consumo de hoje');
+  const rows = entries.map((item) => `<tr><th scope="row"><i class="gw-dot" style="background:${item.color}"></i>${esc(GW_ORIGIN_NAMES[item.key] || item.key)}</th><td>${fmt(item.reads)}</td><td>${fmt(item.writes)}</td><td>${fmt(item.deletes)}</td><td><b>${fmt(item.total)}</b></td><td><span class="gw-share"><i style="width:${gwPct(item.total, total)}%;background:${item.color}"></i></span>${gwPctLabel(gwPct(item.total, total))}</td></tr>`).join('');
+  return `<div class="gw-two-col"><div>${donut}</div><div class="gw-table-scroll"><table class="gw-table"><caption>Quem gastou o quê hoje</caption><thead><tr><th>Origem</th><th>Leituras</th><th>Gravações</th><th>Exclusões</th><th>Total</th><th>Participação</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+function gwHistory(gateway) {
+  const days = gatewayHistoryDays;
+  const byDay = new Map((gateway?.history || []).map((item) => [item.day, item]));
+  const todayKey = gateway?.period;
+  const today = { day: todayKey, reads: gwNum(gateway?.usage?.reads?.used), writes: gwNum(gateway?.usage?.writes?.used), deletes: gwNum(gateway?.usage?.deletes?.used), today: true };
+  const series = [];
+  const anchor = todayKey ? new Date(`${todayKey}T12:00:00Z`) : new Date();
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(anchor.getTime() - offset * 86_400_000);
+    const key = date.toISOString().slice(0, 10);
+    series.push(offset === 0 ? today : (byDay.has(key) ? { ...byDay.get(key), recorded: true } : { day: key, recorded: false }));
+  }
+  const recorded = series.filter((item) => item.recorded || item.today);
+  const max = Math.max(1, ...recorded.map((item) => gwNum(item.reads) + gwNum(item.writes) + gwNum(item.deletes)));
+  const width = 720, height = 220, base = 182, top = 16, slot = width / days, barWidth = Math.min(34, slot - 8);
+  const bars = series.map((item, index) => {
+    const x = index * slot + (slot - barWidth) / 2;
+    const dayLabel = item.day ? item.day.slice(8, 10) + '/' + item.day.slice(5, 7) : '—';
+    if (!item.recorded && !item.today) {
+      return `<g><rect x="${x}" y="${top + 20}" width="${barWidth}" height="${base - top - 20}" rx="4" fill="url(#gwHatch)"><title>${esc(item.day)}: sem registro</title></rect><text x="${x + barWidth / 2}" y="${base + 18}" text-anchor="middle" class="gw-axis">${days === 7 || index % 5 === 0 || index === days - 1 ? dayLabel : ''}</text></g>`;
+    }
+    let y = base;
+    const rects = [['reads', GW_COLORS.reads], ['writes', GW_COLORS.writes], ['deletes', GW_COLORS.deletes]].map(([key, color]) => {
+      const value = gwNum(item[key]);
+      const segmentHeight = value > 0 ? Math.max(2, (value / max) * (base - top)) : 0;
+      y -= segmentHeight;
+      return segmentHeight ? `<rect x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="3" fill="${color}" ${item.today ? 'stroke="#173752" stroke-width="1.5"' : ''}><title>${esc(item.day)}${item.today ? ' (hoje, parcial)' : ''} · ${key}: ${fmt(value)}</title></rect>` : '';
+    }).join('');
+    const total = gwNum(item.reads) + gwNum(item.writes) + gwNum(item.deletes);
+    return `<g>${rects}${total === 0 ? `<rect x="${x}" y="${base - 3}" width="${barWidth}" height="3" rx="2" fill="#c7dce9"><title>${esc(item.day)}: zero medido</title></rect>` : ''}<text x="${x + barWidth / 2}" y="${base + 18}" text-anchor="middle" class="gw-axis ${item.today ? 'gw-axis-today' : ''}">${days === 7 || index % 5 === 0 || index === days - 1 ? dayLabel : ''}</text></g>`;
+  }).join('');
+  const average = (key) => recorded.length ? Math.round(recorded.reduce((sum, item) => sum + gwNum(item[key]), 0) / recorded.length) : 0;
+  const busiest = recorded.slice().sort((a, b) => (gwNum(b.reads) + gwNum(b.writes) + gwNum(b.deletes)) - (gwNum(a.reads) + gwNum(a.writes) + gwNum(a.deletes)))[0];
+  const rows = series.slice().reverse().map((item) => `<tr><th scope="row">${esc(item.day)}${item.today ? ' · hoje (parcial)' : ''}</th><td>${item.recorded || item.today ? fmt(item.reads) : 'Sem registro'}</td><td>${item.recorded || item.today ? fmt(item.writes) : '—'}</td><td>${item.recorded || item.today ? fmt(item.deletes) : '—'}</td><td>${item.recorded || item.today ? fmt(gwNum(item.reads) + gwNum(item.writes) + gwNum(item.deletes)) : '—'}</td></tr>`).join('');
+  return `<div class="gw-toolbar" role="group" aria-label="Período do histórico">
+      <button type="button" class="gw-chip ${days === 7 ? 'active' : ''}" data-gw-history="7" aria-pressed="${days === 7}">7 dias</button>
+      <button type="button" class="gw-chip ${days === 30 ? 'active' : ''}" data-gw-history="30" aria-pressed="${days === 30}">30 dias</button>
+    </div>
+    <div class="gw-chart-scroll"><svg class="gw-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Histórico de consumo dos últimos ${days} dias. Dias hachurados não têm registro; hoje está parcial e contornado.">
+      <defs><pattern id="gwHatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#eef4f9"></rect><line x1="0" y1="0" x2="0" y2="7" stroke="#b9cddd" stroke-width="2"></line></pattern></defs>
+      <line x1="0" y1="${base}" x2="${width}" y2="${base}" class="gw-baseline"></line>${bars}
+    </svg></div>
+    <div class="gw-mini-stats">
+      <span><small>DIAS COM REGISTRO</small><b>${recorded.length} de ${days}</b></span>
+      <span><small>MÉDIA DE LEITURAS/DIA</small><b>${fmt(average('reads'))}</b></span>
+      <span><small>MÉDIA DE GRAVAÇÕES/DIA</small><b>${fmt(average('writes'))}</b></span>
+      <span><small>DIA MAIS MOVIMENTADO</small><b>${busiest ? `${esc(busiest.day)} · ${fmt(gwNum(busiest.reads) + gwNum(busiest.writes) + gwNum(busiest.deletes))}` : '—'}</b></span>
+    </div>
+    <p class="gw-note">Dia hachurado significa “sem registro”, não zero. Hoje entra parcial, com contorno, e fecha na virada do fuso do Firestore.</p>
+    <details class="gw-details"><summary>Ver a tabela do histórico</summary><div class="gw-table-scroll"><table class="gw-table"><caption>Histórico diário do Gateway</caption><thead><tr><th>Dia</th><th>Leituras</th><th>Gravações</th><th>Exclusões</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
+function gwEconomy(gateway) {
+  const economy = gateway?.economy || {};
+  const hits = gwNum(economy.cacheHits ?? gateway?.cache?.hits);
+  const misses = gwNum(economy.cacheMisses ?? gateway?.cache?.misses);
+  const duplicates = gwNum(economy.duplicateRequestsAvoided ?? gateway?.duplicateRequestsAvoided);
+  const writesAvoided = gwNum(economy.writesAvoided ?? gateway?.writesAvoided);
+  const donut = gwDonut([
+    { label: 'Acertos de cache', value: hits, color: '#7c5cff' },
+    { label: 'Erros de cache', value: misses, color: '#d7e4ef' },
+  ], 'de acerto', hits + misses ? `${gwPctLabel(gwPct(hits, hits + misses))}` : '—', 'Acertos e erros do cache hoje');
+  const maxBar = Math.max(1, hits, misses, duplicates, writesAvoided);
+  const bar = (label, value, color, note) => `<div class="gw-hbar"><span>${esc(label)}</span><div><i style="width:${(value / maxBar) * 100}%;background:${color}"></i></div><b>${fmt(value)}</b><small>${esc(note)}</small></div>`;
+  return `<div class="gw-two-col"><div>${donut}</div><div class="gw-hbars">
+    ${bar('Acertos de cache', hits, '#7c5cff', 'Resposta reaproveitada sem nova consulta.')}
+    ${bar('Erros de cache', misses, '#9db4c6', 'Precisou buscar a informação de verdade.')}
+    ${bar('Duplicidades evitadas', duplicates, GW_COLORS.warn, 'Pedidos iguais ao mesmo tempo viraram um só.')}
+    ${bar('Gravações evitadas', writesAvoided, GW_COLORS.writes, 'Nada mudou, então nada foi gravado de novo.')}
+    <div class="gw-callout"><b>${fmt(duplicates + writesAvoided)} operações evitadas hoje</b><span>Somando duplicidades e gravações que não precisaram acontecer.</span></div>
+  </div></div>`;
+}
+function gwSyncHealth(data) {
+  const player = data?.playerSync || {};
+  const parts = [
+    { label: 'Atualizados', value: gwNum(player.updatedMembers), color: GW_COLORS.writes },
+    { label: 'Parciais', value: gwNum(player.partialMembers), color: GW_COLORS.warn },
+    { label: 'Desatualizados', value: gwNum(player.staleMembers), color: '#f76b15' },
+    { label: 'Limite da API', value: gwNum(player.rateLimitedMembers), color: GW_COLORS.danger },
+    { label: 'Pendentes', value: gwNum(player.pendingMembers), color: GW_COLORS.muted },
+  ];
+  const active = gwNum(player.activeMembers);
+  const stacked = active > 0 ? `<div class="gw-stacked" role="img" aria-label="Perfis ativos por estado de sincronização">${parts.filter((part) => part.value > 0).map((part) => `<span style="width:${(part.value / active) * 100}%;background:${part.color}" title="${esc(part.label)}: ${fmt(part.value)}"></span>`).join('')}</div>
+    <ul class="gw-legend gw-legend-inline">${parts.map((part) => `<li><i style="background:${part.color}"></i><span>${esc(part.label)}</span><b>${fmt(part.value)}</b><small>${gwPctLabel(gwPct(part.value, active))}</small></li>`).join('')}</ul>`
+    : gwEmpty('Nenhum membro ativo para sincronizar agora.');
+  const baselineTotal = gwNum(player.baselineCapturedMembers) + gwNum(player.baselinePendingMembers);
+  const taskNames = { players: 'Jogadores', clubs: 'Clubes', catalog: 'Catálogo de Brawlers' };
+  const tasks = (data?.syncScheduler?.tasks || []).map((task) => `<article class="gw-task-card">
+      <div class="gw-task-head"><b>${esc(taskNames[task.name] || task.name)}</b><span class="status-tag ${task.running ? 'warn' : task.enabled ? 'good' : ''}">${task.running ? 'EXECUTANDO' : task.enabled ? 'ATIVA' : 'DESATIVADA'}</span></div>
+      <dl class="gw-facts">
+        <div><dt>Última tentativa</dt><dd>${dateTime(task.lastAttemptAt)}</dd></div>
+        <div><dt>Último sucesso</dt><dd>${dateTime(task.lastSuccessAt)}</dd></div>
+        <div><dt>Próxima prevista</dt><dd>${dateTime(task.nextDueAt)} <small>(${gwUntil(task.nextDueAt)})</small></dd></div>
+        <div><dt>Falhas seguidas</dt><dd>${fmt(task.failures)}</dd></div>
+        <div><dt>Ciclos concluídos</dt><dd>${fmt(task.completed)}</dd></div>
+        <div><dt>Intervalo ativo / econômico</dt><dd>${fmt(task.intervalsMinutes?.active)} min / ${fmt(task.intervalsMinutes?.economic)} min</dd></div>
+      </dl>
+      ${task.lastError ? `<p class="gw-error">Último erro: ${esc(task.lastError)}</p>` : '<p class="gw-note">Sem erro registrado nesta tarefa.</p>'}
+    </article>`).join('') || gwEmpty('Nenhuma tarefa automática registrada.');
+  const official = data?.officialApi || {};
+  return `${stacked}
+    <div class="gw-mini-stats">
+      <span><small>MEMBROS ATIVOS</small><b>${fmt(active)}</b></span>
+      <span><small>BASELINE CAPTURADA</small><b>${fmt(player.baselineCapturedMembers)} de ${fmt(baselineTotal)}</b></span>
+      <span><small>ÚLTIMO CICLO DE JOGADORES</small><b>${dateTime(player.lastSyncAt)}</b></span>
+      <span><small>DURAÇÃO DO ÚLTIMO CICLO</small><b>${player.durationMs == null ? '—' : gwDuration(player.durationMs)}</b></span>
+      <span><small>INTERVALO ENTRE PERFIS</small><b>${fmt(player.minRequestIntervalMs)} ms</b></span>
+      <span><small>CICLO AUTOMÁTICO</small><b>a cada ${fmt(player.intervalSeconds)} s em atividade</b></span>
+    </div>
+    ${player.inProgress ? '<p class="gw-note">Um ciclo de jogadores está executando agora.</p>' : ''}
+    ${player.lastError ? `<p class="gw-error">Último erro do ciclo de jogadores: ${esc(player.lastError)}</p>` : ''}
+    <h5 class="gw-subtitle">Tarefas automáticas</h5><div class="gw-card-grid">${tasks}</div>
+    <div class="gw-card-grid">
+      <article class="gw-info-card"><small>CATÁLOGO DE BRAWLERS</small><b>${fmt(data?.catalogSync?.brawlers)} Brawlers</b><p>Fonte: ${esc(data?.catalogSync?.source || '—')} · última atualização ${dateTime(data?.catalogSync?.lastSyncAt)} · rotina a cada ${fmt(data?.catalogSync?.intervalHours)} h.${data?.catalogSync?.inProgress ? ' Atualizando agora.' : ''}</p>${data?.catalogSync?.lastError ? `<p class="gw-error">${esc(data.catalogSync.lastError)}</p>` : ''}</article>
+      <article class="gw-info-card"><small>CLUBES</small><b>${fmt(data?.clubSync?.clubs)} clube(s) ativo(s)</b><p>Última sincronização ${dateTime(data?.clubSync?.lastSyncAt)} · rotina a cada ${fmt(data?.clubSync?.intervalMinutes)} min.${data?.clubSync?.inProgress ? ' Sincronizando agora.' : ''}</p>${data?.clubSync?.lastError ? `<p class="gw-error">${esc(data.clubSync.lastError)}</p>` : ''}</article>
+      <article class="gw-info-card"><small>API OFICIAL BRAWL STARS</small><b>${official.configured ? 'Configurada' : 'Não configurada'}</b><p>Último sucesso ${dateTime(official.lastSuccessAt)} · última falha ${dateTime(official.lastFailureAt)} · falhas seguidas ${fmt(official.consecutiveFailures)}.</p>${official.cooldownUntil ? `<p class="gw-error">Pausa de proteção até ${dateTime(official.cooldownUntil)} (${gwUntil(official.cooldownUntil)}). ${esc(official.cooldownMessage || '')}</p>` : '<p>Sem pausa de proteção ativa.</p>'}</article>
+    </div>`;
+}
+function gwVaultSurvival(data) {
+  const survival = data?.survival || {}, vault = data?.vault || {}, queue = data?.writeQueue || {}, storage = data?.storage || {};
+  const charge = survival.active ? gwNum(survival.chargePercent) : 100;
+  const queueItems = (queue.items || []).map((item) => `<li><b>${esc(item.label || 'Gravação aguardando')}</b><span>${esc(GW_ORIGIN_NAMES[item.origin] || item.origin || '—')} · desde ${dateTime(item.at)} · tentativas ${fmt(item.attempts)}${item.lastError ? ` · ${esc(item.lastError)}` : ''}</span></li>`).join('');
+  const history = (data?.survivalHistory || []).slice().reverse().map((item) => `<li><b>${dateTime(item.startedAt)} → ${dateTime(item.endedAt)}</b><span>Durou ${gwDuration(item.durationMs)} · ${fmt(item.queuedDelivered)} gravação(ões) entregues na volta.</span></li>`).join('');
+  const reconciliations = (data?.reconciliations || []).slice().reverse().map((item) => `<li><b>${dateTime(item.at)}</b><span>${fmt(item.queued)} gravação(ões) reconciliadas · regra: ${esc(item.rule || 'mais recente vence')}.</span></li>`).join('');
+  return `<div class="gw-two-col">
+    <article class="gw-info-card gw-charge-card">
+      <small>${survival.active ? 'MODO SOBREVIVÊNCIA ATIVO' : 'CARGA DE SOBREVIVÊNCIA'}</small>
+      <div class="gw-charge"><svg viewBox="0 0 120 120" role="img" aria-label="Carga de funcionamento sem o banco: ${charge} por cento de 12 horas">
+        <circle cx="60" cy="60" r="46" fill="none" stroke="#e3edf5" stroke-width="14"></circle>
+        <circle cx="60" cy="60" r="46" fill="none" stroke="${charge <= 25 ? GW_COLORS.danger : charge <= 50 ? GW_COLORS.warn : GW_COLORS.writes}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(charge / 100) * 289} 289" transform="rotate(-90 60 60)"></circle>
+        <text x="60" y="59" text-anchor="middle" class="gw-donut-value">${charge}%</text>
+        <text x="60" y="75" text-anchor="middle" class="gw-donut-label">de 12 horas</text></svg>
+        <div>${survival.active
+          ? `<b>Funcionando sem o banco desde ${dateTime(survival.startedAt)}</b><p>${esc(survival.reason || '')}</p><p>Decorrido ${gwDuration(survival.elapsedMs)} · restante ${gwDuration(survival.remainingMs)} · carga acaba ${dateTime(survival.endsAt)}.</p>`
+          : '<b>Banco respondendo</b><p>A carga está cheia. Se o banco parar, a contagem de 12 horas começa sozinha naquele instante — ela mede quanto tempo o site continua funcionando, não é contagem de cota.</p>'}</div>
+      </div>
+    </article>
+    <div class="gw-card-grid gw-card-grid-one">
+      <article class="gw-info-card"><small>COFRE</small><b>${vault.present ? 'Íntegro' : 'Ausente neste disco'}</b><p>${vault.savedAt ? `Cópia de ${dateTime(vault.savedAt)} (há ${gwDuration(vault.ageMs)}).` : 'Sem cópia registrada.'} Fonte: ${esc(vault.source || '—')}.</p>${vault.error ? `<p class="gw-error">${esc(vault.error)}</p>` : ''}</article>
+      <article class="gw-info-card"><small>ARMAZENAMENTO</small><b>${esc(storage.driver || '—')} · revisão ${storage.revision ?? '—'}</b><p>Última gravação confirmada: ${dateTime(storage.lastWriteAt)}.</p>${storage.lastWriteError ? `<p class="gw-error">${esc(storage.lastWriteError)}</p>` : ''}</article>
+      <article class="gw-info-card"><small>FILA DE ESCRITA</small><b>${fmt(queue.size)} aguardando</b><p>${queue.oldestAt ? `Mais antiga desde ${dateTime(queue.oldestAt)} (há ${gwDuration(queue.oldestAgeMs)}).` : 'Fila vazia — nenhuma gravação aguardando o banco.'}</p>${queueItems ? `<ul class="gw-list">${queueItems}</ul>` : ''}</article>
+    </div>
+  </div>
+  ${history ? `<h5 class="gw-subtitle">Histórico de sobrevivência</h5><ul class="gw-list">${history}</ul>` : '<p class="gw-note">Nenhum episódio de sobrevivência registrado ainda.</p>'}
+  ${reconciliations ? `<h5 class="gw-subtitle">Reconciliações da fila</h5><ul class="gw-list">${reconciliations}</ul>` : ''}`;
+}
+function gwEvents(data) {
+  const gateway = data?.gateway || {};
+  const deploys = data?.deploysToday || [];
+  const maxBoot = Math.max(1, ...deploys.map((item) => gwNum(item.bootReads)));
+  const deployRows = deploys.map((item) => `<div class="gw-hbar"><span>${dateTime(item.at)} · ${esc(item.version || '')}</span><div><i style="width:${(gwNum(item.bootReads) / maxBoot) * 100}%;background:${GW_COLORS.reads}"></i></div><b>${item.bootReads == null ? '—' : `${fmt(item.bootReads)} leituras`}</b><small>${esc(item.source || '')}</small></div>`).join('');
+  const alerts = (gateway.alerts || []).slice().reverse().map((item) => `<li><b>${dateTime(item.at)}</b><span>${esc(item.cause || '')}</span></li>`).join('');
+  const problems = (data?.syncProblems || []).map((item) => `<li><b>${esc(item.displayName || 'Membro')} (${esc(tagLabel(item.playerTag))}) · ${esc(genericStatusLabel(item.status))}</b><span>${esc(item.reason || '')}${item.since ? ` · desde ${dateTime(item.since)} (há ${gwDuration(item.ageMs)})` : ''}</span></li>`).join('');
+  const pending = (data?.baselinePending || []).map((item) => `<li><b>${esc(item.displayName || 'Membro')} (${esc(tagLabel(item.playerTag))})</b><span>Baseline pendente${item.since ? ` desde ${dateTime(item.since)} (há ${gwDuration(item.ageMs)})` : ''}${item.captureQueued ? ' · captura automática na fila' : ''}</span><button type="button" class="mini-action primary" data-gateway-capture="${esc(item.id)}">CAPTURAR AGORA</button></li>`).join('');
+  const captures = (data?.pendingCaptures || []).map((item) => `<li><b>${esc(item.displayName || item.memberId || 'Membro')}</b><span>Na fila desde ${dateTime(item.queuedAt)} · tentativas ${fmt(item.attempts)}${item.nextAttemptAt ? ` · próxima ${dateTime(item.nextAttemptAt)}` : ''}${item.lastError ? ` · ${esc(item.lastError)}` : ''}</span></li>`).join('');
+  return `<div class="gw-mini-stats">
+      <span><small>ABERTURA DESTE DEPLOY</small><b>${data?.boot?.bootReads == null ? '—' : `${fmt(data.boot.bootReads)} leitura(s)`}</b></span>
+      <span><small>FONTE DA ABERTURA</small><b>${esc(data?.boot?.source || '—')}</b></span>
+      <span><small>ORÇAMENTO DE ABERTURA</small><b>${fmt(data?.deployReadBudget)} leituras</b></span>
+      <span><small>DEPLOYS HOJE</small><b>${fmt(deploys.length)}</b></span>
+      <span><small>COLEÇÕES ADIADAS</small><b>${(data?.boot?.deferredCollections || []).length ? esc(data.boot.deferredCollections.join(', ')) : 'Nenhuma'}</b></span>
+    </div>
+    ${deployRows ? `<h5 class="gw-subtitle">Custo de abertura dos deploys de hoje</h5><div class="gw-hbars">${deployRows}</div>` : gwEmpty('Nenhum deploy registrado hoje.')}
+    <div class="gw-two-col">
+      <div><h5 class="gw-subtitle">Alertas recentes</h5>${alerts ? `<ul class="gw-list">${alerts}</ul>` : gwEmpty('Nenhum alerta de cota registrado.')}</div>
+      <div><h5 class="gw-subtitle">Problemas de sincronização, com nome</h5>${problems ? `<ul class="gw-list gw-list-warn">${problems}</ul>` : gwEmpty('Nenhum perfil com problema de sincronização.')}</div>
+      <div><h5 class="gw-subtitle">Baselines pendentes</h5>${pending ? `<ul class="gw-list">${pending}</ul>` : gwEmpty('Nenhuma baseline pendente.')}</div>
+      <div><h5 class="gw-subtitle">Fila de captura automática</h5>${captures ? `<ul class="gw-list">${captures}</ul>` : gwEmpty('Fila de captura vazia.')}</div>
+    </div>`;
+}
+function renderGatewayPanel(data) {
+  const body = $('#gatewayPanelBody');
+  if (!body) return;
+  gatewayPanelData = data || {};
+  const d = gatewayPanelData;
+  const gateway = d.gateway || {}, usage = gateway.usage || {}, forecast = gateway.forecast || {};
+  const survival = d.survival || {}, activity = d.activity || {}, controls = d.controls || {};
+  const level = d.protectionLevel || gateway.level || '—';
+  const levelLabel = { NORMAL: 'NORMAL', ATTENTION: 'ATENÇÃO', RESTRICTED: 'RESTRITO', CRITICAL: 'CRÍTICO', PROTECTED: 'PROTEGIDO' }[level] || level;
+  const lvl = $('#gatewayLevel');
+  if (lvl) {
+    lvl.textContent = survival.active ? `SOBREVIVÊNCIA · carga ${survival.chargePercent ?? 0}%` : levelLabel;
+    lvl.className = `status-tag ${survival.active || ['CRITICAL', 'PROTECTED'].includes(level) ? 'warn' : level === 'NORMAL' ? 'good' : 'warn'}`;
+  }
+  const maxPercent = Math.max(gwNum(usage.reads?.percent), gwNum(usage.writes?.percent), gwNum(usage.deletes?.percent));
+  const modeLabel = { ACTIVE: 'Ativo — gente usando agora', ECONOMIC: 'Econômico — pouco movimento', REST: 'Descanso — sem movimento recente' }[activity.mode] || activity.mode || '—';
+  const running = d.syncScheduler?.running || [];
+  const summary = `<div class="gw-summary">
+      <div class="gw-summary-main"><span class="gw-health-dot ${survival.active ? 'warn' : 'good'}" aria-hidden="true"></span>
+        <div><b>${survival.active ? 'Site funcionando pelo cofre' : 'Plataforma respondendo'}</b>
+        <p>Proteção em <strong>${esc(levelLabel)}</strong>. ${gateway.backgroundWorkAllowed ? 'Trabalhos de fundo liberados.' : 'Trabalhos de fundo pausados pela proteção de cota.'} ${controls.syncsPaused ? 'Sincronizações pausadas manualmente.' : ''} ${controls.forceEconomic ? 'Modo econômico forçado manualmente.' : ''}</p></div>
+      </div>
+      <div class="gw-mini-stats">
+        <span><small>VERSÃO</small><b>${esc(d.appVersion || '—')}</b></span>
+        <span><small>MODO DE ATIVIDADE</small><b>${esc(modeLabel)}</b></span>
+        <span><small>ÚLTIMA ATIVIDADE HUMANA</small><b>${dateTime(activity.lastHumanActivityAt)}</b></span>
+        <span><small>TAREFAS EXECUTANDO</small><b>${running.length ? esc(running.join(', ')) : 'Nenhuma'}</b></span>
+        <span><small>VIRADA DA COTA</small><b>${dateTime(gateway.resetAt)} (${gwUntil(gateway.resetAt)})</b></span>
+        <span><small>PAINEL GERADO</small><b>${dateTime(d.generatedAt)}</b></span>
+      </div>
+      ${d.deployWarning ? `<p class="gw-alert">⚠ ${esc(d.deployWarning)}</p>` : ''}
+      ${d.boot?.warning ? `<p class="gw-alert">⚠ ${esc(d.boot.warning)}</p>` : ''}
+      ${gateway.persistenceError ? `<p class="gw-alert">⚠ Persistência do contador: ${esc(gateway.persistenceError)}</p>` : ''}
+    </div>
+    <nav class="gw-nav" aria-label="Seções do painel">
+      <a href="#gw-quota">Cota</a><a href="#gw-hourly">Por hora</a><a href="#gw-origins">Origens</a><a href="#gw-history">Histórico</a><a href="#gw-economy">Economia</a><a href="#gw-sync">Sincronizações</a><a href="#gw-vault">Cofre</a><a href="#gw-events">Eventos</a><a href="#gw-controls">Controles</a>
+    </nav>`;
+  const quota = gwSection('gw-quota', 'ORÇAMENTO DO DIA', 'Cota do Gateway', `Dia ${gateway.period || '—'} no fuso ${gateway.timezone || 'America/Los_Angeles'}. Números internos do Gateway; o oficial fica no Firebase.`, `
+    <div class="gw-quota-grid">
+      ${gwQuotaCard('LEITURAS', usage.reads, forecast.reads, gateway.pacePerHour?.reads, GW_COLORS.reads)}
+      ${gwQuotaCard('GRAVAÇÕES', usage.writes, forecast.writes, gateway.pacePerHour?.writes, GW_COLORS.writes)}
+      ${gwQuotaCard('EXCLUSÕES', usage.deletes, forecast.deletes, gateway.pacePerHour?.deletes, GW_COLORS.deletes)}
+    </div>
+    <div class="gw-protection">
+      <div class="gw-protection-head"><b>Escala de proteção</b><span>Maior uso agora: ${maxPercent}%</span></div>
+      <div class="gw-protection-track" role="img" aria-label="Escala de proteção: 50 por cento atenção, 70 fundo para, 85 só essencial, 100 somente leitura. Maior uso atual ${maxPercent} por cento.">
+        <span class="gw-zone gw-zone-ok" style="width:50%"></span><span class="gw-zone gw-zone-attention" style="width:20%"></span><span class="gw-zone gw-zone-restricted" style="width:15%"></span><span class="gw-zone gw-zone-critical" style="width:15%"></span>
+        <i class="gw-protection-marker" style="left:${Math.min(100, maxPercent)}%"></i>
+      </div>
+      <ul class="gw-protection-labels"><li>Até 50% · normal</li><li>50% · atenção</li><li>70% · fundo para</li><li>85% · só essencial</li><li>100% · somente leitura</li></ul>
+      <p class="gw-note">A previsão projeta o ritmo fora da abertura do deploy pelo resto do dia. Ela não é cobrança e não fecha a cota sozinha.</p>
+    </div>`);
+  const hourly = gwSection('gw-hourly', 'TELEMETRIA NOVA', 'Consumo por hora', 'Cada barra é uma hora no fuso do Firestore. Hora hachurada é sem coleta detalhada — nunca zero inventado.', gwHourlyChart(gateway.hourly));
+  const origins = gwSection('gw-origins', 'TRANSPARÊNCIA', 'Quem gastou o quê', 'Participação de cada origem no total de operações de hoje.', gwOrigins(gateway));
+  const history = gwSection('gw-history', 'MEMÓRIA DO GATEWAY', 'Histórico diário', 'O contador guarda até 30 dias, incluindo os buckets por hora de cada dia fechado.', gwHistory(gateway));
+  const economy = gwSection('gw-economy', 'ECONOMIA', 'Cache e operações evitadas', 'Quanto o Gateway deixou de gastar reaproveitando respostas e cortando duplicidades.', gwEconomy(gateway));
+  const sync = gwSection('gw-sync', 'API OFICIAL', 'Saúde das sincronizações', 'Perfis, tarefas automáticas, catálogo, clubes e a pausa de proteção da API.', gwSyncHealth(d));
+  const vault = gwSection('gw-vault', 'RESILIÊNCIA', 'Cofre, fila e sobrevivência', 'A cópia que mantém o parque aberto se o banco parar, com a carga de 12 horas.', gwVaultSurvival(d));
+  const events = gwSection('gw-events', 'REGISTRO', 'Deploys, alertas e pendências', 'Custo de abertura, alertas de cota e tudo que precisa de nome e sobrenome.', gwEvents(d));
+  const controlsSection = gwSection('gw-controls', 'CONTROLES', 'Ações do Gateway', 'Cada botão age uma vez e o painel recarrega com os números novos.', `
+    <div class="gw-controls">
+      <button type="button" class="btn btn-outline" data-gateway-action="${controls.syncsPaused ? 'resume-syncs' : 'pause-syncs'}">${controls.syncsPaused ? 'RETOMAR SINCRONIZAÇÕES' : 'PAUSAR SINCRONIZAÇÕES'}</button>
+      <button type="button" class="btn btn-outline" data-gateway-action="${controls.forceEconomic ? 'release-economic' : 'force-economic'}">${controls.forceEconomic ? 'SAIR DO MODO ECONÔMICO' : 'FORÇAR MODO ECONÔMICO'}</button>
+      <button type="button" class="btn btn-outline" data-gateway-action="release-update-lock">LIBERAR TRAVA DE ATUALIZAÇÃO</button>
+      <button type="button" class="btn btn-outline" data-gateway-action="reconnect">TENTAR RECONECTAR NO BANCO</button>
+      <a class="btn btn-navy" href="${esc(d.firebaseUsageUrl || 'https://console.firebase.google.com/')}" target="_blank" rel="noopener">COTA OFICIAL NO FIREBASE ↗</a>
+    </div>
+    <ul class="gw-control-notes">
+      <li><b>Pausar sincronizações:</b> para as rotinas automáticas sem desligar o site.</li>
+      <li><b>Modo econômico:</b> espaça as rotinas e reduz consumo em dia apertado.</li>
+      <li><b>Trava de atualização:</b> libera um deploy mesmo com o aviso de muitos deploys no dia.</li>
+      <li><b>Reconectar:</b> tenta voltar ao banco agora, sem esperar a reconexão espaçada.</li>
+    </ul>
+    <p class="gw-note">${esc(d.note || '')} Contador persistido em: ${esc(gateway.statePersistence || '—')} · atualizado em ${dateTime(gateway.updatedAt)}.</p>`);
+  body.innerHTML = summary + quota + hourly + origins + history + economy + sync + vault + events + controlsSection;
+  body.querySelectorAll('[data-gw-hourly]').forEach((button) => button.addEventListener('click', () => {
+    gatewayHourlyMetric = button.dataset.gwHourly;
+    renderGatewayPanel(gatewayPanelData);
+    $('#gw-hourly')?.scrollIntoView({ block: 'start' });
+  }));
+  body.querySelectorAll('[data-gw-history]').forEach((button) => button.addEventListener('click', () => {
+    gatewayHistoryDays = Number(button.dataset.gwHistory) || 7;
+    renderGatewayPanel(gatewayPanelData);
+    $('#gw-history')?.scrollIntoView({ block: 'start' });
+  }));
+  body.querySelectorAll('[data-gateway-action]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await api('/api/admin/gateway/actions', { method: 'POST', body: JSON.stringify({ action: button.dataset.gatewayAction }) });
+      renderGatewayPanel(result);
+      toast('Painel atualizado.');
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  }));
+  body.querySelectorAll('[data-gateway-capture]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await api('/api/admin/gateway/actions', { method: 'POST', body: JSON.stringify({ action: 'capture-baseline', memberId: button.dataset.gatewayCapture }) });
+      renderGatewayPanel(result);
+      toast('Captura de baseline agendada.');
+    } catch (error) { toast(error.message); } finally { button.disabled = false; }
+  }));
+}
+function renderApiStatus() {
+  const body = $('#gatewayPanelBody');
+  if (body && !gatewayPanelData) body.innerHTML = '<div class="gw-loading" role="status">Carregando o painel completo…</div>';
+  api('/api/admin/gateway').then((data) => {
+    renderGatewayPanel(data);
+    const feedback = $('#apiAdminFeedback');
+    if (feedback && !feedback.textContent) feedback.textContent = 'Painel único atualizado. Cada número aparece uma vez, na sua seção.';
+  }).catch((error) => {
+    if (body) body.innerHTML = `<div class="gw-empty gw-empty-error" role="alert"><b>Painel indisponível agora.</b><p>${esc(error.message)}</p><button type="button" class="btn btn-outline" data-gw-retry>TENTAR DE NOVO</button></div>`;
+    body?.querySelector('[data-gw-retry]')?.addEventListener('click', renderApiStatus);
+    const lvl = $('#gatewayLevel');
+    if (lvl) { lvl.textContent = 'INDISPONÍVEL'; lvl.className = 'status-tag warn'; }
+  });
+}
 function renderSettings(){const f=$('#settingsForm'),s=admin.settings||{};f.elements.recruitmentOpen.checked=s.recruitmentOpen!==false;f.elements.showNickname.checked=s.showNickname!==false;f.elements.showTag.checked=s.showTag===true;const tagNote=f.elements.showTag.closest('.toggle-row')?.querySelector('small');if(tagNote)tagNote.textContent=s.showTag===true?'Ativado pela administração. Cada membro ainda precisa autorizar no próprio perfil.':'Desativado por padrão. Exige autorização do membro.';f.elements.showEvolution.checked=s.showEvolution!==false;f.elements.reservationHours.value=s.reservationHours||72;}
 $('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body={recruitmentOpen:f.elements.recruitmentOpen.checked,showNickname:f.elements.showNickname.checked,showTag:f.elements.showTag.checked,showEvolution:f.elements.showEvolution.checked,reservationHours:Number(f.elements.reservationHours.value)};try{await api('/api/admin/settings',{method:'POST',body:JSON.stringify(body)});setFeedback('#settingsFeedback','Configurações salvas.');await loadPublic();await loadAdminData();}catch(err){setFeedback('#settingsFeedback',err.message,true);}});
 function populateMessageRecipients(){const sel=$('#messageRecipient');const previous=sel.value;const byTag=new Map();for(const a of admin.applications){const key=String(a.playerTag||a.id).replace(/^#/,'').toUpperCase();byTag.set(key,{id:a.id,name:`${a.displayName} · ${tagLabel(a.playerTag)}`,phone:a.phone,kind:'application',data:a});}for(const m of admin.members){const key=String(m.playerTag||m.id).replace(/^#/,'').toUpperCase();const existing=byTag.get(key);byTag.set(key,{id:m.id,name:`${m.displayName} · ${tagLabel(m.playerTag)}`,phone:existing?.phone||m.phone||null,kind:'member',data:{...m,phone:existing?.phone||m.phone||null}});}const recipients=[...byTag.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));window.starParkMessageRecipients=recipients;sel.innerHTML='<option value="">Selecione candidato ou membro</option>'+recipients.map(x=>`<option value="${x.kind}:${esc(x.id)}">${esc(x.name)}</option>`).join('');if(previous)sel.value=previous;updateMessagePreview();}
