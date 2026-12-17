@@ -1,10 +1,11 @@
-# STAR PARK 7.5.1
+# STAR PARK 7.5.2
 
-## Jornal mobile enquadrado (7.5.1)
+## Jornal palco em áreas reservadas (7.5.2)
 
-- Brawlers mantêm tamanho e impacto; a correção é de posição/âncora para não ficarem cortados na direita.
-- Spotlight usa a arte do representante e tem fallback visível se a imagem falhar.
-- Capítulos, toolbar, índice, recibo e prévia foram ajustados para caber no celular sem controles cobrindo conteúdo.
+- Palco redesenhado em áreas reservadas: progresso, toolbar, conteúdo rolável, caixa própria da arte e controles não competem entre si.
+- Brawler da capa continua grande e visível numa caixa própria; spotlight e carta mantêm arte acima do texto, sem cobrir título ou nome.
+- Selo Pausado mora nos controles; índice, recibo, texto e compartilhar são diálogos internos de tela cheia com rolagem própria.
+- Prévia do editor mantém proporção fiel de celular sem achatar a moldura nem criar rolagem dupla.
 
 ## Jornal simples, música no toque e abertura leve (7.5.0)
 

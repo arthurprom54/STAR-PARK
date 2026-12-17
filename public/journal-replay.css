@@ -2710,3 +2710,116 @@ body.sp7-replay-active .sp7-journal-host{height:100dvh;min-height:100dvh;margin:
 @media(prefers-reduced-motion:reduce){
   .arena-replay .ar-confetti,.arena-replay .ar-portrait-ring,.arena-replay .ar-rep-sun{animation:none}
 }
+
+/* ==========================================================================
+   7.5.2 Jornal palco em áreas reservadas
+   Progresso, toolbar, conteúdo, arte e controles ocupam faixas próprias.
+   A arte continua grande, mas vive numa caixa do fluxo: nunca é fragmento
+   absoluto atrás de cartão, pill, selo ou texto.
+   ========================================================================== */
+.arena-replay .ar-shell{grid-template-rows:minmax(0,1fr) auto;height:100%;min-height:0}
+.arena-replay .ar-stage-wrap{min-height:0;height:auto}
+.arena-replay .ar-stage{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;container-type:size}
+.arena-replay .ar-progress{position:relative;top:auto;left:auto;right:auto;height:32px;padding:8px 14px 2px;z-index:30}
+.arena-replay .ar-segment{height:22px}
+.arena-replay .ar-topbar{position:relative;top:auto;left:auto;right:auto;padding:2px 12px 8px;z-index:30;pointer-events:auto}
+.arena-replay .ar-scenes{position:relative;inset:auto;min-height:0;overflow:hidden}
+.arena-replay .ar-controls{position:relative;left:auto;right:auto;bottom:auto;z-index:30;padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(10,31,61,.72),rgba(10,31,61,.96));pointer-events:auto}
+.arena-replay .ar-edge{display:none!important}
+.arena-replay .ar-paused-badge{position:static;transform:rotate(-2deg);margin:0;padding:6px 10px;font-size:10px;letter-spacing:1px;white-space:nowrap}
+.arena-replay .ar-paused-badge[hidden]{display:none}
+.arena-replay .ar-scene{display:grid;grid-template-rows:minmax(0,1fr) auto auto;padding:10px 16px 12px;overflow:hidden}
+.arena-replay .ar-scene[hidden]{display:none}
+.arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{position:relative;z-index:3;min-height:0;height:auto;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 2px 14px}
+.arena-replay .ar-decor{z-index:0;opacity:.34;overflow:hidden}
+.arena-replay .ar-star-decor{right:8px;top:8px;width:54px;height:54px;opacity:.5}
+.arena-replay .ar-speed{right:0;top:8%;width:42%;height:28%;opacity:.45}
+.arena-replay .ar-personal-tag{position:static;justify-self:end;margin:6px 2px 0;transform:rotate(2deg)}
+/* caixa própria da arte */
+.arena-replay .ar-art-box{position:relative;z-index:2;display:flex;align-items:flex-end;justify-content:flex-end;min-height:0;height:clamp(112px,23cqh,186px);margin:4px 0 0;overflow:hidden;pointer-events:none}
+.arena-replay .ar-art-box .ar-hero-img{position:static;right:auto;bottom:auto;width:auto;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:right bottom;filter:drop-shadow(8px 9px 0 rgba(4,18,38,.42))}
+.arena-replay .ar-art-box--cover,.arena-replay .ar-art-box--personal-cover{height:clamp(204px,35cqh,326px);justify-content:center}
+.arena-replay .ar-art-box--cover .ar-hero-img,.arena-replay .ar-art-box--personal-cover .ar-hero-img{object-position:center bottom}
+.arena-replay .ar-art-box--side{height:clamp(164px,29cqh,248px);justify-content:center}
+.arena-replay .ar-art-box--final{height:clamp(126px,24cqh,198px)}
+/* capa: texto inteiro acima, Brawler grande inteiro abaixo */
+.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{display:flex;flex-direction:column}
+.arena-replay .ar-cover-brand{max-width:100%;margin-bottom:8px}
+.arena-replay .ar-title--poster{max-width:100%;font-size:clamp(40px,12cqw,58px)!important}
+.arena-replay .ar-cover-sub{display:block!important;max-width:100%;font-size:16px;line-height:1.3}
+.arena-replay .ar-cover-stats{width:100%;margin:auto 0 10px;padding-top:14px}
+.arena-replay .ar-cover-cta{max-width:100%;margin-top:0}
+.arena-replay .ar-personal-name{max-width:100%}
+.arena-replay .ar-personal-chips{width:100%}
+/* spotlight e carta: retrato em caixa, texto depois */
+.arena-replay .ar-portrait{width:min(62%,244px);height:clamp(188px,33cqh,272px);aspect-ratio:auto;margin:2px auto 8px;overflow:hidden}
+.arena-replay .ar-portrait-img{max-width:100%;max-height:100%;width:auto;height:100%;object-fit:contain;object-position:center bottom}
+.arena-replay .ar-portrait-ring{inset:4px}
+.arena-replay .ar-body--spotlight .ar-title{max-width:100%}
+.arena-replay .ar-collect-card{width:min(78%,308px);height:clamp(268px,45cqh,366px);aspect-ratio:auto;margin:2px auto 10px;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden}
+.arena-replay .ar-card-img{position:relative;bottom:auto;justify-self:center;align-self:end;width:auto;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center bottom}
+.arena-replay .ar-card-plate{position:relative;left:auto;right:auto;bottom:auto;margin:0 10px 10px}
+.arena-replay .ar-rep-stage{min-height:0;height:clamp(220px,38cqh,330px);overflow:hidden}
+.arena-replay .ar-rep-img{max-width:100%;max-height:100%;object-fit:contain}
+/* diálogos internos de tela cheia, sem controles do palco por cima */
+.arena-replay .ar-index{inset:0;width:100%;z-index:80;padding:18px 16px calc(18px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.arena-replay--embedded .ar-index{width:100%}
+.arena-replay .ar-index-close{position:sticky;top:0;float:right;z-index:3;min-height:44px;padding:8px 14px;background:#fff;color:var(--ar-navy);border:3px solid var(--ar-navy);border-radius:999px;box-shadow:3px 3px 0 #000;font-weight:900}
+.arena-replay .ar-index-list{padding-bottom:14px}
+.arena-replay .ar-index-receipt-btn{position:sticky;bottom:0;z-index:2}
+.arena-replay .ar-sheet{inset:0;left:0;right:0;bottom:0;width:auto;max-height:none;z-index:90;overflow-y:auto;overscroll-behavior:contain;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-radius:0}
+.arena-replay .ar-receipt-paper{width:min(100%,540px);margin:0 auto;padding:22px 18px 30px}
+.arena-replay .ar-receipt-lines li{display:grid;grid-template-columns:minmax(0,1fr) minmax(92px,auto);gap:14px;align-items:start}
+.arena-replay .ar-receipt-lines span,.arena-replay .ar-receipt-lines b{min-width:0;overflow-wrap:normal;word-break:normal;hyphens:auto}
+.arena-replay .ar-receipt .ar-btn{position:sticky;bottom:0;width:min(100%,540px);margin:16px auto 0;display:flex}
+.arena-replay .ar-share-sheet>*{width:min(100%,540px);margin-inline:auto}
+.arena-replay .ar-list-alt{inset:0;z-index:85;overflow-y:auto;overscroll-behavior:contain}
+.arena-replay.is-index-open .ar-progress,.arena-replay.is-index-open .ar-topbar,.arena-replay.is-index-open .ar-controls,
+.arena-replay:has(.ar-sheet:not([hidden])) .ar-progress,.arena-replay:has(.ar-sheet:not([hidden])) .ar-topbar,.arena-replay:has(.ar-sheet:not([hidden])) .ar-controls,
+.arena-replay:has(.ar-list-alt:not([hidden])) .ar-progress,.arena-replay:has(.ar-list-alt:not([hidden])) .ar-topbar,.arena-replay:has(.ar-list-alt:not([hidden])) .ar-controls{visibility:hidden}
+.arena-replay .ar-open-gate{z-index:95;overflow-y:auto}
+/* prévia fiel: largura deriva da altura disponível, sem achatar nem rolar a coluna */
+.arena-editor .ae-preview-col{max-height:none;overflow:visible;padding-right:0}
+.arena-editor .ae-preview-frame.is-phone{width:min(100%,380px,calc((100dvh - 205px)*.5625));max-height:none;aspect-ratio:9/16}
+.arena-editor .ae-preview-frame.is-desktop{width:100%;max-height:calc(100dvh - 205px);aspect-ratio:16/10}
+@container (max-width:430px){
+  .arena-replay .ar-topbar{justify-content:flex-end}
+  .arena-replay .ar-topbar-brand{display:none}
+  .arena-replay .ar-topbar-actions{width:100%;justify-content:space-between;gap:5px}
+  .arena-replay .ar-icon-btn{width:48px;min-width:48px;height:52px;min-height:52px;padding:4px 2px;border-radius:16px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:17px;line-height:1}
+  .arena-replay .ar-icon-btn span{display:block!important;font-size:8.5px;font-weight:900;letter-spacing:.2px;line-height:1}
+  .arena-replay .ar-chapters-btn{width:auto;min-width:104px;padding:4px 10px;flex-direction:row;gap:6px;border-radius:999px;font-size:12px}
+  .arena-replay .ar-chapters-btn span{font-size:12px}
+  .arena-replay .ar-scene{padding:10px 16px 12px}
+  .arena-replay .ar-title{max-width:100%;font-size:clamp(31px,9.6cqw,45px);line-height:.98;overflow-wrap:break-word}
+  .arena-replay .ar-desc{max-width:100%;font-size:15px;line-height:1.34}
+  .arena-replay .ar-stamp{max-width:100%;margin-top:12px;font-size:9.5px}
+  .arena-replay .ar-num-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+  .arena-replay .ar-track{margin-top:12px;padding:12px 12px 2px}
+  .arena-replay .ar-track-svg{height:108px}
+  .arena-replay .ar-lanes{gap:7px;margin-top:12px}
+  .arena-replay .ar-lane{padding:7px 9px;gap:8px}
+  .arena-replay .ar-flips{gap:8px;margin-top:12px}
+  .arena-replay .ar-flip,.arena-replay .ar-flip-inner{min-height:142px}
+  .arena-replay .ar-stickers{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+  .arena-replay .ar-goal-flex{gap:12px;margin-top:12px}
+  .arena-replay .ar-thermo-tube{min-height:170px}
+  .arena-replay .ar-final-rows li,.arena-replay .ar-generic-rows li,.arena-replay .ar-club-row{min-width:0}
+  .arena-replay .ar-final-rows li span,.arena-replay .ar-generic-rows li span,.arena-replay .ar-club-name{min-width:0;overflow-wrap:anywhere}
+}
+@media(max-width:760px){
+  .arena-replay .ar-scene-body,.arena-replay--embedded .ar-scene-body{padding-top:2px;padding-bottom:14px;scrollbar-width:thin}
+  .arena-editor .ae-preview-frame.is-phone{width:min(100%,360px,calc((100dvh - 205px)*.5625))}
+}
+@media(min-width:900px){
+  .arena-replay:not(.arena-replay--embedded) .ar-shell{grid-template-columns:308px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  .arena-replay:not(.arena-replay--embedded) .ar-index{position:relative;inset:auto;width:auto;grid-row:1}
+  .arena-replay:not(.arena-replay--embedded) .ar-stage-wrap{grid-row:1}
+  .arena-replay:not(.arena-replay--embedded) .ar-soundtrack-dock{grid-column:1/-1;grid-row:2}
+  .arena-replay:not(.arena-replay--embedded) .ar-index-close{display:none}
+}
+@container (min-width:700px){
+  .arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{width:min(760px,100%);margin-inline:auto}
+  .arena-replay .ar-art-box{width:min(760px,100%);margin-inline:auto}
+  .arena-replay .ar-index{width:100%}
+}
