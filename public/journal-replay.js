@@ -388,7 +388,7 @@
      borda, retrato real do catálogo pelo nome e emoji por último. Snapshot
      congelado com corpo inteiro quebrado cai para o retrato, nunca vazio. */
   var ART_POSE_ORDER = {
-    model: ['modelImageUrl', 'imageUrl2', 'imageUrl', 'hub', 'imageUrl3'],
+    model: ['modelImageUrl'], // full-body comprovado
     portrait: ['imageUrl2', 'hub', 'imageUrl', 'modelImageUrl', 'imageUrl3'],
     bordered: ['imageUrl', 'imageUrl3', 'imageUrl2', 'hub', 'modelImageUrl'],
     icon: ['imageUrl3', 'imageUrl', 'imageUrl2', 'hub', 'modelImageUrl']
@@ -412,7 +412,7 @@
   }
   function defaultArt(ch, i) {
     return {
-      pose: 'model', // 7.5.4: cena grande nunca usa ícone/retrato/borda
+      pose: 'model', // 7.5.5: cena grande nunca usa ícone/retrato/borda
       placement: /cover|spotlight|final/.test(ch.type) ? 'center' : (i % 2 ? 'left' : 'right'),
       reason: ''
     };
@@ -606,19 +606,30 @@
   function imgHtml(url, alt, cls) {
     var list = Array.isArray(url) ? url.filter(Boolean) : (url ? [url] : []);
     if (!list.length) return '';
-    var eager = /ar-hero-img|ar-card-img|ar-portrait-img/.test(cls);
-    return '<img class="' + cls + '" src="' + esc(list[0]) + '"' +
+    var eager = false; var mainArt = /ar-hero-img|ar-card-img|ar-portrait-img|ar-rep-img/.test(cls);
+    return '<img class="' + cls + '" ' + (mainArt ? 'data-src="' + esc(list[0]) + '" width="900" height="1100"' : 'src="' + esc(list[0]) + '" width="160" height="160"') +
       (list.length > 1 ? ' data-fallbacks="' + esc(JSON.stringify(list.slice(1))) + '"' : '') +
       ' alt="' + esc(alt) +
-      '" loading="' + (eager ? 'eager' : 'lazy') + '" decoding="async"' +
-      (eager ? ' fetchpriority="high"' : '') + ' data-ar-img>';
+      '" loading="lazy" decoding="async" data-ar-img>';
+  }
+  function eligibleArt(issue, preferred) {
+    if (preferred && preferred.modelImageUrl) return preferred;
+    var found = null;
+    (issue.chapters || []).some(function (c) {
+      if (c.brawler && c.brawler.modelImageUrl) { found = c.brawler; return true; }
+      return (c.items || []).some(function (it) {
+        if (it.modelImageUrl) { found = normBrawler(it); return true; }
+        return false;
+      });
+    });
+    return found;
   }
   function heroImg(issue, ch, cls) {
     /* O Brawler da capa só volta como assinatura no fechamento (e no fio
        condutor do Meu Replay). Capítulo antigo sem arte própria não herda
        o hero em todas as cenas: fica sem arte ou com o fallback da cena. */
     var signature = /^(cover|personal-cover|representative|final-card)$/.test(ch.type || '');
-    var b = ch.brawler || (signature ? issue.heroBrawler : null);
+    var b = eligibleArt(issue, ch.brawler || (signature ? issue.heroBrawler : null));
     if (!b) return '';
     var art = ch.art || defaultArt(ch, 0);
     var img = imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
@@ -702,9 +713,8 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      var candidates = artCandidates(rep, 'model').concat(artCandidates(it, 'portrait').filter(function (url) {
-        return artCandidates(rep, 'model').indexOf(url) < 0;
-      }));
+      rep = eligibleArt(issue, rep);
+      var candidates = artCandidates(rep, 'model');
       var img = imgHtml(candidates, rep && rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
         '<div class="ar-portrait">' + img + '<span class="ar-portrait-fallback" aria-hidden="true">★</span>' +
@@ -717,7 +727,7 @@
         '</div>' + stampHtml(ch) + '</div>' + personalTag(ch);
     },
     'top-growth': function (issue, ch) {
-      var items = ch.items.slice(0, 5);
+      var items = ch.items.slice(0, 4);
       var max = Math.max.apply(null, items.map(function (it) {
         var n = parseValue(it.value).num; return n == null ? 0 : Math.abs(n);
       }).concat([1]));
@@ -735,10 +745,10 @@
       return '<div class="ar-scene-body ar-body--race">' + kickerHtml(ch, 'Corrida da semana') +
          '<h2 class="ar-title">' + esc(ch.title) + '</h2>' +
         (lanes ? '<ol class="ar-lanes">' + lanes + '</ol>' : '') +
-        descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--race') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,4) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--race') + personalTag(ch);
     },
     'brawler-spotlight': function (issue, ch) {
-      var b = ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler;
+      var b = eligibleArt(issue, ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler);
       var img = b ? imgHtml(artCandidates(b, 'model'), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
@@ -752,10 +762,10 @@
         stampHtml(ch) + '</div>' + personalTag(ch);
     },
     'top-brawlers': function (issue, ch) {
-      var cards = ch.items.slice(0, 5).map(function (it, i) {
+      var cards = ch.items.slice(0, 4).map(function (it, i) {
         var img = imgHtml(artCandidates(it, 'model'), it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
         return '<li><button type="button" class="ar-flip" data-ar-flip aria-pressed="false" ' +
-          'aria-label="Carta ' + (i + 1) + ': toque para virar">' +
+          'aria-label="Carta de ' + esc(it.name) + ': toque para virar">' +
           '<span class="ar-flip-inner">' +
           '<span class="ar-flip-face ar-flip-front">' +
           '<span class="ar-flip-rank">' + esc(it.rank === '' ? i + 1 : it.rank) + '</span>' +
@@ -773,9 +783,9 @@
       }).join('');
       return '<div class="ar-scene-body ar-body--flips">' + kickerHtml(ch, 'Baralho da arena') +
          '<h2 class="ar-title">' + esc(ch.title) + '</h2>' +
-        '<p class="ar-flips-intro">Cinco cartas, cinco presenças. Toque em uma para abrir os detalhes.</p>' +
+        '<p class="ar-flips-intro">Quatro cartas em destaque. Toque em uma para abrir os detalhes.</p>' +
         (cards ? '<ul class="ar-flips">' + cards + '</ul>' : '') +
-        descHtml(ch) + stampHtml(ch) + moreNote(ch,5) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--side') + personalTag(ch);
+        descHtml(ch) + stampHtml(ch) + moreNote(ch,4) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--side') + personalTag(ch);
     },
     'mode': function (issue, ch) {
       var chips = ch.items.slice(1, 5).map(function (it) {
@@ -822,7 +832,7 @@
         descHtml(ch) + moreNote(ch,5) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--club') + personalTag(ch);
     },
     'new-members': function (issue, ch) {
-      var stickers = ch.items.slice(0, 8).map(function (it, i) {
+      var stickers = ch.items.slice(0, 6).map(function (it, i) {
         var initial = esc((it.name || '?').trim().charAt(0).toUpperCase() || '?');
         return '<li class="ar-sticker" style="--tilt:' + ((i % 4) - 1.5) * 2.4 + 'deg;--c:' + ACCENT_CYCLE[i % 6] + '">' +
           (artCandidates(it, 'portrait').length ? imgHtml(artCandidates(it, 'portrait'), '', 'ar-sticker-img')
@@ -833,7 +843,7 @@
       return '<div class="ar-scene-body ar-body--wall">' + kickerHtml(ch, 'Chegaram para a arena') +
         '<h2 class="ar-title">' + esc(ch.title) + '</h2>' + valueHtml(ch) +
         (stickers ? '<ul class="ar-stickers">' + stickers + '</ul>' : '') +
-        descHtml(ch) + moreNote(ch,8) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--wall') + personalTag(ch);
+        descHtml(ch) + moreNote(ch,6) + stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--wall') + personalTag(ch);
     },
     'goal': function (issue, ch) {
       var p = parseValue(ch.value);
@@ -869,7 +879,7 @@
         stampHtml(ch) + '</div>' + heroImg(issue, ch, 'ar-hero-img ar-hero-img--event') + personalTag(ch);
     },
     'final-card': function (issue, ch) {
-      var rows = ch.items.slice(0, 5).map(function (it, i) {
+      var rows = ch.items.slice(0, 4).map(function (it, i) {
         return '<li style="--c:' + ACCENT_CYCLE[i % 6] + '"><span>' + esc(it.name) + '</span>' +
           '<b>' + itemValue(it) + '</b></li>';
       }).join('');
@@ -1266,7 +1276,8 @@
         ' aria-label="Ir para o capítulo ' + (i + 1) + ' de ' + total + '">' +
         '<span class="ar-segment-fill"></span></button>';
     }).join('');
-    var receipt = receiptLines(issue).map(function (l) {
+    var receiptAll = receiptLines(issue);
+    var receipt = receiptAll.slice(0, 8).map(function (l) {
       return '<li>' + (l.label ? '<span>' + esc(l.label) + '</span>' : '') +
         '<b>' + esc(l.value) + '</b></li>';
     }).join('');
@@ -1295,7 +1306,7 @@
       (soundtrack ? ' has-soundtrack' : '') +
       '" data-mode="' + mode + '" aria-label="' + esc(issue.title) + '">' +
       '<div class="ar-shell">' +
-      '<aside class="ar-index" data-ar-index aria-label="Índice de capítulos">' +
+      '<aside class="ar-index" data-ar-index aria-label="Índice de capítulos" aria-hidden="true" inert>' +
       '<p class="ar-index-brand">STAR PARK<span>ARENA REPLAY</span></p>' +
       '<button type="button" class="ar-index-close" data-ar-index-toggle aria-label="Fechar capítulos">× Fechar</button>' +
       '<p class="ar-index-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v3H4zM4 11h3v3H4zM4 17h3v3H4zM10 6h10v2H10zM10 12h10v2H10zM10 18h10v2H10z"/></svg>Capítulos</p>' +
@@ -1341,13 +1352,13 @@
           '<button type="button" class="ar-open-gate-back" data-ar-exit>Voltar</button></div>'
         : '') +
       '<p class="ar-sr-only" role="status" aria-live="polite" data-ar-live></p>' +
-      '<div class="ar-sheet ar-receipt" data-ar-receipt-panel hidden role="dialog" aria-label="Recibo da Arena">' +
+      '<div class="ar-sheet ar-receipt" data-ar-receipt-panel hidden role="dialog" aria-modal="true" aria-label="Recibo da Arena">' +
       '<div class="ar-receipt-paper"><p class="ar-receipt-head">STAR PARK<span>RECIBO DA ARENA</span></p>' +
       (issue.period ? '<p class="ar-receipt-period">' + esc(issue.period) + '</p>' : '') +
-      '<ul class="ar-receipt-lines">' + receipt + '</ul>' +
+      '<ul class="ar-receipt-lines">' + receipt + (receiptAll.length > 8 ? '<li><span>Detalhes completos</span><b>+' + (receiptAll.length - 8) + ' no modo Texto</b></li>' : '') + '</ul>' +
       '<p class="ar-receipt-foot">A arena é nossa</p></div>' +
       '<button type="button" class="ar-btn ar-btn--ghost" data-ar-close-sheet>Fechar recibo</button></div>' +
-      '<div class="ar-sheet ar-share-sheet" data-ar-share-panel hidden role="dialog" aria-label="Compartilhar capítulo">' +
+      '<div class="ar-sheet ar-share-sheet" data-ar-share-panel hidden role="dialog" aria-modal="true" aria-label="Compartilhar capítulo">' +
       '<h3>Levar este capítulo</h3>' +
       '<p class="ar-share-hint">Imagem de cartaz pronta para Stories ou feed.</p>' +
       '<div class="ar-share-formats" role="group" aria-label="Formato da imagem">' +
@@ -1525,6 +1536,13 @@
       var ch = issue.chapters[next];
       live.textContent = 'Capítulo ' + (next + 1) + ' de ' + total + ': ' +
         (awaitingReveal() ? 'destaque surpresa, toque para revelar' : ch.title);
+      [next, next + 1].forEach(function (j) {
+        if (!scenes[j]) return;
+        scenes[j].querySelectorAll('img[data-src]').forEach(function (img) {
+          img.src = img.getAttribute('data-src'); img.removeAttribute('data-src');
+          if (j === next) img.setAttribute('fetchpriority', 'high');
+        });
+      });
       paintProgress();
       countUp(scenes[next]);
       if (!opts.silent && state.onNavigateChapter) {
@@ -1546,7 +1564,7 @@
       var btn = scene.querySelector('[data-ar-reveal]');
       if (btn) btn.remove();
       var ch = issue.chapters[state.index];
-      live.textContent = 'Revelado: ' + ch.title;
+      live.textContent = 'Revelado: ' + ch.title + (ch.value !== '' && ch.value != null ? ', ' + ch.value + (ch.unit ? ' ' + ch.unit : '') : '') + (ch.description ? '. ' + ch.description : '');
       countUp(scene);
       state.elapsed = 0;
       return true;
@@ -1639,7 +1657,7 @@
       var t = ev.target;
       var gotoBtn = t.closest('[data-ar-goto]');
       if (gotoBtn) {
-        root.classList.remove('is-index-open');
+        root.classList.remove('is-index-open'); indexAside.setAttribute('aria-hidden','true'); indexAside.setAttribute('inert','');
         goTo(Number(gotoBtn.getAttribute('data-ar-goto')));
         stage.focus({ preventScroll: true });
         return;
@@ -1659,7 +1677,7 @@
       if (t.closest('[data-ar-next]')) { next(); return; }
       if (t.closest('[data-ar-pause]')) { setPaused(!state.paused, true); return; }
       if (t.closest('[data-ar-index-toggle]')) {
-        var open = root.classList.toggle('is-index-open');
+        var open = root.classList.toggle('is-index-open'); indexAside.setAttribute('aria-hidden', String(!open)); if (open) indexAside.removeAttribute('inert'); else indexAside.setAttribute('inert','');
         t.closest('[data-ar-index-toggle]').setAttribute('aria-expanded', String(open));
         return;
       }
@@ -1702,7 +1720,7 @@
       var rect = stage.getBoundingClientRect();
       var x = (ev.clientX - rect.left) / Math.max(1, rect.width);
       if (awaitingReveal()) { reveal(); return; }
-      if (x < 0.28) prev(); else next();
+      if (x < 0.28) prev(); else if (x > 0.72) next(); else setPaused(!state.paused, true);
     }, sig);
 
     /* swipe + segurar para pausar */
@@ -1758,7 +1776,7 @@
           ev.preventDefault(); next(); break;
         case 'Escape':
           openSheet(receiptPanel, false); openSheet(sharePanel, false);
-          root.classList.remove('is-index-open');
+          root.classList.remove('is-index-open'); indexAside.setAttribute('aria-hidden','true'); indexAside.setAttribute('inert','');
           listPanel.hidden = true;
           break;
       }
@@ -1826,8 +1844,7 @@
     }
     function coverOptions() {
       var current = heroName();
-      var names = brawlers.map(function (b) { return b.name; });
-      if (current && names.indexOf(current) < 0) names.unshift(current);
+      var names = brawlers.filter(function (b) { return b.modelImageUrl; }).map(function (b) { return b.name; });
       return '<option value="">Sem capa (só o cartaz)</option>' + names.map(function (n) {
         return '<option value="' + esc(n) + '"' + (n === current ? ' selected' : '') + '>' + esc(n) + '</option>';
       }).join('');
@@ -1900,7 +1917,7 @@
       '<label class="ae-field"><span>Período, fim</span>' +
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
        '<label class="ae-field"><span>Brawler da capa</span>' +
-      '<select data-ae-cover>' + coverOptions() + '</select><small>Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e usa sempre o corpo inteiro atrás do conteúdo, sem roubar espaço nem pedir rolagem.</small></label></div></details></section>' +
+      '<select data-ae-cover>' + coverOptions() + '</select><small>Só entram Brawlers com imagem de corpo inteiro comprovada. Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e usa sempre o corpo inteiro atrás do conteúdo, sem roubar espaço nem pedir rolagem.</small></label></div></details></section>' +
        '<section class="ae-step" aria-labelledby="ae-step-2"><p class="ae-step-kicker">PASSO 2 DE 4</p><h3 id="ae-step-2">Coloque ou troque a música</h3>' +
       '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
       '<legend>♪ Música da edição</legend>' +

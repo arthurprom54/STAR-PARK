@@ -1,11 +1,11 @@
-# STAR PARK 7.5.4
+# STAR PARK 7.5.5
 
-## Jornal tela inteira, Brawler corpo inteiro atrás (7.5.4)
+## Jornal apresentação story 9:16 (7.5.5)
 
-- Palco redesenhado em áreas reservadas: progresso, toolbar, conteúdo rolável, caixa própria da arte e controles não competem entre si.
-- Brawler da capa continua grande e visível numa caixa própria; spotlight e carta mantêm arte acima do texto, sem cobrir título ou nome.
-- Selo Pausado mora nos controles; índice, recibo, texto e compartilhar são diálogos internos de tela cheia com rolagem própria.
-- Prévia do editor mantém proporção fiel de celular sem achatar a moldura nem criar rolagem dupla.
+- Story 9:16 em tela real: progresso e toolbar no topo, controles na base, conteúdo na zona segura e nenhuma cena com rolagem.
+- Brawler principal sempre de corpo inteiro, inteiro dentro do palco e atrás das informações, posicionado por cena sem cabeça ou pés cortados.
+- Uma ideia e um número por cena; detalhe completo continua no modo Texto.
+- Índice, recibo, texto e compartilhar cabem sem rolagem; prévia do editor escala o palco inteiro proporcionalmente.
 
 ## Jornal simples, música no toque e abertura leve (7.5.0)
 
