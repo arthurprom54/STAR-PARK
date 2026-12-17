@@ -128,7 +128,7 @@ test('7.5.3 edição antiga sem metadado de arte continua válida com corpo inte
 test('7.5.3 frontend usa fontes por pose, sem hero genérico, e editor explica a distribuição', () => {
   const js = fs.readFileSync(path.join(ROOT, 'public/journal-replay.js'), 'utf8');
   assert.match(js, /ART_POSE_ORDER/);
-  assert.match(js, /model: \['modelImageUrl', 'imageUrl2', 'imageUrl', 'hub', 'imageUrl3'\]/);
+  assert.match(js, /model: \['modelImageUrl'\]/);
   assert.match(js, /portrait: \['imageUrl2', 'hub', 'imageUrl', 'modelImageUrl', 'imageUrl3'\]/);
   assert.match(js, /bordered: \['imageUrl', 'imageUrl3', 'imageUrl2', 'hub', 'modelImageUrl'\]/);
   assert.match(js, /icon: \['imageUrl3', 'imageUrl', 'imageUrl2', 'hub', 'modelImageUrl'\]/);
@@ -149,6 +149,6 @@ test('7.5.3 enquadramento vertical centraliza a arte inteira e recibo não espre
 
 test('7.5.3 versão consistente', () => {
   for (const file of ['package.json', 'server.mjs', 'public/index.html', 'public/sw.js', 'public/starpark-7.js', 'README.md']) {
-    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.4/, file);
+    assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /7\.5\.5/, file);
   }
 });

@@ -170,8 +170,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.5.4';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.5.4';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.5.5';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.5.5';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Jornal agora. Confira a conexão e toque em tentar de novo.'));};
