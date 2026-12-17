@@ -1,4 +1,10 @@
-# STAR PARK 7.5.0
+# STAR PARK 7.5.1
+
+## Jornal mobile enquadrado (7.5.1)
+
+- Brawlers mantêm tamanho e impacto; a correção é de posição/âncora para não ficarem cortados na direita.
+- Spotlight usa a arte do representante e tem fallback visível se a imagem falhar.
+- Capítulos, toolbar, índice, recibo e prévia foram ajustados para caber no celular sem controles cobrindo conteúdo.
 
 ## Jornal simples, música no toque e abertura leve (7.5.0)
 
