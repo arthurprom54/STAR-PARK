@@ -159,7 +159,7 @@ async function loadPublic(){
  renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();
  starParkPublicDataReady=true;window.starPark7RefreshPublicData=loadPublic;window.dispatchEvent(new Event('starpark:public-data'));
 }
-function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',!h.apiConfigured);pill.querySelector('span').textContent=h.apiConfigured?'API conectada':'API pendente';pill.title='O catálogo de Brawlers funciona independentemente da chave privada da API de jogadores.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='API indisponível';});}
+function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',h.status!=='online');pill.querySelector('span').textContent=h.status==='online'?'Site no ar':h.status==='survival'?'Modo sobrevivência':'Manutenção';pill.title='Estado do site. Detalhes de cota e sincronização ficam no painel Cota e Gateway da administração.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='API indisponível';});}
 function renderHome(){
  const brawlerCount=roster.length||summary.brawlerCount||0;
  const represented=summary.representedBrawlers||0;

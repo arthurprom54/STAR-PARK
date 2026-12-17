@@ -176,7 +176,7 @@ function gatewayPanelSnapshot() {
   const gateway = getFirestoreGatewaySnapshot();
   const today = deploysToday(vaultMeta.deploys);
   return {
-    ok: true, appVersion: APP_VERSION, gateway,
+    ok: true, appVersion: APP_VERSION, apiConfigured: API_TOKEN_VALID, gateway,
     protectionLevel: gateway.level,
     survival: survivalNow(),
     survivalHistory: (vaultMeta.survivalHistory || []).slice(-10),
