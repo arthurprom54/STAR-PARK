@@ -2588,3 +2588,125 @@ body.sp7-replay-active .sp7-journal-host{height:100dvh;min-height:100dvh;margin:
   .arena-replay .ar-flips{grid-template-columns:repeat(3,minmax(0,1fr))}
   .arena-replay .ar-num-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ==========================================================================
+   7.5.1 Jornal mobile enquadrado
+   Regra da Zilene: Brawler NÃO encolhe. Mantém tamanho/impacto e muda a
+   âncora horizontal para dentro do palco. Capítulos cabem sem rolagem
+   escondida; quando o conteúdo é denso, a rolagem é do corpo e os
+   controles ficam fora da área de leitura.
+   ========================================================================== */
+.arena-replay .ar-decor{z-index:0;opacity:.58}
+.arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{z-index:3}
+.arena-replay .ar-hero-img{z-index:1}
+.arena-replay .ar-star-decor{right:4px;top:118px;width:82px;height:82px;opacity:.72}
+.arena-replay .ar-speed{right:0;top:16%;width:48%;height:34%;opacity:.65}
+.arena-replay .ar-halftone{left:-92px;bottom:-92px;opacity:.32}
+.arena-replay .ar-confetti{width:10px;height:10px;opacity:.72}
+.arena-replay .ar-confetti--bar{width:20px;height:7px}
+.arena-replay .ar-paused-badge{top:auto;bottom:calc(92px + env(safe-area-inset-bottom));left:auto;right:14px;z-index:43}
+/* fallback só aparece se a imagem realmente sumir/falhar */
+.arena-replay .ar-portrait:has(> .ar-portrait-img) .ar-portrait-fallback,
+.arena-replay .ar-collect-card:has(> .ar-card-img) .ar-portrait-fallback,
+.arena-replay .ar-rep-stage:has(> .ar-rep-img) .ar-rep-fallback{display:none}
+.arena-replay .ar-portrait-fallback,.arena-replay .ar-rep-fallback{position:relative;z-index:1;display:grid;place-items:center;width:72%;aspect-ratio:1;margin:auto;border:5px dashed var(--ar-yellow);border-radius:50%;background:rgba(10,31,61,.72);color:var(--ar-yellow);font-family:var(--ar-font-display);font-size:76px;line-height:1;text-shadow:5px 5px 0 var(--ar-navy)}
+.arena-replay .ar-rep-fallback{width:min(62%,240px)}
+.arena-replay .ar-scene[data-spotlight]:not(.is-revealed) .ar-portrait-fallback,
+.arena-replay .ar-scene[data-spotlight]:not(.is-revealed) .ar-collect-card .ar-portrait-fallback{filter:brightness(.72)}
+.arena-replay .ar-reveal-btn{position:relative;z-index:5}
+@container (max-width:430px){
+  .arena-replay .ar-progress{top:max(6px,env(safe-area-inset-top));left:12px;right:12px;height:34px}
+  .arena-replay .ar-segment{height:34px}
+  .arena-replay .ar-topbar{top:calc(max(6px,env(safe-area-inset-top)) + 36px);left:10px;right:10px;justify-content:flex-end}
+  .arena-replay .ar-topbar-brand{display:none}
+  .arena-replay .ar-topbar-actions{width:100%;justify-content:space-between;gap:5px}
+  .arena-replay .ar-icon-btn{width:48px;min-width:48px;height:52px;min-height:52px;padding:4px 2px;border-radius:16px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:17px;line-height:1}
+  .arena-replay .ar-icon-btn span{display:block!important;font-size:8.5px;font-weight:900;letter-spacing:.2px;line-height:1}
+  .arena-replay .ar-chapters-btn{width:auto;min-width:104px;padding:4px 10px;flex-direction:row;gap:6px;border-radius:999px;font-size:12px}
+  .arena-replay .ar-chapters-btn span{font-size:12px}
+  .arena-replay .ar-controls{left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom))}
+  .arena-replay .ar-scene{padding:112px 16px 92px}
+  .arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 2px 18px}
+  .arena-replay .ar-kicker{max-width:100%;margin-bottom:9px}
+  .arena-replay .ar-kicker span{font-size:11px;letter-spacing:1.4px;padding:6px 12px}
+  .arena-replay .ar-title{max-width:100%;font-size:clamp(32px,9.8cqw,46px);line-height:.98;overflow-wrap:break-word}
+  .arena-replay .ar-desc{max-width:100%;font-size:15px;line-height:1.34}
+  .arena-replay .ar-stamp{max-width:100%;margin-top:12px;font-size:9.5px}
+  /* capa: mesmo tamanho, âncora trazida para dentro */
+  .arena-replay .ar-cover-brand{max-width:72%;font-size:21px;margin-bottom:9px}
+  .arena-replay .ar-title--poster{max-width:74%;font-size:clamp(42px,12.8cqw,58px)!important}
+  .arena-replay .ar-cover-sub{display:block!important;max-width:62%;font-size:16px;line-height:1.28}
+  .arena-replay .ar-cover-stats{width:min(78%,390px);gap:7px;margin:auto 0 12px}
+  .arena-replay .ar-cover-stats li{padding:8px}
+  .arena-replay .ar-cover-cta{max-width:78%}
+  .arena-replay .ar-hero-img--cover{right:1%;bottom:96px;max-width:64%;max-height:40%}
+  .arena-replay.has-soundtrack .ar-hero-img--cover{right:1%;bottom:96px;max-width:64%;max-height:40%}
+  .arena-replay .ar-hero-img--personal-cover{right:0;bottom:92px;max-width:78%;max-height:50%}
+  .arena-replay .ar-personal-name{max-width:80%;font-size:clamp(48px,14cqw,72px)}
+  .arena-replay .ar-personal-chips{width:min(72%,390px)}
+  /* demais heróis: mesmo tamanho, sem fragmento fora da tela */
+  .arena-replay .ar-hero-img--numbers,.arena-replay .ar-hero-img--growth,.arena-replay .ar-hero-img--race,.arena-replay .ar-hero-img--battles,.arena-replay .ar-hero-img--club,.arena-replay .ar-hero-img--wall,.arena-replay .ar-hero-img--goal,.arena-replay .ar-hero-img--event,.arena-replay .ar-hero-img--final,.arena-replay .ar-hero-img--personal-number,.arena-replay .ar-hero-img--collection,.arena-replay .ar-hero-img--arsenal,.arena-replay .ar-hero-img--position,.arena-replay .ar-hero-img--personality,.arena-replay .ar-hero-img--rhythm{right:0;bottom:92px;max-width:46%;max-height:30%}
+  .arena-replay .ar-hero-img--side{right:0;bottom:92px;max-width:68%;max-height:46%}
+  .arena-replay .ar-num-tiles,.arena-replay .ar-track,.arena-replay .ar-scoreboard,.arena-replay .ar-lanes,.arena-replay .ar-flips,.arena-replay .ar-stickers,.arena-replay .ar-goal-flex,.arena-replay .ar-ticket,.arena-replay .ar-club-rows,.arena-replay .ar-generic-rows,.arena-replay .ar-final-rows{width:100%;max-width:100%}
+  .arena-replay .ar-num-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:16px}
+  .arena-replay .ar-num-tile{padding:11px 10px;min-width:0}
+  .arena-replay .ar-num-tile b{font-size:clamp(24px,7.4cqw,34px)}
+  .arena-replay .ar-track{margin-top:14px;padding:12px 12px 2px}
+  .arena-replay .ar-track-svg{height:118px}
+  .arena-replay .ar-body--spotlight{text-align:center}
+  .arena-replay .ar-portrait{width:min(46%,190px);margin:0 auto 8px}
+  .arena-replay .ar-portrait-img{max-width:112%;max-height:118%}
+  .arena-replay .ar-body--spotlight .ar-title{max-width:96%;margin-inline:auto;font-size:clamp(31px,9.2cqw,42px)}
+  .arena-replay .ar-spot-name{font-size:clamp(28px,8.4cqw,40px)}
+  .arena-replay .ar-body--spotlight .ar-value{font-size:clamp(42px,12cqw,58px)}
+  .arena-replay .ar-body--spotlight .ar-desc{margin-inline:auto}
+  .arena-replay .ar-reveal-btn{min-height:52px;margin-top:14px;padding:12px 22px}
+  .arena-replay .ar-lanes{gap:7px;margin-top:12px}
+  .arena-replay .ar-lane{padding:7px 9px;gap:8px}
+  .arena-replay .ar-lane-rank{flex-basis:36px;height:36px}
+  .arena-replay .ar-lane-img{flex-basis:42px;width:42px;height:42px}
+  .arena-replay .ar-lane-value{font-size:19px}
+  .arena-replay .ar-collect-card{width:min(70%,300px);aspect-ratio:3/3.45;margin-top:0}
+  .arena-replay .ar-card-img{bottom:20%;max-width:104%;max-height:70%}
+  .arena-replay .ar-flips{gap:8px;margin-top:14px}
+  .arena-replay .ar-flip,.arena-replay .ar-flip-inner{min-height:146px}
+  .arena-replay .ar-flip-img{height:54px;max-height:54px}
+  .arena-replay .ar-flip-name{font-size:14px;overflow-wrap:anywhere}
+  .arena-replay .ar-title--arena{font-size:clamp(36px,11cqw,50px)}
+  .arena-replay .ar-mode-chips{max-width:88%;margin-top:14px}
+  .arena-replay .ar-scoreboard{padding:18px 14px 12px}
+  .arena-replay .ar-title--score{font-size:clamp(30px,9cqw,42px)}
+  .arena-replay .ar-value--score{font-size:clamp(48px,14cqw,66px)}
+  .arena-replay .ar-crest{width:62px;height:70px;margin-bottom:6px}
+  .arena-replay .ar-stickers{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+  .arena-replay .ar-sticker{padding:8px 5px}
+  .arena-replay .ar-sticker-img{width:46px;height:46px}
+  .arena-replay .ar-sticker b{font-size:12px}
+  .arena-replay .ar-goal-flex{gap:12px;margin-top:12px}
+  .arena-replay .ar-thermo{flex-basis:68px}
+  .arena-replay .ar-thermo-tube{min-height:190px}
+  .arena-replay .ar-thermo-bulb{width:68px;height:68px}
+  .arena-replay .ar-ticket{padding:20px 18px 16px}
+  .arena-replay .ar-final-rows li,.arena-replay .ar-generic-rows li,.arena-replay .ar-club-row{min-width:0}
+  .arena-replay .ar-final-rows li span,.arena-replay .ar-generic-rows li span,.arena-replay .ar-club-name{min-width:0;overflow-wrap:anywhere}
+  .arena-replay .ar-final-rows b,.arena-replay .ar-generic-rows b,.arena-replay .ar-club-row b{font-size:19px}
+  .arena-replay .ar-final-actions{flex-wrap:wrap}
+  .arena-replay .ar-rep-stage{min-height:230px}
+  .arena-replay .ar-index{width:min(88%,330px);padding:18px 14px calc(18px + env(safe-area-inset-bottom))}
+  .arena-replay .ar-sheet{left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));max-height:86%;padding:16px}
+  .arena-replay .ar-receipt-lines li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .arena-replay .ar-list-alt{padding:22px 16px calc(28px + env(safe-area-inset-bottom))}
+}
+@media(max-width:760px){
+  .arena-replay .ar-scene-body{overflow-y:auto;padding-top:2px;padding-bottom:18px;scrollbar-width:thin}
+  .arena-replay--embedded .ar-scene-body{padding-top:2px;padding-bottom:18px}
+}
+@container (min-width:700px){
+  .arena-replay .ar-scene-body,.arena-replay .ar-cover-poster,.arena-replay .ar-personal-poster{width:min(760px,100%);margin-inline:auto}
+  .arena-replay .ar-hero-img--cover{right:2%}
+  .arena-replay .ar-hero-img--personal-cover{right:1%}
+  .arena-replay .ar-index{width:min(340px,88%)}
+}
+@media(prefers-reduced-motion:reduce){
+  .arena-replay .ar-confetti,.arena-replay .ar-portrait-ring,.arena-replay .ar-rep-sun{animation:none}
+}

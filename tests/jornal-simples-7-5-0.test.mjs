@@ -45,7 +45,7 @@ after(async () => {
   if (tempData) await fs.rm(tempData, { recursive: true, force: true });
 });
 
-test('7.5.0 editor guiado recolhe o avançado e mostra os quatro passos', async () => {
+test('7.5.1 editor guiado recolhe o avançado e mostra os quatro passos', async () => {
   const [js, css, sp7] = await Promise.all([
     read('public/journal-replay.js'), read('public/journal-replay.css'), read('public/starpark-7.js'),
   ]);
@@ -63,7 +63,7 @@ test('7.5.0 editor guiado recolhe o avançado e mostra os quatro passos', async 
   assert.ok(sp7.includes('Conferir, colocar música e'));
 });
 
-test('7.5.0 música começa pelo toque e não fica preguiçosa abaixo da tela', async () => {
+test('7.5.1 música começa pelo toque e não fica preguiçosa abaixo da tela', async () => {
   const [js, server] = await Promise.all([read('public/journal-replay.js'), read('server.mjs')]);
   assert.ok(js.includes('Abrir com música'));
   assert.ok(js.includes('loading="eager"'));
@@ -74,22 +74,22 @@ test('7.5.0 música começa pelo toque e não fica preguiçosa abaixo da tela', 
   assert.ok(server.includes('frame-src https://www.youtube-nocookie.com https://www.youtube.com'));
 });
 
-test('7.5.0 Jornal sai da abertura e carrega sob demanda com tentar de novo', async () => {
+test('7.5.1 Jornal sai da abertura e carrega sob demanda com tentar de novo', async () => {
   const [html, sp7, sw] = await Promise.all([
     read('public/index.html'), read('public/starpark-7.js'), read('public/sw.js'),
   ]);
   assert.ok(!html.includes('/journal-replay.js'));
   assert.ok(!html.includes('/journal-replay.css'));
   assert.ok(sp7.includes('ensureJournalAssets'));
-  assert.ok(sp7.includes('/journal-replay.js?v=7.5.0'));
+  assert.ok(sp7.includes('/journal-replay.js?v=7.5.1'));
   assert.ok(sp7.includes('data-journal-retry')); assert.ok(sp7.includes('Ainda não há edição publicada.')); assert.ok(sp7.includes('Voltar para o início')); assert.ok(sp7.includes("classList.remove('sp7-replay-active')"));
   assert.ok(!sw.split('\n')[2].includes('journal-replay'));
   assert.ok(sw.includes('journalAsset'));
 });
 
-test('7.5.0 texto usa Brotli/gzip, cache por versão e ETag', async () => {
+test('7.5.1 texto usa Brotli/gzip, cache por versão e ETag', async () => {
   const raw = await fs.readFile(path.join(ROOT, 'public/app.js'));
-  const br = await fetch(`${base}/app.js?v=7.5.0`, { headers: { 'accept-encoding': 'br' } });
+  const br = await fetch(`${base}/app.js?v=7.5.1`, { headers: { 'accept-encoding': 'br' } });
   assert.equal(br.status, 200);
   assert.equal(br.headers.get('content-encoding'), 'br');
   assert.match(br.headers.get('cache-control'), /immutable/);
@@ -99,12 +99,12 @@ test('7.5.0 texto usa Brotli/gzip, cache por versão e ETag', async () => {
   assert.ok(Number(br.headers.get('content-length')) < raw.length / 2);
   assert.deepEqual(brBody, raw); // fetch já entrega descomprimido; o tamanho vem do Content-Length
 
-  const gz = await fetch(`${base}/styles.css?v=7.5.0`, { headers: { 'accept-encoding': 'gzip' } });
+  const gz = await fetch(`${base}/styles.css?v=7.5.1`, { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(gz.headers.get('content-encoding'), 'gzip');
   assert.ok(Number(gz.headers.get('content-length')) < (await fs.stat(path.join(ROOT, 'public/styles.css'))).size / 2); await gz.arrayBuffer();
 
   const etag = br.headers.get('etag');
-  const cached = await fetch(`${base}/app.js?v=7.5.0`, {
+  const cached = await fetch(`${base}/app.js?v=7.5.1`, {
     headers: { 'accept-encoding': 'br', 'if-none-match': etag },
   });
   assert.equal(cached.status, 304);

@@ -389,7 +389,10 @@
      congelado com corpo inteiro quebrado cai para o retrato, nunca vazio. */
   function artCandidates(b) {
     if (!b) return [];
-    var key = slugOf(b.key || b.name);
+    /* Só monta retrato pelo catálogo quando há chave explícita de Brawler.
+       Nome de membro (ex.: Isa) não é chave: tentar isa.webp apagava o
+       representante correto e deixava o spotlight vazio. */
+    var key = slugOf(b.key || '');
     var hub = key ? 'https://cdn.brawlhub.gg/assets/brawler-portraits/' + key + '.webp' : '';
     var list = [b.modelImageUrl, b.imageUrl2, b.imageUrl, hub, b.imageUrl3]
       .map(safeUrl).filter(Boolean);
@@ -654,9 +657,12 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      var img = imgHtml(artCandidates(it).length ? artCandidates(it) : artCandidates(rep), name ? 'Retrato de ' + name : 'Membro em destaque', 'ar-portrait-img');
+      var candidates = artCandidates(rep).concat(artCandidates(it).filter(function (url) {
+        return artCandidates(rep).indexOf(url) < 0;
+      }));
+      var img = imgHtml(candidates, rep && rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
-        '<div class="ar-portrait">' + (img || '<span class="ar-portrait-fallback" aria-hidden="true">?</span>') +
+        '<div class="ar-portrait">' + img + '<span class="ar-portrait-fallback" aria-hidden="true">★</span>' +
         '<span class="ar-portrait-ring" aria-hidden="true"></span></div>' +
         '<div class="ar-reveal-zone">' +
         '<h2 class="ar-title ar-secret" data-ar-secret>' + esc(ch.title) + '</h2>' +
@@ -692,7 +698,7 @@
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
         '<span class="ar-card-shine" aria-hidden="true"></span>' +
-        (img || '<span class="ar-portrait-fallback" aria-hidden="true">?</span>') +
+        img + '<span class="ar-portrait-fallback" aria-hidden="true">★</span>' +
         '<div class="ar-card-plate ar-secret" data-ar-secret>' +
         '<h2 class="ar-title ar-title--card">' + esc((b && b.name) || ch.title) + '</h2>' +
         valueHtml(ch, 'ar-value--card') + '</div></div>' +
@@ -855,7 +861,7 @@
       return '<div class="ar-scene-body ar-body--personal-rep">' + kickerHtml(ch, 'Seu representante') +
         '<h2 class="ar-title">Ele leva o seu nome</h2>' +
         '<div class="ar-rep-stage"><span class="ar-rep-sun" aria-hidden="true"></span>' +
-        heroImg(issue, ch, 'ar-rep-img') +
+        heroImg(issue, ch, 'ar-rep-img') + '<span class="ar-rep-fallback" aria-hidden="true">★</span>' +
         (rep && rep.name ? '<span class="ar-rep-nameplate">' + esc(rep.name) + '</span>' : '') + '</div>' +
         descHtml(ch) + stampHtml(ch) + '</div>';
     },
