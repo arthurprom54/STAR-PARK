@@ -387,16 +387,41 @@
   /* Cadeia de arte única: corpo inteiro, retrato sem borda, retrato com
      borda, retrato real do catálogo pelo nome e emoji por último. Snapshot
      congelado com corpo inteiro quebrado cai para o retrato, nunca vazio. */
-  function artCandidates(b) {
+  var ART_POSE_ORDER = {
+    model: ['modelImageUrl', 'imageUrl2', 'imageUrl', 'hub', 'imageUrl3'],
+    portrait: ['imageUrl2', 'hub', 'imageUrl', 'modelImageUrl', 'imageUrl3'],
+    bordered: ['imageUrl', 'imageUrl3', 'imageUrl2', 'hub', 'modelImageUrl'],
+    icon: ['imageUrl3', 'imageUrl', 'imageUrl2', 'hub', 'modelImageUrl']
+  };
+  function artCandidates(b, pose) {
     if (!b) return [];
     /* Só monta retrato pelo catálogo quando há chave explícita de Brawler.
        Nome de membro (ex.: Isa) não é chave: tentar isa.webp apagava o
-       representante correto e deixava o spotlight vazio. */
+       representante correto e deixava o spotlight vazio. A pose muda a
+       ordem das fontes reais; fallback continua existindo se uma falhar. */
     var key = slugOf(b.key || '');
     var hub = key ? 'https://cdn.brawlhub.gg/assets/brawler-portraits/' + key + '.webp' : '';
-    var list = [b.modelImageUrl, b.imageUrl2, b.imageUrl, hub, b.imageUrl3]
+    var sources = {
+      modelImageUrl: b.modelImageUrl, imageUrl2: b.imageUrl2,
+      imageUrl: b.imageUrl, hub: hub, imageUrl3: b.imageUrl3
+    };
+    var order = ART_POSE_ORDER[pose] || ART_POSE_ORDER.model;
+    var list = order.map(function (field) { return sources[field]; })
       .map(safeUrl).filter(Boolean);
     return list.filter(function (url, i) { return list.indexOf(url) === i; });
+  }
+  function defaultArt(ch, i) {
+    var poses = {
+      cover: 'model', 'personal-cover': 'model', representative: 'portrait',
+      'member-spotlight': 'model', 'brawler-spotlight': 'model',
+      'final-card': 'portrait'
+    };
+    var cycle = ['model', 'portrait', 'bordered', 'icon'];
+    return {
+      pose: poses[ch.type] || cycle[i % cycle.length],
+      placement: /cover|spotlight|final/.test(ch.type) ? 'center' : (i % 2 ? 'left' : 'right'),
+      reason: ''
+    };
   }
   function normBrawler(b) {
     if (!b) return null;
@@ -477,6 +502,15 @@
       source: str(ch.source),
       items: arr(ch.items).map(normItem).filter(Boolean),
       brawler: normBrawler(ch.brawler),
+      art: (function () {
+        var fallback = defaultArt(ch, i);
+        var art = isObj(ch.art) ? ch.art : {};
+        return {
+          pose: ART_POSE_ORDER[art.pose] ? art.pose : fallback.pose,
+          placement: /^(left|center|right)$/.test(art.placement || '') ? art.placement : fallback.placement,
+          reason: str(art.reason)
+        };
+      })(),
       series: normSeries(ch.series),
       raw: ch
     };
@@ -586,14 +620,21 @@
       (eager ? ' fetchpriority="high"' : '') + ' data-ar-img>';
   }
   function heroImg(issue, ch, cls) {
-    var b = ch.brawler || issue.heroBrawler;
+    /* O Brawler da capa só volta como assinatura no fechamento (e no fio
+       condutor do Meu Replay). Capítulo antigo sem arte própria não herda
+       o hero em todas as cenas: fica sem arte ou com o fallback da cena. */
+    var signature = /^(cover|personal-cover|representative|final-card)$/.test(ch.type || '');
+    var b = ch.brawler || (signature ? issue.heroBrawler : null);
     if (!b) return '';
-    var img = imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
+    var art = ch.art || defaultArt(ch, 0);
+    var img = imgHtml(artCandidates(b, art.pose), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', cls || 'ar-hero-img');
     if (!img || cls === 'ar-rep-img') return img;
     var modifier = String(cls || 'ar-hero-img').split(/\s+/).filter(function (name) {
       return name.indexOf('ar-hero-img--') === 0;
     })[0] || '';
     return '<figure class="ar-art-box' + (modifier ? ' ar-art-box--' + modifier.slice(13) : '') +
+      ' ar-art-box--pose-' + art.pose + ' ar-art-box--' + art.placement +
+      '" data-art-brawler="' + esc(b.name || '') + '" data-art-pose="' + art.pose +
       '" aria-hidden="true">' + img + '</figure>';
   }
   function itemValue(it) {
@@ -663,8 +704,8 @@
       var it = ch.items[0] || {};
       var name = it.name || str(ch.raw && ch.raw.memberName);
       var rep = ch.brawler || issue.heroBrawler;
-      var candidates = artCandidates(rep).concat(artCandidates(it).filter(function (url) {
-        return artCandidates(rep).indexOf(url) < 0;
+      var candidates = artCandidates(rep, ch.art && ch.art.pose).concat(artCandidates(it, 'portrait').filter(function (url) {
+        return artCandidates(rep, ch.art && ch.art.pose).indexOf(url) < 0;
       }));
       var img = imgHtml(candidates, rep && rep.name ? 'Brawler ' + rep.name : 'Membro em destaque', 'ar-portrait-img');
       return '<div class="ar-scene-body ar-body--spotlight">' + kickerHtml(ch, 'Holofote da arena') +
@@ -687,7 +728,7 @@
         var w = n == null ? 30 : Math.max(12, Math.round((Math.abs(n) / max) * 100));
         return '<li class="ar-lane ar-lane--' + (i + 1) + '">' +
           '<span class="ar-lane-rank">' + esc(it.rank === '' ? i + 1 : it.rank) + '</span>' +
-          imgHtml(artCandidates(it), '', 'ar-lane-img') +
+          imgHtml(artCandidates(it, 'portrait'), '', 'ar-lane-img') +
           '<span class="ar-lane-main"><span class="ar-lane-name">' + esc(it.name) + '</span>' +
           '<span class="ar-lane-bar"><i style="--w:' + w + '%"></i></span>' +
           (it.detail ? '<small>' + esc(it.detail) + '</small>' : '') + '</span>' +
@@ -700,7 +741,7 @@
     },
     'brawler-spotlight': function (issue, ch) {
       var b = ch.brawler || normBrawler(ch.items[0] && { name: ch.items[0].name, imageUrl: ch.items[0].imageUrl, modelImageUrl: ch.items[0].modelImageUrl }) || issue.heroBrawler;
-      var img = b ? imgHtml(artCandidates(b), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
+      var img = b ? imgHtml(artCandidates(b, ch.art && ch.art.pose), b.name ? 'Brawler ' + b.name : 'Brawler em destaque', 'ar-card-img') : '';
       return '<div class="ar-scene-body ar-body--brawler">' + kickerHtml(ch, 'Carta da semana') +
         '<div class="ar-collect-card">' +
         '<span class="ar-card-shine" aria-hidden="true"></span>' +
@@ -714,7 +755,7 @@
     },
     'top-brawlers': function (issue, ch) {
       var cards = ch.items.slice(0, 5).map(function (it, i) {
-        var img = imgHtml(artCandidates(it), it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
+        var img = imgHtml(artCandidates(it, 'model'), it.name ? 'Brawler ' + it.name : 'Brawler', 'ar-flip-img');
         return '<li><button type="button" class="ar-flip" data-ar-flip aria-pressed="false" ' +
           'aria-label="Carta ' + (i + 1) + ': toque para virar">' +
           '<span class="ar-flip-inner">' +
@@ -726,7 +767,7 @@
           '<span class="ar-flip-hint">toque para virar</span></span>' +
           '<span class="ar-flip-face ar-flip-back">' +
           '<span class="ar-flip-rank ar-flip-rank--back">' + esc(it.rank === '' ? i + 1 : it.rank) + '</span>' +
-          (img ? imgHtml(artCandidates(it), '', 'ar-flip-back-img') : '<span class="ar-flip-star" aria-hidden="true">★</span>') +
+          (img ? imgHtml(artCandidates(it, 'portrait'), '', 'ar-flip-back-img') : '<span class="ar-flip-star" aria-hidden="true">★</span>') +
           '<b>' + esc(it.name) + '</b>' +
           (itemValue(it) ? '<span class="ar-flip-value">' + itemValue(it) + '</span>' : '') +
           '<small>' + esc(it.detail || (ch.personal ? 'Troféus na sua coleção' : 'Registros observados na semana')) + '</small>' +
@@ -786,7 +827,7 @@
       var stickers = ch.items.slice(0, 8).map(function (it, i) {
         var initial = esc((it.name || '?').trim().charAt(0).toUpperCase() || '?');
         return '<li class="ar-sticker" style="--tilt:' + ((i % 4) - 1.5) * 2.4 + 'deg;--c:' + ACCENT_CYCLE[i % 6] + '">' +
-          (artCandidates(it).length ? imgHtml(artCandidates(it), '', 'ar-sticker-img')
+          (artCandidates(it, 'portrait').length ? imgHtml(artCandidates(it, 'portrait'), '', 'ar-sticker-img')
             : '<span class="ar-sticker-initial" aria-hidden="true">' + initial + '</span>') +
           '<b>' + esc(it.name) + '</b>' +
           (it.detail ? '<small>' + esc(it.detail) + '</small>' : '') + '</li>';
@@ -1045,7 +1086,7 @@
   /* Cartaz PNG 1080x1920 (9:16) ou 1080x1350 (4:5), desenhado do zero. */
   function drawCard(issue, ch, w, h) {
     var b = ch.brawler || issue.heroBrawler;
-    var imgUrls = artCandidates(b);
+    var imgUrls = artCandidates(b, ch.art && ch.art.pose);
     var fonts = (document.fonts && document.fonts.load)
       ? Promise.all([
           document.fonts.load('120px "Lilita One"').catch(function () {}),
@@ -1818,6 +1859,9 @@
         '<label class="ae-field"><span>Descrição curta</span>' +
         '<textarea data-ae-desc maxlength="160" rows="2" placeholder="Uma frase que explica o capítulo">' +
         esc(ch.description || '') + '</textarea></label>' +
+        ((norm.brawler && norm.brawler.name)
+          ? '<p class="ae-src">Arte desta cena: <b>' + esc(norm.brawler.name) + '</b>' +
+            (norm.art && norm.art.reason ? ' · ' + esc(norm.art.reason) : '') + '</p>' : '') +
         ((ch.coverage || ch.source)
           ? '<p class="ae-src">' + esc([coverageText(ch.coverage), ch.source].filter(Boolean).join(' · ')) + '</p>' : '') +
         '</li>';
@@ -1858,7 +1902,7 @@
       '<label class="ae-field"><span>Período, fim</span>' +
       '<input type="date" data-ae-end value="' + esc(str(draft.periodEnd).slice(0, 10)) + '"></label></div>' +
        '<label class="ae-field"><span>Brawler da capa</span>' +
-      '<select data-ae-cover>' + coverOptions() + '</select></label></div></details></section>' +
+      '<select data-ae-cover>' + coverOptions() + '</select><small>Este Brawler aparece forte na capa e volta só no fechamento. Nas outras cenas, o sistema escolhe automaticamente quem faz sentido nos dados e alterna as poses.</small></label></div></details></section>' +
        '<section class="ae-step" aria-labelledby="ae-step-2"><p class="ae-step-kicker">PASSO 2 DE 4</p><h3 id="ae-step-2">Coloque ou troque a música</h3>' +
       '<fieldset class="ae-soundtrack" data-ae-soundtrack>' +
       '<legend>♪ Música da edição</legend>' +
@@ -1984,10 +2028,15 @@
         var found = null;
         brawlers.forEach(function (b) { if (b.name === cover) found = b; });
         out.heroBrawler = found
-          ? { name: found.name, imageUrl: found.imageUrl, modelImageUrl: found.modelImageUrl }
+          ? { id: found.id, key: found.key, name: found.name, imageUrl: found.imageUrl,
+              imageUrl2: found.imageUrl2, imageUrl3: found.imageUrl3, modelImageUrl: found.modelImageUrl }
           : (isObj(draft.heroBrawler) && heroName() === cover ? clone(draft.heroBrawler) : { name: cover });
       } else out.heroBrawler = null;
-      out.chapters = draft.chapters.map(function (ch) { return clone(ch); });
+      out.chapters = draft.chapters.map(function (ch) {
+        var copy = clone(ch);
+        if (copy.type === 'cover' || copy.type === 'final-card') copy.brawler = clone(out.heroBrawler);
+        return copy;
+      });
       var parsedSt = readSoundtrack();
       out.soundtrack = parsedSt.error ? null : parsedSt.soundtrack;
       out.soundtrackError = parsedSt.error || '';

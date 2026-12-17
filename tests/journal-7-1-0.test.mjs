@@ -409,7 +409,7 @@ after(async () => {
 
 test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.5.2');
+  assert.equal(health.appVersion, '7.5.3');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));

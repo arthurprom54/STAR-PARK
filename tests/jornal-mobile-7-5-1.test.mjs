@@ -8,7 +8,7 @@ test('7.5.2 spotlight usa representante e não inventa retrato pelo nome do memb
   const js = await read('public/journal-replay.js');
   assert.ok(js.includes("var key = slugOf(b.key || '');"));
   assert.ok(!js.includes("slugOf(b.key || b.name)"));
-  assert.ok(js.includes('var candidates = artCandidates(rep)'));
+  assert.ok(js.includes('artCandidates(rep, ch.art && ch.art.pose)'));
   assert.ok(js.includes('ar-portrait-fallback'));
   assert.ok(js.includes('ar-rep-fallback'));
 });
@@ -44,9 +44,9 @@ test('7.5.2 versão consistente nos arquivos vivos', async () => {
     read('package.json'), read('server.mjs'), read('public/index.html'),
     read('public/sw.js'), read('public/starpark-7.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.5.2');
-  assert.ok(server.includes("APP_VERSION = '7.5.2'"));
-  assert.ok(html.includes('?v=7.5.2'));
-  assert.ok(sw.includes('star-park-public-shell-7.5.2'));
-  assert.ok(sp7.includes('/journal-replay.js?v=7.5.2'));
+  assert.equal(JSON.parse(pkg).version, '7.5.3');
+  assert.ok(server.includes("APP_VERSION = '7.5.3'"));
+  assert.ok(html.includes('?v=7.5.3'));
+  assert.ok(sw.includes('star-park-public-shell-7.5.3'));
+  assert.ok(sp7.includes('/journal-replay.js?v=7.5.3'));
 });
