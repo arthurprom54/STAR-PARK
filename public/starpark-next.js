@@ -183,23 +183,6 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
     render().catch(error => { if (publicHost) publicHost.textContent=error.message; });
   }
 
-  function setupMonitor() {
-    const status = $('#spSystemHealth');
-    const host = $('#spMonitorDetails');
-    if (!status || !host) return;
-    const refresh = async () => {
-      try {
-        const h = await safeApi('/api/admin/gateway');
-        const p = h.playerSync || {};
-        status.textContent = h.ok ? 'SERVIDOR ONLINE' : 'ATENÇÃO';
-        status.className = `status-tag ${h.ok ? 'good' : 'warn'}`;
-        const rows = [['Versão', h.appVersion],['Armazenamento',h.storage?.driver ?? '—'],['Gateway',h.protectionLevel ?? '—'],['Revisão Firestore',h.storage?.revision ?? 'N/A'],['API Brawl Stars',h.apiConfigured?'Configurada':'Não configurada'],['Membros ativos',p.activeMembers ?? 0],['Perfis com sincronização parcial',p.partialMembers ?? 0],['Sobrevivência',h.survival?.active ? `Ativa · carga ${h.survival.chargePercent}%` : 'Desligada'],['Último ciclo',date(p.lastSyncAt)],['Último erro',p.lastError || 'Nenhum erro informado']];
-        host.innerHTML = rows.map(([label,value]) => `<div class="sp-monitor-stat"><small>${esc(label)}</small><b>${esc(value)}</b></div>`).join('');
-      } catch (error) { status.textContent='FALHA DE CONSULTA'; status.className='status-tag warn'; host.textContent=error.message || 'Monitoramento indisponível.'; }
-    };
-    refresh(); setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 30000);
-  }
-
   function setupOnboarding() {
     let seen = false;
     try { seen = localStorage.getItem('starpark-onboarding-v1') === '1'; } catch {}
@@ -401,7 +384,6 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
     setupMemberQueue();
     setupMemberExtras();
     setupGoals();
-    setupMonitor();
     setupOnboarding();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});

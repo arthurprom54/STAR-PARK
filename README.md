@@ -1,4 +1,11 @@
-# STAR PARK 7.4.0
+# STAR PARK 7.4.1
+
+## Painel completo e previsão honesta (7.4.1)
+
+- **Previsão de fechamento honesta:** o painel passou a projetar o fechamento do dia pelo ritmo desde a meia-noite no fuso do Firestore, sem deixar o pico de leitura da abertura do deploy inflar a previsão. A abertura continua contando no total usado; só fica fora do ritmo projetado para o resto do dia.
+- **Painel único em API & sincronização:** a Central de monitoramento, a grade antiga de status e o painel separado viraram um só painel, sem métrica repetida. Botões de sincronizar jogadores/Brawlers e controles do Gateway aparecem uma única vez.
+- **Gráficos próprios (SVG/CSS, sem biblioteca externa):** medidores de cota com previsão e degraus 50/70/85/100, consumo por hora, origens com participação, histórico de 7/30 dias, economia de cache, saúde das sincronizações, cofre/fila/sobrevivência, deploys, alertas e pendências nomeadas — com tabelas de números exatos e layout responsivo para celular.
+- **Telemetria por hora verdadeira:** o Gateway registra buckets por hora (leituras, gravações, exclusões, origem e economia) no mesmo estado persistido, sem gastar leitura/gravação extra no Firestore só para medir. Horas anteriores à ativação da coleta aparecem como “sem coleta detalhada”, nunca como zero inventado; o restante anterior à coleta é mostrado separado.
 
 ## Firestore Gateway poderoso (7.4.0)
 
