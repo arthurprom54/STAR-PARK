@@ -37,6 +37,6 @@ test('7.3.2 admin carrega antes da parte pública e em duas etapas', async () =>
 
 test('renderização inicial do admin não quebra sem settings carregado (regressão 7.3.2)', async () => {
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],settings:\{\}\}/);
+  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],gateway:\{\},settings:\{\}\}/);
   assert.match(app, /function renderSettings\(\)\{const f=\$\('#settingsForm'\),s=admin\.settings\|\|\{\};/);
 });

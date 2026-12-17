@@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
   const [pkg, server, html, sw] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.3.2');
-  assert.match(server, /APP_VERSION = '7\.3\.2'/);
-  assert.match(html, /replay-7-2\.css\?v=7\.3\.2/);
-  assert.match(sw, /star-park-public-shell-7\.3\.2/);
+  assert.equal(JSON.parse(pkg).version, '7.4.0');
+  assert.match(server, /APP_VERSION = '7\.4\.0'/);
+  assert.match(html, /replay-7-2\.css\?v=7\.4\.0/);
+  assert.match(sw, /star-park-public-shell-7\.4\.0/);
 });
 
 test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {

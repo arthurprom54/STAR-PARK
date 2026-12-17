@@ -1,0 +1,298 @@
+name: STAR PARK 6.1.2 — Arena do Ranking
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-6-1-2-arena-ranking
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Aplicar arena competitiva do ranking
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Aplicar o novo visual com verificações de segurança
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import re
+          import sys
+
+          root = Path.cwd()
+          app_path = root / 'public/app.js'
+          css_path = root / 'public/starpark-next.css'
+          html_path = root / 'public/index.html'
+          server_path = root / 'server.mjs'
+          package_path = root / 'package.json'
+
+          required = [app_path, css_path, html_path, server_path, package_path]
+          missing = [str(p.relative_to(root)) for p in required if not p.is_file()]
+          if missing:
+              raise SystemExit('ERRO: arquivos obrigatórios ausentes: ' + ', '.join(missing))
+
+          app = app_path.read_text(encoding='utf-8')
+          css = css_path.read_text(encoding='utf-8')
+          html = html_path.read_text(encoding='utf-8')
+          server = server_path.read_text(encoding='utf-8')
+          package_data = json.loads(package_path.read_text(encoding='utf-8'))
+
+          expected_app_contract = [
+              'function renderRankings(){',
+              'sp-rank-featured',
+              'sp-rank-top-card',
+              'sp-rank-standings',
+              'sp-rank-row',
+              "brawlerImageMarkup(b,'sp-rank-image')",
+          ]
+          missing_contract = [item for item in expected_app_contract if item not in app]
+          if missing_contract:
+              raise SystemExit('ERRO: a estrutura atual do ranking mudou. Marcadores ausentes: ' + ', '.join(missing_contract))
+
+          if html.count('href="starpark-next.css"') != 1:
+              raise SystemExit('ERRO: a folha starpark-next.css não está vinculada exatamente uma vez no HTML atual.')
+
+          old_server = "const APP_VERSION = '6.1.1';"
+          old_package = '6.1.1'
+          if server.count(old_server) != 1:
+              raise SystemExit("ERRO: versão-base do servidor não corresponde a 6.1.1. Nenhum arquivo foi alterado.")
+          if package_data.get('version') != old_package:
+              raise SystemExit("ERRO: versão-base do package.json não corresponde a 6.1.1. Nenhum arquivo foi alterado.")
+
+          marker = '/* STAR_PARK_ARENA_RANKING_6_1_2 */'
+          if marker in css:
+              raise SystemExit('ERRO: o estilo da Arena 6.1.2 já está presente. Nenhum arquivo foi alterado.')
+
+          CSS = r'''\
+          /* STAR_PARK_ARENA_RANKING_6_1_2 */
+          #page-rankings{--sp-gold:#ffd66e;--sp-gold-light:#fff0b4;--sp-silver:#dce7f0;--sp-bronze:#e4a06b;--sp-night:#07182e;--sp-night-2:#102b4a;position:relative}
+          #page-rankings>.page-intro{position:relative;isolation:isolate;overflow:hidden;min-height:150px;margin-bottom:18px;padding:clamp(20px,3vw,34px);border:1px solid #ffe2a45c;border-radius:24px;background:radial-gradient(circle at 13% 18%,#65c9ff36 0 2px,transparent 3px),radial-gradient(circle at 82% 26%,#ffe18b45 0 2px,transparent 3px),radial-gradient(ellipse at 76% 0%,#f3b84e40,transparent 38%),linear-gradient(116deg,#07182e 0%,#12385e 53%,#142b48 100%);box-shadow:0 18px 42px #102c4c26,inset 0 1px #ffffff1a;color:#fff}
+          #page-rankings>.page-intro:before{content:"";position:absolute;z-index:-1;inset:0;background:repeating-linear-gradient(116deg,transparent 0 43px,#ffffff08 44px 45px),linear-gradient(90deg,transparent 45%,#8fdcff10 70%,transparent);pointer-events:none}
+          #page-rankings>.page-intro:after{content:"✦  ·  ✧                         ✦       ·     ✧";position:absolute;right:9%;top:15px;color:#ffe39a88;font-size:25px;letter-spacing:16px;white-space:pre;transform:rotate(-8deg);pointer-events:none}
+          #page-rankings>.page-intro>div{position:relative;z-index:1}
+          #page-rankings>.page-intro .kicker{color:#ffdc86;font-size:9px;letter-spacing:2px}
+          #page-rankings>.page-intro h1{margin:8px 0;color:#fff;font:400 clamp(30px,4.5vw,48px)/1.02 'Lilita One',sans-serif;text-shadow:0 3px 0 #06162b,0 8px 25px #020b18a6}
+          #page-rankings>.page-intro h1 em{color:#ffdc78;font-style:normal;text-shadow:0 0 22px #ffc34b52}
+          #page-rankings>.page-intro p{max-width:640px;margin:0;color:#d5e6f5;font-size:11px;line-height:1.7}
+          #page-rankings>.page-intro .round-stamp{width:86px;height:86px;min-width:86px;border:2px solid #ffe7a9;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fff4c8,#db9d34 48%,#81521d 100%);box-shadow:0 0 0 6px #f7c95b18,0 0 34px #ffcb5a56,inset 0 0 0 4px #fff5d45c;color:#3b260d;transform:rotate(9deg)}
+          #page-rankings>.page-intro .round-stamp b{font:400 23px 'Lilita One',sans-serif}
+          #page-rankings>.page-intro .round-stamp small{font-size:8px;font-weight:1000;line-height:1.05}
+
+          #page-rankings .rank-hub{gap:17px}
+          #page-rankings .rank-stage-head{position:relative;isolation:isolate;overflow:hidden;min-height:150px;padding:clamp(22px,3.2vw,34px);border:1px solid #f8d888;border-radius:22px;background:radial-gradient(ellipse at 86% 5%,#ffcf7045,transparent 34%),radial-gradient(ellipse at 6% 100%,#2fa9df2e,transparent 44%),linear-gradient(120deg,#091a31 0%,#153b60 56%,#102a49 100%);box-shadow:0 12px 28px #102b492b,inset 0 1px #ffffff22;color:#fff}
+          #page-rankings .rank-stage-head:before{content:"";position:absolute;z-index:-1;inset:9px;border:1px solid #ffe6a22e;border-radius:15px;background:repeating-linear-gradient(120deg,transparent 0 52px,#ffffff08 53px 54px);pointer-events:none}
+          #page-rankings .rank-stage-head:after{content:"✦";position:absolute;right:19%;top:10px;color:#ffe3a65c;font-size:92px;line-height:1;transform:rotate(14deg);text-shadow:0 0 28px #ffd46a62;pointer-events:none}
+          #page-rankings .rank-stage-copy{position:relative;z-index:1}
+          #page-rankings .rank-stage-copy .kicker{color:#ffdd83;font-size:9px;letter-spacing:2px}
+          #page-rankings .rank-stage-copy h2{margin:8px 0 9px;color:#fff;font:400 clamp(27px,4vw,43px)/1.04 'Lilita One',sans-serif;letter-spacing:.2px;text-shadow:0 3px 0 #071426,0 8px 22px #030d1b80}
+          #page-rankings .rank-stage-copy p{max-width:690px;color:#d6e6f4;font-size:11px;line-height:1.7}
+          #page-rankings .rank-stage-count{position:relative;z-index:1;min-width:112px;min-height:112px;border:1px solid #ffe3a68c;border-radius:50%;background:radial-gradient(circle at 32% 25%,#ffefbd3b,#fff0c008 53%),#ffffff0d;box-shadow:0 0 0 5px #f8d77c12,0 0 28px #eebd5b2b,inset 0 0 18px #ffffff13;backdrop-filter:blur(7px)}
+          #page-rankings .rank-stage-count strong{color:#ffdf8c;font:400 36px 'Lilita One',sans-serif;text-shadow:0 2px 12px #ffbd4e75}
+          #page-rankings .rank-stage-count span{color:#fff;font-size:8px;letter-spacing:1.6px}
+          #page-rankings .rank-stage-count small{color:#bdd2e3;font-size:8px;text-align:center}
+
+          #page-rankings .rank-controls{align-items:center;gap:10px;margin-top:2px}
+          #page-rankings .rank-search,#page-rankings .rank-page-size{min-height:46px;border:1px solid #cfdeea;border-radius:12px;background:#fff;box-shadow:0 4px 0 #0e294014}
+          #page-rankings .rank-search input{font-size:12px}
+          #page-rankings .rank-tabs{gap:9px;margin:0;padding:5px;border:1px solid #d8e4ee;border-radius:14px;background:linear-gradient(180deg,#f8fbfe,#eaf2f8);box-shadow:inset 0 1px #fff}
+          #page-rankings .rank-tab{min-height:42px;padding:10px 16px;border:1px solid transparent;border-radius:10px;background:transparent;box-shadow:none;color:#54718a;font-size:10px;font-weight:1000;letter-spacing:.25px;transition:transform .18s ease,background .18s ease,box-shadow .18s ease}
+          #page-rankings .rank-tab:hover{transform:translateY(-1px);background:#fff;color:#173b5c}
+          #page-rankings .rank-tab.active{border-color:#f2ca69;background:linear-gradient(180deg,#fff1bc,#f6c95b);box-shadow:0 3px 0 #9e6a25,0 7px 14px #c38a2c24;color:#3b2911}
+
+          #page-rankings .sp-rank-featured{position:relative;isolation:isolate;overflow:hidden;padding:clamp(16px,2.5vw,25px);border:1px solid #e7c775;border-radius:23px;background:radial-gradient(ellipse at 50% 100%,#f4bd4b29 0%,transparent 56%),radial-gradient(circle at 12% 17%,#ffffff1c 0 1px,transparent 2px),radial-gradient(circle at 88% 21%,#ffffff22 0 1px,transparent 2px),repeating-linear-gradient(90deg,transparent 0 47px,#ffffff08 48px 49px),linear-gradient(155deg,#0a1b31 0%,#123657 53%,#09182d 100%);box-shadow:0 13px 30px #102b4925,inset 0 1px #ffffff24}
+          #page-rankings .sp-rank-featured:before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at 50% 0%,#ffe3a41c,transparent 45%),linear-gradient(115deg,transparent 20%,#fff2c10a 48%,transparent 74%);pointer-events:none}
+          #page-rankings .sp-rank-featured:after{content:"";position:absolute;z-index:-1;left:9%;right:9%;bottom:-68px;height:132px;border:1px solid #f4cc7060;border-radius:50%;background:radial-gradient(ellipse at center,#f7ce6c20 0%,#f7ce6c09 45%,transparent 70%);box-shadow:0 -9px 35px #e1b14b14;pointer-events:none}
+          #page-rankings .sp-rank-featured-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:19px;padding:0 2px;color:#ffe4a1}
+          #page-rankings .sp-rank-featured-head b{display:flex;align-items:center;gap:9px;font:400 17px 'Lilita One',sans-serif;letter-spacing:1.2px;text-shadow:0 2px 12px #f1bc5b50}
+          #page-rankings .sp-rank-featured-head b:before{content:"✦";display:grid;place-items:center;width:27px;height:27px;border:1px solid #f8d88a;border-radius:50%;background:#f3c65c1c;color:#ffe8ac;font-size:14px}
+          #page-rankings .sp-rank-featured-head span{color:#a9c2d6;font-size:8px;font-weight:1000;letter-spacing:1.8px}
+          #page-rankings .sp-rank-featured-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:"silver gold bronze";align-items:end;gap:clamp(10px,2vw,20px);max-width:1000px;margin:0 auto;padding:5px 12px 3px}
+          #page-rankings .sp-rank-top-card{--medal:#d7e4ed;--medal-deep:#748da2;--card-top:#eaf3f8;--card-bottom:#b9cbd8;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:11px;min-width:0;min-height:326px;padding:19px 15px 25px;border:1px solid color-mix(in srgb,var(--medal) 78%,#fff);border-radius:20px 20px 14px 14px;overflow:hidden;background:radial-gradient(ellipse at 50% 0%,#ffffffbb,transparent 45%),linear-gradient(155deg,var(--card-top),var(--card-bottom));box-shadow:0 13px 25px #020b1c52,inset 0 1px #ffffffd9;transition:transform .22s ease,box-shadow .22s ease}
+          #page-rankings .sp-rank-top-card:before{content:"";position:absolute;z-index:-1;inset:0;background:repeating-linear-gradient(125deg,transparent 0 21px,#ffffff22 22px 23px),radial-gradient(circle at 50% 39%,#fff9 0%,transparent 45%);pointer-events:none}
+          #page-rankings .sp-rank-top-card:after{content:"";position:absolute;z-index:-1;left:11%;right:11%;bottom:0;height:13px;border:1px solid color-mix(in srgb,var(--medal) 75%,#fff);border-bottom:0;border-radius:9px 9px 0 0;background:linear-gradient(180deg,#ffffff9c,#ffffff16);box-shadow:0 -5px 20px color-mix(in srgb,var(--medal) 24%,transparent)}
+          #page-rankings .sp-rank-top-card:hover{transform:translateY(-5px);box-shadow:0 19px 31px #020b1c65,inset 0 1px #fff}
+          #page-rankings .sp-rank-top-card[data-place="1"]{grid-area:gold;--medal:#ffe08a;--medal-deep:#a66d18;--card-top:#fff0b6;--card-bottom:#dca63e;min-height:390px;padding-top:22px;border:2px solid #ffe9a8;box-shadow:0 18px 36px #020b1c6e,0 0 32px #ffcd633b,inset 0 1px #fff}
+          #page-rankings .sp-rank-top-card[data-place="1"]:before{background:radial-gradient(ellipse at 50% 15%,#fff9 0%,transparent 44%),repeating-linear-gradient(125deg,transparent 0 20px,#ffffff28 21px 22px)}
+          #page-rankings .sp-rank-top-card[data-place="2"]{grid-area:silver;transform:translateY(17px)}
+          #page-rankings .sp-rank-top-card[data-place="3"]{grid-area:bronze;--medal:#f2b07d;--medal-deep:#8c4e26;--card-top:#f8d0a9;--card-bottom:#b87545;transform:translateY(17px)}
+          #page-rankings .sp-rank-top-card[data-place="2"] .sp-rank-top-number{color:#31495b}
+          #page-rankings .sp-rank-top-card[data-place="3"] .sp-rank-top-number{color:#4c2b19}
+          #page-rankings .sp-rank-top-number{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:7px;min-height:30px;padding:5px 13px;border:1px solid color-mix(in srgb,var(--medal) 78%,#fff);border-radius:999px;background:#10253b;color:#fff;font:1000 10px 'Space Grotesk',sans-serif;letter-spacing:1px;box-shadow:0 4px 9px #14253838}
+          #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{border-color:#fff2be;background:linear-gradient(180deg,#67451c,#35220e);color:#ffe8a3;box-shadow:0 0 0 4px #fff2bd32,0 5px 12px #613d1480}
+          #page-rankings .sp-rank-top-number:before{content:"♛";font-size:13px;line-height:1}
+          #page-rankings .sp-rank-top-card[data-place="2"] .sp-rank-top-number:before{content:"Ⅱ";font:900 12px 'Space Grotesk',sans-serif}
+          #page-rankings .sp-rank-top-card[data-place="3"] .sp-rank-top-number:before{content:"Ⅲ";font:900 12px 'Space Grotesk',sans-serif}
+          #page-rankings .sp-rank-top-art{position:relative;z-index:1;display:grid;place-items:center;flex:none;width:116px;height:116px;margin:5px 0 2px;padding:5px;border:3px solid #ffffffd9;border-radius:50%;background:radial-gradient(circle at 32% 22%,#fff,#e7f5ff 47%,#97b5ca);box-shadow:0 0 0 5px color-mix(in srgb,var(--medal) 54%,transparent),0 10px 20px #182d444d,inset 0 0 15px #fff}
+          #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:150px;height:150px;margin:8px 0 4px;border-width:4px;background:radial-gradient(circle at 32% 22%,#fffdf1,#ffe7a4 55%,#d89c37);box-shadow:0 0 0 6px #fff0a948,0 0 35px #fff0ad70,0 13px 23px #7b4b176b,inset 0 0 18px #fff}
+          #page-rankings .sp-rank-top-art .sp-rank-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 7px 5px #17283c50)}
+          #page-rankings .sp-rank-top-art .brawler-character-fallback{max-width:100%;font:400 24px 'Lilita One',sans-serif;color:#234865}
+          #page-rankings .sp-rank-top-copy{position:relative;z-index:1;display:grid;justify-items:center;gap:5px;width:100%;min-width:0;text-align:center}
+          #page-rankings .sp-rank-top-copy b{max-width:100%;color:#122b43;font:400 clamp(18px,2vw,24px)/1.05 'Lilita One',sans-serif;text-shadow:0 1px #fff9;overflow-wrap:anywhere}
+          #page-rankings .sp-rank-top-copy small{max-width:100%;color:#3f5f76;font-size:9px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          #page-rankings .sp-rank-top-score{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;margin-top:auto;padding:9px 13px;border:1px solid #ffffffb8;border-radius:999px;background:linear-gradient(180deg,#f9fdff,#dfeaf1);color:#173a57;font:900 11px 'Space Grotesk',sans-serif;text-align:center;box-shadow:0 4px 9px #263d4e2b;white-space:normal}
+          #page-rankings .sp-rank-top-score:before{content:"★";color:#b98021;font-size:12px}
+          #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score{border-color:#fff4bf;background:linear-gradient(180deg,#fff9df,#f3cf70);color:#56370f;font-size:12px;box-shadow:0 4px 12px #7c4b1e48}
+          #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score:before{color:#9d6516}
+
+          #page-rankings .sp-rank-standings{overflow:hidden;border:1px solid #d6e1eb;border-radius:19px;background:linear-gradient(180deg,#fff,#f6f9fc);box-shadow:0 9px 23px #173a5614}
+          #page-rankings .sp-rank-standings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 19px;border-bottom:1px solid #e3ebf2;background:linear-gradient(100deg,#102640,#1a4368);color:#fff}
+          #page-rankings .sp-rank-standings-head>div{display:grid;gap:4px}
+          #page-rankings .sp-rank-standings-head>div>b{color:#ffe2a0;font:400 16px 'Lilita One',sans-serif;letter-spacing:.8px}
+          #page-rankings .sp-rank-standings-head small{color:#c2d6e7;font-size:9px}
+          #page-rankings .sp-rank-standings-head>span{padding:6px 10px;border:1px solid #ffffff38;border-radius:999px;background:#ffffff12;color:#e2eef8;font-size:8px;font-weight:1000;letter-spacing:1.2px}
+          #page-rankings .sp-rank-standings-list{display:grid}
+          #page-rankings .sp-rank-row{position:relative;display:grid;grid-template-columns:48px 48px minmax(0,1fr) minmax(110px,auto);align-items:center;gap:12px;min-width:0;min-height:70px;padding:10px 17px;border-bottom:1px solid #e9eff4;background:#fff;transition:background .16s ease,transform .16s ease}
+          #page-rankings .sp-rank-row:last-child{border-bottom:0}
+          #page-rankings .sp-rank-row:nth-child(even){background:#f8fbfd}
+          #page-rankings .sp-rank-row:hover{z-index:1;background:#edf7ff;transform:translateX(3px)}
+          #page-rankings .sp-rank-row-position{display:grid;place-items:center;width:38px;height:38px;border:1px solid #cbdbe7;border-radius:12px;background:linear-gradient(180deg,#f2f7fb,#dfeaf2);color:#31516c;font:400 16px 'Lilita One',sans-serif;box-shadow:0 3px 0 #1d45611a}
+          #page-rankings .sp-rank-row-art{display:grid;place-items:center;width:46px;height:46px;padding:2px;border:1px solid #cbdce8;border-radius:14px;background:radial-gradient(circle at 35% 25%,#fff,#dfedf6);overflow:hidden;box-shadow:0 3px 9px #193b561a}
+          #page-rankings .sp-rank-row-art .sp-rank-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 3px 3px #152e4442)}
+          #page-rankings .sp-rank-row-art .brawler-character-fallback{font-size:14px}
+          #page-rankings .sp-rank-row-person{display:grid;gap:4px;min-width:0}
+          #page-rankings .sp-rank-row-person>b{overflow:hidden;color:#18354e;font-size:12px;font-weight:1000;text-overflow:ellipsis;white-space:nowrap}
+          #page-rankings .sp-rank-row-person>small{overflow:hidden;color:#8295a5;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+          #page-rankings .sp-rank-row-score{justify-self:end;max-width:100%;padding:8px 11px;border:1px solid #d5e3ed;border-radius:10px;background:linear-gradient(180deg,#f5fbff,#e5f1f8);color:#1b4a6b;font:900 10px 'Space Grotesk',sans-serif;text-align:right;white-space:nowrap}
+          #page-rankings .sp-rank-row-score.is-pending{border-style:dashed;background:#f1f4f6;color:#81909b;font:800 8px 'DM Sans',sans-serif;white-space:normal}
+          #page-rankings .sp-rank-no-image{display:grid;place-items:center;width:100%;height:100%;border-radius:inherit;background:linear-gradient(140deg,#f8d97e,#bb7b32);color:#3c2911;font:400 19px 'Lilita One',sans-serif}
+          #page-rankings .rank-pending-note{margin:0;padding:12px 15px;border:1px dashed #c9d7e2;border-radius:12px;background:#f5f8fb;color:#71879a;font-size:10px;line-height:1.6}
+          #page-rankings .rank-empty{border:1px dashed #d6c07e;background:radial-gradient(circle at 50% 0%,#fff5d8,#f7fafc 68%);box-shadow:0 8px 20px #1a3e5b0b}
+          #page-rankings .rank-pagination{gap:12px;color:#71879a;font-size:9px}
+          #page-rankings .rank-pagination button{min-height:36px;border:1px solid #c9d9e5;border-radius:9px;background:linear-gradient(180deg,#fff,#eaf2f8);color:#244965;box-shadow:0 2px 0 #173b5818}
+          #page-rankings .rank-pagination b{color:#365a75}
+
+          @media(max-width:760px){
+            #page-rankings>.page-intro{min-height:128px;padding:19px 17px;border-radius:18px}
+            #page-rankings>.page-intro .round-stamp{width:69px;height:69px;min-width:69px}
+            #page-rankings>.page-intro .round-stamp b{font-size:19px}
+            #page-rankings .rank-stage-head{min-height:130px;padding:19px;border-radius:17px}
+            #page-rankings .rank-stage-count{min-width:90px;min-height:90px}
+            #page-rankings .rank-stage-count strong{font-size:29px}
+            #page-rankings .sp-rank-featured{padding:14px;border-radius:17px}
+            #page-rankings .sp-rank-featured-grid{gap:9px;padding:5px 1px 3px}
+            #page-rankings .sp-rank-top-card{min-height:285px;padding:14px 9px 22px;gap:9px;border-radius:16px 16px 11px 11px}
+            #page-rankings .sp-rank-top-card[data-place="1"]{min-height:340px;padding-top:17px}
+            #page-rankings .sp-rank-top-card[data-place="2"],#page-rankings .sp-rank-top-card[data-place="3"]{transform:translateY(12px)}
+            #page-rankings .sp-rank-top-art{width:88px;height:88px}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{width:116px;height:116px}
+            #page-rankings .sp-rank-top-copy b{font-size:18px}
+            #page-rankings .sp-rank-top-copy small{font-size:8px}
+            #page-rankings .sp-rank-top-score{padding:7px 8px;font-size:9px}
+          }
+          @media(max-width:520px){
+            #page-rankings>.page-intro{align-items:flex-start;gap:8px}
+            #page-rankings>.page-intro h1{font-size:30px}
+            #page-rankings>.page-intro p{max-width:265px;font-size:9px}
+            #page-rankings .rank-stage-head{align-items:flex-start;gap:9px;padding:16px}
+            #page-rankings .rank-stage-copy h2{font-size:27px}
+            #page-rankings .rank-stage-copy p{font-size:9px}
+            #page-rankings .rank-stage-count{min-width:75px;min-height:75px;padding:6px}
+            #page-rankings .rank-stage-count strong{font-size:24px}
+            #page-rankings .rank-stage-count span,#page-rankings .rank-stage-count small{font-size:7px}
+            #page-rankings .rank-tab{min-height:39px;padding:8px 10px;font-size:8px}
+            #page-rankings .sp-rank-featured-head{align-items:flex-start;margin-bottom:13px}
+            #page-rankings .sp-rank-featured-head span{max-width:125px;text-align:right;line-height:1.5}
+            #page-rankings .sp-rank-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"gold gold" "silver bronze";align-items:stretch;gap:10px;padding:0}
+            #page-rankings .sp-rank-top-card{min-height:245px;padding:13px 8px 20px;gap:8px}
+            #page-rankings .sp-rank-top-card[data-place="1"]{min-height:215px;display:grid;grid-template-columns:86px minmax(0,1fr);grid-template-rows:auto 1fr auto;align-items:center;justify-items:start;column-gap:12px;padding:13px 14px;text-align:left}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-number{grid-column:1 / -1;justify-self:start;min-height:26px}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-art{grid-column:1;grid-row:2 / 4;width:82px;height:82px;margin:0}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy{grid-column:2;grid-row:2;justify-items:start;text-align:left}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy b{font-size:21px}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-copy small{white-space:normal}
+            #page-rankings .sp-rank-top-card[data-place="1"] .sp-rank-top-score{grid-column:2;grid-row:3;justify-self:start;margin-top:0}
+            #page-rankings .sp-rank-top-card[data-place="2"],#page-rankings .sp-rank-top-card[data-place="3"]{min-height:235px;transform:none}
+            #page-rankings .sp-rank-top-art{width:75px;height:75px}
+            #page-rankings .sp-rank-top-copy b{font-size:15px}
+            #page-rankings .sp-rank-top-copy small{font-size:7px}
+            #page-rankings .sp-rank-top-score{font-size:8px;white-space:normal}
+            #page-rankings .sp-rank-row{grid-template-columns:32px 38px minmax(0,1fr) auto;gap:7px;min-height:62px;padding:8px 9px}
+            #page-rankings .sp-rank-row-position{width:30px;height:32px;border-radius:9px;font-size:13px}
+            #page-rankings .sp-rank-row-art{width:37px;height:39px;border-radius:10px}
+            #page-rankings .sp-rank-row-person>b{font-size:10px}
+            #page-rankings .sp-rank-row-person>small{font-size:7px}
+            #page-rankings .sp-rank-row-score{padding:6px 7px;font-size:8px}
+            #page-rankings .sp-rank-standings-head{padding:12px}
+            #page-rankings .sp-rank-standings-head>div>b{font-size:14px}
+            #page-rankings .rank-pagination{align-items:flex-start;flex-direction:column}
+            #page-rankings .rank-pagination>div{width:100%;justify-content:space-between}
+          }
+          @media(prefers-reduced-motion:reduce){
+            #page-rankings .rank-tab,#page-rankings .sp-rank-top-card,#page-rankings .sp-rank-row{transition:none}
+            #page-rankings .sp-rank-top-card:hover,#page-rankings .sp-rank-row:hover{transform:none}
+          }
+          '''
+
+          # Remove only the indentation introduced by the Python block scalar.
+          CSS = '\n'.join(line[10:] if line.startswith('          ') else line for line in CSS.splitlines()).strip() + '\n'
+          if CSS.count('{') != CSS.count('}'):
+              raise SystemExit('ERRO: bloco CSS com chaves desbalanceadas. Nenhum arquivo foi alterado.')
+          required_css = [
+              '#page-rankings .sp-rank-featured-grid',
+              '#page-rankings .sp-rank-top-card[data-place="1"]',
+              '#page-rankings .sp-rank-standings',
+              '#page-rankings .sp-rank-row',
+              '@media(max-width:520px)',
+              '@media(prefers-reduced-motion:reduce)',
+          ]
+          if any(selector not in CSS for selector in required_css):
+              raise SystemExit('ERRO: o novo estilo está incompleto. Nenhum arquivo foi alterado.')
+
+          # All compatibility checks are complete. Only now write the three intended files.
+          css_path.write_text(css.rstrip() + '\n\n' + CSS, encoding='utf-8')
+          server_path.write_text(server.replace(old_server, "const APP_VERSION = '6.1.2';", 1), encoding='utf-8')
+          package_data['version'] = '6.1.2'
+          package_path.write_text(json.dumps(package_data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+          print('OK: arena visual aplicada; estrutura, filtros, paginação e dados do ranking foram preservados.')
+          print('OK: versão do servidor e package.json atualizadas para 6.1.2.')
+          print('OK: alterações limitadas a public/starpark-next.css, server.mjs e package.json.')
+          PY
+
+      - name: Validar JavaScript e integridade do CSS
+        shell: bash
+        run: |
+          node --check public/app.js
+          node --check server.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          css = Path('public/starpark-next.css').read_text(encoding='utf-8')
+          pkg = json.loads(Path('package.json').read_text(encoding='utf-8'))
+          server = Path('server.mjs').read_text(encoding='utf-8')
+          marker = '/* STAR_PARK_ARENA_RANKING_6_1_2 */'
+          assert css.count(marker) == 1, 'Marcador CSS ausente ou duplicado.'
+          assert css.count('{') == css.count('}'), 'Chaves CSS desbalanceadas.'
+          assert pkg.get('version') == '6.1.2', 'Versão incorreta no package.json.'
+          assert "const APP_VERSION = '6.1.2';" in server, 'Versão incorreta no servidor.'
+          print('Validação final concluída.')
+          PY
+
+      - name: Criar commit e publicar a atualização
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/starpark-next.css server.mjs package.json
+          if git diff --cached --quiet; then
+            echo "Nenhuma alteração nova para publicar."
+            exit 0
+          fi
+          git commit -m "STAR PARK 6.1.2: arena competitiva do ranking"
+          git push origin HEAD:main

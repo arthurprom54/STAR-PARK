@@ -1,0 +1,492 @@
+name: STAR PARK 6.1.0 — Rankings e candidaturas administrativas
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: star-park-6-1-0-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Atualizar e validar STAR PARK 6.1.0
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Aplicar atualização com verificações de segurança
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          ROOT = Path.cwd()
+
+          def read(rel):
+              path = ROOT / rel
+              if not path.is_file():
+                  raise SystemExit(f"ERRO: arquivo esperado não encontrado: {rel}")
+              return path.read_text(encoding="utf-8")
+
+          def write(rel, content):
+              (ROOT / rel).write_text(content, encoding="utf-8", newline="\n")
+
+          def replace_once(rel, old, new, label):
+              content = read(rel)
+              count = content.count(old)
+              if count != 1:
+                  raise SystemExit(f"ERRO: não foi possível localizar exatamente uma ocorrência de '{label}' em {rel}; encontradas: {count}. Nenhuma alteração adicional será aplicada.")
+              write(rel, content.replace(old, new, 1))
+
+          def replace_between(rel, start, end, new, label):
+              content = read(rel)
+              if content.count(start) != 1 or content.count(end) != 1:
+                  raise SystemExit(f"ERRO: marcadores de '{label}' não correspondem ao código atual de {rel}. Atualização interrompida.")
+              left = content.index(start)
+              right = content.index(end, left + len(start))
+              if right <= left:
+                  raise SystemExit(f"ERRO: ordem inesperada dos marcadores de '{label}' em {rel}.")
+              write(rel, content[:left] + new + content[right:])
+
+          # Confirma que o workflow está sendo aplicado à versão-base que foi auditada.
+          package = read("package.json")
+          server = read("server.mjs")
+          if '"version": "6.0.0"' not in package or "const APP_VERSION = '6.0.0';" not in server:
+              raise SystemExit("ERRO: a versão-base não é 6.0.0. O workflow não vai tentar adaptar arquivos de outra versão.")
+          if "function memberAccountEligible" not in read("lib/star-park-domain.mjs"):
+              raise SystemExit("ERRO: regra de elegibilidade de conta não encontrada.")
+
+          # 1) Incrementa a versão de aplicação sem alterar dados armazenados.
+          replace_once("package.json", '"version": "6.0.0"', '"version": "6.1.0"', "versão package.json")
+          replace_once("server.mjs", "const APP_VERSION = '6.0.0';", "const APP_VERSION = '6.1.0';", "versão da API")
+          replace_once("server.mjs", "setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user)});", "setCookie(res,'sp_csrf',csrf,{httpOnly:false});return sendJSON(res,200,{ok:true,user:publicUser(user),csrf});", "token CSRF no retorno do login")
+
+          old_login_start = "async function login(form,feedback,expectedRole){"
+          old_login_end = "\n$('#memberLoginForm').addEventListener"
+          new_login = r'''async function login(form,feedback,expectedRole){
+           const values=Object.fromEntries(new FormData(form));
+           try{
+            const result=await api('/api/login',{method:'POST',body:JSON.stringify(values)});
+            if(!result.csrf)throw new Error('O servidor não retornou o token de segurança da sessão. Tente novamente.');
+            auth.user=result.user;auth.csrf=result.csrf;
+            if(result.user?.usernameSetupRequired){
+             const chosen=prompt('Sua conta antiga precisa de um nome de usuário para concluir a migração. Escolha de 3 a 24 caracteres (letras, números, ponto, hífen ou sublinhado):');
+             if(chosen===null)throw new Error('Defina seu nome de usuário para continuar.');
+             const migrated=await api('/api/account/username',{method:'POST',body:JSON.stringify({username:chosen})});
+             auth.user=migrated.user;
+            }
+            if(expectedRole==='MEMBER'&&!userHasRole('MEMBER',auth.user))throw new Error('Esta identidade não tem vínculo com um membro.');
+            if(expectedRole==='ADMIN'&&!userHasRole('ADMIN',auth.user))throw new Error('Esta identidade não tem permissões administrativas.');
+            setIdentity();currentArea=expectedRole==='MEMBER'?'member':expectedRole==='ADMIN'?'admin':'public';applyNavigation();form.reset();
+            if(expectedRole==='MEMBER'){setPage('member-home');await loadMemberPortal();}else if(expectedRole==='ADMIN'){setPage('admin-home');await loadAdminData();}else setPage('home');
+            toast('Acesso autorizado.');
+           }catch(error){if(auth.user){try{await api('/api/logout',{method:'POST',body:'{}'});}catch{}auth={user:null,csrf:null};setIdentity();applyNavigation();}setFeedback(feedback,error.message,true);}
+          }
+          '''
+          replace_between("public/app.js", old_login_start, old_login_end, new_login, "login sem consulta de sessão duplicada")
+
+          # 1b) Não bloqueia o envio da candidatura aguardando duas consultas externas à API do jogo.
+          application_lookup_start = "  let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];"
+          application_lookup_end = "  const application={id:id(),"
+          application_lookup = "  let apiLookupStatus='PENDING',trophiesAtApplication=null,applicationTrophiesCapturedAt=null,verifiedNickname=null,playerStatsAtApplication=null,clubAtApplication=null,brawlersAtApplication=[];\n"
+          replace_between("server.mjs", application_lookup_start, application_lookup_end, application_lookup, "envio sem espera da API oficial")
+          replace_once("server.mjs", "  return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:", "  setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura:',fmtError(error))));\n  return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,message:", "enriquecimento de API em segundo plano")
+
+          # 2) Cria um registro de candidatura administrativa com trilha de aprovação explícita.
+          helper = r'''function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,ageRange,phone,brawler,motivation=''},user){
+            const createdAt=nowISO();
+            const actor=safeText(user?.name,80)||'Administração STAR PARK';
+            const stages=[
+              ['PENDING','Candidatura registrada pela administração com os dados fornecidos pelo jogador.'],
+              ['IN_REVIEW','Dados conferidos pela administração.'],
+              ['APPROVED','Candidatura aprovada pela administração no cadastro administrativo.'],
+              ['AWAITING_WHATSAPP','A administração confirmou que a entrada no WhatsApp já ocorreu.'],
+              ['ACTIVE','Membro ativado pela administração e vinculado à candidatura.'],
+            ];
+            return {
+              id:id(),displayName,gameNickname:safeText(gameNickname,40)||null,playerTag,ageRange,phone,
+              desiredBrawlerId:brawler?.id??null,desiredBrawlerKey:brawler?.key??null,desiredBrawlerName:brawler?.name??null,
+              motivation:safeText(motivation,500),status:'ACTIVE',apiLookupStatus:'PENDING',
+              trophiesAtApplication:null,applicationTrophiesCapturedAt:null,playerStatsAtApplication:null,clubAtApplication:null,brawlersAtApplication:[],
+              submittedAt:createdAt,createdAt,updatedAt:createdAt,privateNotes:[],
+              history:stages.map(([status,reason])=>({status,at:createdAt,by:actor,reason})),
+              reservationExpiresAt:null,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL,
+              createdByAdmin:true,createdBy:user?.id||null,privacyAcknowledgedAt:createdAt,privacyAcknowledgedBy:user?.id||null,
+            };
+          }
+
+          async function enrichApplicationApiData(applicationId,playerTag){
+            let profile;
+            try{profile=await fetchPlayer(playerTag);}
+            catch(error){
+              await mutate(()=>{
+                const application=store.applications.find(item=>item.id===applicationId&&cleanTag(item.playerTag)===cleanTag(playerTag));
+                if(!application)return;
+                application.apiLookupStatus='UNAVAILABLE';application.apiLookupError=safeText(fmtError(error),220);application.apiLookupCheckedAt=nowISO();
+              });
+              return;
+            }
+            await mutate(()=>{
+              const application=store.applications.find(item=>item.id===applicationId&&cleanTag(item.playerTag)===cleanTag(playerTag));
+              if(!application)return;
+              application.apiLookupStatus='OK';application.apiLookupError=null;application.apiLookupCheckedAt=profile.fetchedAt;
+              application.gameNickname=safeText(profile.player?.name,40)||application.gameNickname||null;
+              application.trophiesAtApplication=validNumber(profile.player?.trophies)?Number(profile.player.trophies):null;
+              application.applicationTrophiesCapturedAt=profile.fetchedAt;
+              application.playerStatsAtApplication=normalizePlayerStats(profile.player);
+              application.clubAtApplication=safeText(profile.player?.club?.name,80)||null;
+              application.brawlersAtApplication=normalizeOwnedBrawlers(profile.player?.brawlers).slice(0,12);
+              application.updatedAt=nowISO();
+            });
+          }
+
+          '''
+          replace_once("server.mjs", "async function captureBaseline(member){", helper + "async function captureBaseline(member){", "helper de candidatura administrativa")
+
+          admin_routes = r'''      const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
+                if(req.method==='POST'&&regularizeMember){
+                  checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
+                  const body=await bodyJSON(req,4000),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
+                  if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que os dados foram fornecidos pelo jogador e que ele foi informado sobre o uso dessas informações.');
+                  if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Informe uma faixa etária válida: 12-14, 15-17, 18-24 ou 25+.');
+                  if(!phone)throw httpError(400,'Informe um telefone válido com DDD e código do país ou um número brasileiro de 10 ou 11 dígitos.');
+                  const member=store.members.find(item=>item.id===regularizeMember[1]&&item.status==='ACTIVE'&&!item.hiddenAt);
+                  if(!member)throw httpError(404,'Membro ativo não encontrado.');
+                  if(memberAccountEligible(member,store.applications))throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
+                  const tag=cleanTag(member.playerTag),brawler=rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
+                  if(!tagIsValid(tag))throw httpError(400,'A tag atual do membro é inválida. Corrija a tag antes de regularizar a candidatura.');
+                  if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
+                  if(store.applications.some(item=>item.id!==member.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+                    throw httpError(409,'Já existe uma candidatura ativa para esta tag. Confira a fila de candidaturas antes de criar outra.');
+                  }
+                  const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,phone,brawler},user);
+                  await mutate(()=>{
+                    const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
+                    if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
+                    if(cleanTag(current.playerTag)!==tag||String(current.representedBrawlerKey||current.representedBrawlerId)!==String(member.representedBrawlerKey||member.representedBrawlerId))throw httpError(409,'A tag ou o Brawler representante mudou durante a regularização. Atualize a tela.');
+                    if(memberAccountEligible(current,store.applications))throw httpError(409,'A candidatura já foi regularizada por outra operação.');
+                    if(store.applications.some(item=>item.id!==current.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+                      throw httpError(409,'Já existe uma candidatura ativa para esta tag. Atualize a lista.');
+                    }
+                    store.applications.unshift(application);
+                    current.applicationId=application.id;
+                    current.applicationLinkedAt=nowISO();
+                    current.applicationLinkedBy=user.id;
+                    audit(user,'Candidatura administrativa vinculada a membro existente',`${current.displayName} • ${tag} • ${ageRange}`);
+                  });
+                  setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura regularizada:',fmtError(error))));
+                  return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
+                }
+
+                if(req.method==='POST'&&url.pathname==='/api/admin/members'){
+                  checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
+                  const body=await bodyJSON(req,10000);
+                  const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone),brawler=rosterEntry(body.brawlerId),motivation=safeText(body.motivation,500);
+                  if(!displayName||!tag||!ageRange||!phone||!brawler)throw httpError(400,'Preencha nome, tag, faixa etária, telefone e Brawler representante.');
+                  if(!tagIsValid(tag))throw httpError(400,'Tag inválida. Confira os caracteres permitidos.');
+                  if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida.');
+                  if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que o jogador forneceu os dados e foi informado sobre o uso dessas informações.');
+                  if(body.whatsappConfirmed!==true)throw httpError(400,'Confirme a entrada manual no WhatsApp antes de ativar.');
+                  const duplicateApplication=()=>store.applications.some(item=>!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'));
+                  if(duplicateApplication()||store.members.some(item=>cleanTag(item.playerTag)===tag&&item.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou um membro cadastrado para esta tag. Confira os registros antes de continuar.');
+                  if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler já está reservado ou representado. Escolha outro.');
+
+                  // O cadastro administrativo gera uma candidatura aprovada e ativa, com trilha completa.
+                  // A consulta externa da API fica fora do envio; o baseline será capturado pela sincronização normal.
+                  const application=makeAdminApprovedApplication({displayName,playerTag:tag,ageRange,phone,brawler,motivation},user);
+                  const memberId=id();
+                  const member={
+                    id:memberId,applicationId:application.id,displayName,gameNickname:null,playerTag:tag,
+                    representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,
+                    status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),
+                    publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},
+                    currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,
+                    baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',apiSyncError:null,playerStats:null,brawlers:[],recentBattles:[],
+                    trophyHistory:[],battleHistory:[],battleUsage:{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}}
+                  };
+                  await mutate(()=>{
+                    if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'O Brawler foi reservado ou representado durante o cadastro. Atualize a tela.');
+                    if(duplicateApplication()||store.members.some(item=>cleanTag(item.playerTag)===tag&&item.status==='ACTIVE'))throw httpError(409,'A tag foi cadastrada por outra operação. Atualize a lista.');
+                    store.applications.unshift(application);
+                    store.members.unshift(member);
+                    audit(user,'Membro e candidatura cadastrados pela administração',`${displayName} • ${tag} • ${brawler.name} • ${ageRange}`);
+                  });
+                  setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura administrativa:',fmtError(error))));
+                  return sendJSON(res,201,{ok:true,member:{id:member.id,displayName:member.displayName,baselineStatus:member.baselineStatus,applicationId:application.id},application:{id:application.id,status:application.status}});
+                }
+          '''
+          replace_between("server.mjs", "      if(req.method==='POST'&&url.pathname==='/api/admin/members'){", "      const transition=", admin_routes, "rotas de cadastro administrativo")
+
+          # 3) Redesenha o formulário de inclusão administrativa para coletar os mesmos dados essenciais da candidatura.
+          html = read("public/index.html")
+          form_start = '<form id="adminMemberForm"'
+          form_end = '</form>'
+          if html.count(form_start) != 1:
+              raise SystemExit("ERRO: formulário de cadastro administrativo não foi encontrado de forma única.")
+          left = html.index(form_start)
+          right = html.index(form_end, left) + len(form_end)
+          new_form = r'''<form id="adminMemberForm" class="form-card"><div class="form-card-head"><div><span class="kicker">CANDIDATURA REGISTRADA PELA EQUIPE</span><h3>Adicionar membro à House</h3></div></div><p class="form-caption">Este cadastro também cria uma candidatura vinculada, com aprovação administrativa registrada. Assim, a criação posterior da conta de membro reconhece a tag aprovada.</p><div class="form-grid"><label>Nome de exibição *<input name="displayName" required maxlength="40" autocomplete="nickname"></label><label>Tag do jogador *<input name="playerTag" required placeholder="#ABC123" maxlength="16" autocapitalize="characters"></label><label>Faixa etária *<select name="ageRange" required><option value="">Selecione</option><option value="12-14">12 a 14 anos</option><option value="15-17">15 a 17 anos</option><option value="18-24">18 a 24 anos</option><option value="25+">25 anos ou mais</option></select></label><label>Telefone de contato *<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="(11) 91234-5678"></label><label class="full-field">Brawler representante *<select name="brawlerId" id="adminBrawlerSelect" required></select></label><label class="full-field">Observação da candidatura <span>(opcional)</span><textarea name="motivation" rows="2" maxlength="500" placeholder="Informação complementar fornecida pelo jogador"></textarea></label></div><label class="check-row"><input type="checkbox" name="privacyAcknowledged" required><span>Confirmo que o jogador forneceu esses dados e foi informado sobre o uso das informações.</span></label><label class="check-row"><input type="checkbox" name="whatsappConfirmed" required><span>Confirmo que este jogador já entrou manualmente no grupo de WhatsApp.</span></label><button class="btn btn-yellow btn-block" type="submit">REGISTRAR CANDIDATURA E MEMBRO <b>↗</b></button><div class="form-feedback" id="memberCreateFeedback"></div><p class="form-caption">O registro é salvo sem aguardar a API externa. O baseline e as estatísticas serão capturados pela rotina normal de sincronização.</p></form>'''
+          write("public/index.html", html[:left] + new_form + html[right:])
+
+          # 3b) A galeria usa primeiro o snapshot local; o enriquecimento externo roda em segundo plano.
+          new_catalog_loader = r'''async function loadBrawlerCatalog(serverResult){
+           const serverItems=serverResult?.items||[];
+           if(serverItems.length){
+            roster=serverItems.map(item=>({...item,modelImageUrl:item.modelImageUrl||(item.id?`https://cdn.brawlify.com/brawlers/model/${item.id}.png`:null)}));
+            updateCatalogMeta(serverResult);
+           }else{
+            try{
+             const response=await fetch('./brawlers.json',{cache:'no-store'});
+             if(!response.ok)throw new Error('Snapshot local indisponível.');
+             const local=await response.json();
+             roster=Array.isArray(local)?local.map(item=>({...item,id:item.id||16000000+(item.releaseNumber||0),modelImageUrl:item.modelImageUrl||`https://cdn.brawlify.com/brawlers/model/${16000000+(item.releaseNumber||0)}.png`,imageUrl:null,imageUrl2:null,status:'AVAILABLE'})):[];
+             const supplementResponse=await fetch('./brawlers-supplement.json',{cache:'no-store'}).catch(()=>null);
+             const supplements=supplementResponse?.ok?await supplementResponse.json().catch(()=>[]):[];
+             if(Array.isArray(supplements))roster=[...roster,...supplements.map(item=>mapGameBrawler(item))];
+             updateCatalogMeta({count:roster.length,source:'local-fallback'});
+            }catch(error){roster=[];updateCatalogMeta({count:0,source:'unavailable',lastSyncError:error.message});}
+           }
+           void (async()=>{
+            try{
+             const live=await fetchLiveBrawlerCatalog(serverItems);
+             if(live.length<Math.max(100,serverItems.length-10))throw new Error('A fonte pública não confirmou uma lista completa; a lista local foi preservada.');
+             roster=live;
+             updateCatalogMeta({count:roster.length,source:'brawlapi-live',lastSuccessfulSync:new Date().toISOString(),apiConfigured:serverResult?.apiConfigured===true});
+             renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();renderHome();renderDirectory();renderRankings();renderStatistics();
+            }catch(error){
+             if(serverItems.length){roster=serverItems.map(item=>({...item,modelImageUrl:item.modelImageUrl||(item.id?`https://cdn.brawlify.com/brawlers/model/${item.id}.png`:null)}));updateCatalogMeta({...serverResult,source:serverResult?.source||'local-fallback',lastSyncError:error.message});}
+            }
+           })();
+          }
+          '''
+          replace_between("public/app.js", "async function loadBrawlerCatalog(serverResult){", "\nasync function loadPublic(){", new_catalog_loader, "catálogo sem bloquear a primeira renderização")
+
+          # 4) Renova por completo a página de Rankings. A página inicial mantém seu Top 5 original.
+          html = read("public/index.html")
+          rank_start = '<section class="page" id="page-rankings">'
+          rank_end = '</section>'
+          if html.count(rank_start) != 1:
+              raise SystemExit("ERRO: seção principal de Rankings não encontrada de forma única.")
+          left = html.index(rank_start)
+          right = html.index(rank_end, left) + len(rank_end)
+          new_rank_section = r'''<section class="page" id="page-rankings"><div class="page-intro"><div><span class="kicker">HALL DA FAMA</span><h1>O topo é <em>conquistado.</em></h1><p>Uma classificação completa da comunidade, com critérios claros e espaço para cada membro.</p></div><div class="round-stamp stamp-gold"><b>TOP</b><small>STAR<br>PARK</small></div></div><div class="rank-hub"><div class="rank-stage-head"><div class="rank-stage-copy"><span class="kicker" id="rankKicker">PONTUAÇÃO ATUAL</span><h2 id="rankTitle">Ranking de troféus</h2><p id="rankMethod">Todos os membros com perfil público são listados. Quem ainda não tem dados suficientes aparece como pendente, nunca com pontuação inventada.</p></div><div class="rank-stage-count"><strong id="rankCount">0</strong><span>ENTRADAS</span><small id="rankPopulation">Membros e Brawlers</small></div></div><div class="rank-controls"><label class="rank-search"><span aria-hidden="true">⌕</span><input id="rankSearch" type="search" placeholder="Buscar membro ou Brawler..." autocomplete="off" aria-label="Buscar no ranking"></label><label class="rank-page-size"><span>POR PÁGINA</span><select id="rankPageSize" aria-label="Quantidade por página"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label></div><div class="rank-tabs"><button class="rank-tab active" data-rank="trophies">🏆 Troféus</button><button class="rank-tab" data-rank="evolution">⚡ Evolução</button><button class="rank-tab" data-rank="usage">✦ Brawlers mais usados</button></div><div id="rankingContent" class="rank-content" aria-live="polite"><div class="empty-box"><b>O ranking começa com os membros.</b><p>Cadastre os jogadores para formar o primeiro pódio.</p></div></div><div id="rankPagination" class="rank-pagination" aria-live="polite"></div></div></section>'''
+          write("public/index.html", html[:left] + new_rank_section + html[right:])
+
+          # 5) Atualiza a renderização dos Rankings para usar a lista completa, incluindo perfis sem dados.
+          app = read("public/app.js")
+          replace_once("public/app.js", "let currentArea='public',currentPage='home',currentRank='trophies',toastTimer;", "let currentArea='public',currentPage='home',currentRank='trophies',rankingPage=0,toastTimer;", "estado de paginação dos rankings")
+          new_render_rankings = r'''function renderRankings(){
+           const query=($('#rankSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
+           const pageSize=Math.max(20,Math.min(100,Number($('#rankPageSize')?.value)||20));
+           let rows=[],title='',method='',kind='members';
+           if(currentRank==='trophies'){
+            title='Ranking de troféus';method='Todos os membros com perfil público aparecem. Perfis sem sincronização ficam identificados como pendentes, sem receber zero artificial.';
+            rows=members.map(member=>({...member,score:member.currentTrophies!==null&&member.currentTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))?Number(member.currentTrophies):null}));
+           }else if(currentRank==='evolution'){
+            title='Evolução desde a entrada';method='Troféus atuais menos o baseline capturado na entrada. Membros sem os dois valores continuam visíveis como dados pendentes.';
+            rows=members.map(member=>{const valid=member.currentTrophies!==null&&member.currentTrophies!==undefined&&member.baselineTrophies!==null&&member.baselineTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))&&Number.isFinite(Number(member.baselineTrophies));return {...member,score:valid?Number(member.currentTrophies)-Number(member.baselineTrophies):null};});
+           }else{
+            kind='brawlers';title='Brawlers mais utilizados';method='Ocorrências observadas nos battlelogs coletados pelo Star Park. Não representa um histórico vitalício de partidas.';
+            rows=(summary.usage||[]).map(item=>({...item,score:Number(item.count)||0}));
+           }
+           const searchable=item=>kind==='brawlers'?`${item.name||''}`:`${item.displayName||''} ${item.gameNickname||''} ${item.representedBrawlerName||''}`;
+           rows=rows.filter(item=>!query||searchable(item).toLocaleLowerCase('pt-BR').includes(query));
+           rows.sort((a,b)=>{if(a.score===null&&b.score===null)return String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');if(a.score===null)return 1;if(b.score===null)return -1;return b.score-a.score||String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');});
+           $('#rankTitle').textContent=title;$('#rankMethod').textContent=method;$('#rankKicker').textContent=currentRank==='usage'?'PARTIDAS OBSERVADAS':currentRank==='evolution'?'PROGRESSO INDIVIDUAL':'PONTUAÇÃO ATUAL';
+           $('#rankCount').textContent=fmt(rows.length);$('#rankPopulation').textContent=kind==='members'?`${fmt(members.length)} membros com perfil público`:`${fmt(rows.length)} Brawlers observados`;
+           const hasScore=item=>item.score!==null&&item.score!==undefined&&Number.isFinite(Number(item.score));
+           const ranked=rows.filter(hasScore),pending=rows.filter(item=>!hasScore(item));
+           const podium=ranked.slice(0,3),rest=[...ranked.slice(3),...pending];
+           const pageCount=Math.max(1,Math.ceil(rest.length/pageSize));rankingPage=Math.max(0,Math.min(rankingPage,pageCount-1));
+           const pageRows=rest.slice(rankingPage*pageSize,(rankingPage+1)*pageSize);
+           const artFor=item=>{const b=kind==='brawlers'?roster.find(candidate=>candidate.name===item.name):roster.find(candidate=>candidate.name===item.representedBrawlerName);return b?brawlerImageMarkup(b,'rank-art-image'):`<span class="rank-art-fallback">${esc(initials(item.displayName||item.name))}</span>`;};
+           const scoreFor=item=>!hasScore(item)?(currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas'):currentRank==='usage'?`${fmt(item.score)} partidas`:currentRank==='evolution'?`${item.score>=0?'+':''}${fmt(item.score)} troféus`:`${fmt(item.score)} troféus`;
+           if(!rows.length){$('#rankingContent').innerHTML='<div class="rank-empty"><span>♛</span><b>Nenhum resultado encontrado.</b><p>Altere a busca ou aguarde os primeiros dados válidos da comunidade.</p></div>';$('#rankPagination').innerHTML='';return;}
+           const displayPodium=[podium[1]?{item:podium[1],place:2}:null,podium[0]?{item:podium[0],place:1}:null,podium[2]?{item:podium[2],place:3}:null].filter(Boolean);
+           const podiumHtml=displayPodium.length?`<div class="rank-podium">${displayPodium.map(({item,place})=>`<article class="rank-podium-card" data-place="${place}"><div class="rank-podium-top"><span>${place===1?'CAMPEÃO':place===2?'2º LUGAR':'3º LUGAR'}</span><b>${place===1?'♛':place===2?'✦':'★'}</b></div><div class="rank-podium-art">${artFor(item)}</div><div class="rank-podium-name">${esc(item.displayName||item.name)}</div><div class="rank-podium-sub">${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</div><strong class="rank-podium-score">${scoreFor(item)}</strong></article>`).join('')}</div>`:'';
+           const standingsHtml=pageRows.length?`<section class="rank-standings"><div class="rank-standings-head"><div><span>CLASSIFICAÇÃO COMPLETA</span><small>${fmt(rows.length)} entradas nesta consulta</small></div><b>${currentRank==='usage'?'BRAWLERS':'MEMBROS'}</b></div><div class="rank-standings-list">${pageRows.map(item=>{const position=hasScore(item)?ranked.indexOf(item)+1:null;return `<article class="rank-entry"><span class="rank-entry-position">${position?String(position).padStart(2,'0'):'—'}</span><span class="rank-entry-art">${artFor(item)}</span><span class="rank-entry-person"><b>${esc(item.displayName||item.name)}</b><small>${esc(kind==='brawlers'?'Brawler observado':item.gameNickname||'Perfil da comunidade')}</small></span><span class="rank-entry-representative">${esc(kind==='brawlers'?'USO':item.representedBrawlerName||'Sem representante')}</span><strong class="rank-entry-score ${hasScore(item)?'':'is-pending'}">${scoreFor(item)}</strong></article>`;}).join('')}</div></section>`:'';
+           const pendingNote=pending.length?`<p class="rank-pending-note">${fmt(pending.length)} membro(s) permanecem visíveis, mas ainda não têm dados suficientes para receber uma posição numérica.</p>`:'';
+           $('#rankingContent').innerHTML=podiumHtml+standingsHtml+pendingNote;
+           $('#rankPagination').innerHTML=rest.length?`<span>Exibindo ${fmt(Math.min(rest.length,rankingPage*pageSize+1))}–${fmt(Math.min(rest.length,(rankingPage+1)*pageSize))} de ${fmt(rest.length)} fora do pódio</span><div><button type="button" data-rank-page="${Math.max(0,rankingPage-1)}" ${rankingPage===0?'disabled':''}>ANTERIOR</button><b>PÁGINA ${rankingPage+1} / ${pageCount}</b><button type="button" data-rank-page="${Math.min(pageCount-1,rankingPage+1)}" ${rankingPage>=pageCount-1?'disabled':''}>PRÓXIMA</button></div>`:'';
+          }
+          '''
+          replace_between("public/app.js", "function renderRankings(){", "\n$$('.rank-tab')", new_render_rankings, "renderização completa dos rankings")
+          old_tabs = "$$('.rank-tab').forEach(b=>b.addEventListener('click',()=>{$$('.rank-tab').forEach(x=>x.classList.toggle('active',x===b));currentRank=b.dataset.rank;renderRankings();}));"
+          new_tabs = r'''$$('.rank-tab').forEach(b=>b.addEventListener('click',()=>{$$('.rank-tab').forEach(x=>x.classList.toggle('active',x===b));currentRank=b.dataset.rank;rankingPage=0;$('#rankSearch').value='';renderRankings();}));
+          $('#rankSearch').addEventListener('input',()=>{rankingPage=0;renderRankings();});
+          $('#rankPageSize').addEventListener('change',()=>{rankingPage=0;renderRankings();});
+          $('#rankPagination').addEventListener('click',event=>{const button=event.target.closest('[data-rank-page]');if(!button||button.disabled)return;rankingPage=Number(button.dataset.rankPage)||0;renderRankings();});'''
+          replace_once("public/app.js", old_tabs, new_tabs, "eventos dos filtros e paginação de rankings")
+
+          # 6) Envia o formulário administrativo sem chamada síncrona à API externa e evita duplo envio.
+          old_submit = "$('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Membro cadastrado. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Membro adicionado à House.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}});\n"
+          new_submit = r'''$('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;button.disabled=true;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Candidatura registrada e aprovada pela administração. Membro ativo e vinculado à candidatura. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Candidatura e membro registrados.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}finally{button.disabled=false;}});
+          '''
+          replace_once("public/app.js", old_submit, new_submit, "envio do formulário administrativo")
+
+          # 7) Oferece regularização para membros criados antes da correção, sem inventar idade ou telefone.
+          new_member_block = r'''function renderAdminMembers(){const list=admin.members;$('#adminMemberList').innerHTML=list.length?list.map(m=>{const app=admin.applications.find(item=>item.id===m.applicationId);const decision=Array.isArray(app?.history)?app.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status)):null;const tagA=String(app?.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase(),tagM=String(m.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const linked=app?.status==='ACTIVE'&&decision?.status==='APPROVED'&&tagA===tagM;return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>#${esc(m.playerTag)} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(m.baselineStatus)} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(m.status)}</span>${linked?'':'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
+          $('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const ageRange=prompt('Faixa etária do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;await api(`/api/admin/members/${b.dataset.registerApplication}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast('Candidatura aprovada e vinculada ao membro.');}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason})});toast('Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+
+          '''
+          replace_between("public/app.js", "function renderAdminMembers(){", "function renderAdminBrawlers(){", new_member_block, "regularização de candidaturas de membros antigos")
+
+          # Identifica visualmente as candidaturas que foram registradas pela própria administração.
+          application_origin_old = r'''<small>#${esc(a.playerTag)} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small><small>API:'''
+          application_origin_new = r'''<small>#${esc(a.playerTag)} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API:'''
+          replace_once("public/app.js", application_origin_old, application_origin_new, "identificação de candidatura administrativa")
+
+          # 8) Acrescenta a identidade visual competitiva sem remover os estilos existentes.
+          css = read("public/styles.css")
+          css_marker = "/* STAR_PARK_RANKINGS_6_1_0 */"
+          if css_marker in css:
+              raise SystemExit("ERRO: estilos 6.1.0 já existem; o workflow não aplicará duplicatas.")
+          rank_css = r'''
+          .application-source-admin{display:inline-flex;align-items:center;margin:5px 0 2px;padding:4px 7px;border:1px solid #c9ddec;border-radius:6px;background:#eff7fc;color:#315d7c;font-size:7px;font-weight:1000;letter-spacing:.45px}
+          /* STAR_PARK_RANKINGS_6_1_0 */
+          .rank-hub{display:grid;gap:16px;min-width:0}
+          .rank-stage-head{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:clamp(18px,3vw,28px);border:2px solid #112744;border-radius:22px;background:radial-gradient(circle at 82% 12%,#396b9c88,transparent 33%),linear-gradient(125deg,#10223d 0%,#173b63 58%,#1c5072 100%);color:#fff;box-shadow:0 8px 22px #102b491c;overflow:hidden}
+          .rank-stage-copy{min-width:0}.rank-stage-copy .kicker{color:#9bdcf5}.rank-stage-copy h2{margin:7px 0 8px;color:#fff;font:400 clamp(25px,4vw,38px) 'Lilita One',sans-serif;letter-spacing:.2px}.rank-stage-copy p{max-width:690px;margin:0;color:#d3e5f2;font-size:11px;line-height:1.65}
+          .rank-stage-count{display:grid;justify-items:center;align-content:center;flex:none;min-width:105px;min-height:105px;padding:12px;border:1px solid #ffffff45;border-radius:20px;background:#ffffff12;backdrop-filter:blur(8px)}.rank-stage-count strong{color:#ffdc70;font:400 32px 'Lilita One',sans-serif}.rank-stage-count span{color:#fff;font-size:8px;font-weight:1000;letter-spacing:1.3px}.rank-stage-count small{margin-top:5px;color:#bad5e8;font-size:8px;text-align:center}
+          .rank-controls{display:flex;align-items:center;justify-content:space-between;gap:10px}.rank-search{display:flex;align-items:center;gap:9px;flex:1;max-width:560px;min-height:44px;padding:0 13px;border:1px solid #d8e4ee;border-radius:12px;background:#fff;box-shadow:0 3px 12px #173a5610}.rank-search>span{color:#7d9ab1;font-size:23px;line-height:1}.rank-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#173451;font:700 11px 'DM Sans',sans-serif}.rank-search input::placeholder{color:#9aabba}.rank-page-size{display:flex;align-items:center;gap:8px;color:#7890a5;font-size:8px;font-weight:1000;letter-spacing:.7px}.rank-page-size select{min-height:40px;padding:0 10px;border:1px solid #d8e4ee;border-radius:10px;background:#fff;color:#173451;font:800 10px 'DM Sans',sans-serif}
+          .rank-hub .rank-tabs{gap:8px;margin:0;padding:5px;border:1px solid #e0e9f0;border-radius:14px;background:#f3f7fa}.rank-hub .rank-tab{min-height:40px;border:1px solid transparent;border-radius:10px;background:transparent;color:#607b94;box-shadow:none;font-size:9px;padding:10px 15px;transition:background .18s ease,color .18s ease,transform .18s ease}.rank-hub .rank-tab:hover{transform:translateY(-1px);background:#fff;color:#173451}.rank-hub .rank-tab.active{border-color:#d7e6f0;background:#fff;color:#153757;box-shadow:0 3px 10px #13344d13}
+          .rank-content{display:grid;gap:17px;min-width:0}.rank-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:13px}.rank-podium-card{position:relative;display:grid;justify-items:center;min-width:0;min-height:230px;padding:15px 12px 17px;border:1px solid #dce7ef;border-radius:18px;background:linear-gradient(160deg,#fff 0%,#f4f8fc 100%);box-shadow:0 7px 18px #163b580c;overflow:hidden}.rank-podium-card:before{content:'';position:absolute;inset:0 0 auto;height:4px;background:#a7bfd1}.rank-podium-card[data-place="1"]{min-height:254px;border-color:#e8d29a;background:radial-gradient(circle at 50% 0%,#fff2c8,transparent 55%),linear-gradient(160deg,#fff 0%,#fff9e9 100%);box-shadow:0 12px 28px #c8952c1c}.rank-podium-card[data-place="1"]:before{background:linear-gradient(90deg,#d69a31,#ffe39b,#d69a31)}.rank-podium-card[data-place="2"]:before{background:#a9bdcc}.rank-podium-card[data-place="3"]:before{background:#bd8c68}.rank-podium-top{display:flex;align-items:center;justify-content:space-between;width:100%;color:#788fa4;font-size:8px;font-weight:1000;letter-spacing:1px}.rank-podium-card[data-place="1"] .rank-podium-top{color:#a66e16}.rank-podium-top b{font-size:18px;color:#d59a32}.rank-podium-art{display:grid;place-items:center;width:94px;height:94px;margin:10px 0 7px;border:1px solid #dbe7ef;border-radius:25px;background:linear-gradient(145deg,#e5f5ff,#fff);overflow:hidden}.rank-podium-card[data-place="1"] .rank-podium-art{width:112px;height:112px;border-color:#f0d99d;background:linear-gradient(145deg,#fff0bd,#fff)}.rank-art-image{width:100%;height:100%;object-fit:contain;object-position:center bottom;padding:5px;filter:drop-shadow(0 4px 4px #11263c35)}.rank-podium-art .brawler-character-fallback{font:400 24px 'Lilita One',sans-serif}.rank-art-fallback{display:grid;place-items:center;width:100%;height:100%;color:#183b5b;font:400 24px 'Lilita One',sans-serif}.rank-podium-name{max-width:100%;color:#173451;font:400 19px 'Lilita One',sans-serif;text-align:center;overflow-wrap:anywhere}.rank-podium-sub{max-width:100%;margin-top:3px;color:#7890a5;font-size:8px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-podium-score{margin-top:12px;padding:7px 11px;border:1px solid #dce7ef;border-radius:9px;background:#fff;color:#23496a;font:800 10px 'Space Grotesk',sans-serif}.rank-podium-card[data-place="1"] .rank-podium-score{border-color:#efdcae;background:#fff9e8;color:#9b6819}
+          .rank-standings{border:1px solid #e0e9f0;border-radius:17px;background:#fff;box-shadow:0 6px 18px #173a5609;overflow:hidden}.rank-standings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 17px;border-bottom:1px solid #e7eef3;background:#f7fafc}.rank-standings-head div{display:grid;gap:3px}.rank-standings-head div>span{color:#284967;font-size:9px;font-weight:1000;letter-spacing:1px}.rank-standings-head small{color:#91a2b1;font-size:8px}.rank-standings-head>b{color:#8ca0b1;font-size:8px;letter-spacing:1px}.rank-standings-list{display:grid}.rank-entry{display:grid;grid-template-columns:42px 42px minmax(110px,1fr) minmax(100px,180px) minmax(92px,140px);align-items:center;gap:11px;min-width:0;padding:10px 16px;border-bottom:1px solid #edf2f6;transition:background .15s ease}.rank-entry:last-child{border-bottom:0}.rank-entry:hover{background:#f5faff}.rank-entry-position{color:#55738d;font:400 17px 'Lilita One',sans-serif;text-align:center}.rank-entry-art{display:grid;place-items:center;width:40px;height:40px;border:1px solid #dce8ef;border-radius:12px;background:#edf6fb;overflow:hidden}.rank-entry-art .rank-art-image{padding:2px}.rank-entry-art .brawler-character-fallback{font-size:15px}.rank-entry-person{display:grid;gap:3px;min-width:0}.rank-entry-person b{color:#173451;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-person small{color:#8a9dad;font-size:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-representative{color:#657f96;font-size:8px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank-entry-score{justify-self:end;padding:7px 9px;border-radius:9px;background:#eff7fc;color:#1f5278;font:800 9px 'Space Grotesk',sans-serif;text-align:right;white-space:nowrap}.rank-entry-score.is-pending{background:#f1f3f5;color:#8b99a5;font:800 8px 'DM Sans',sans-serif}.rank-pending-note{margin:0;padding:10px 13px;border:1px dashed #d8e3eb;border-radius:11px;background:#f7fafc;color:#71879a;font-size:9px;line-height:1.5}.rank-empty{display:grid;justify-items:center;padding:35px 16px;border:1px dashed #cbdbe7;border-radius:16px;background:#f8fbfd;text-align:center}.rank-empty>span{color:#c08b34;font-size:34px}.rank-empty>b{margin-top:7px;color:#173451;font-size:13px}.rank-empty>p{margin:5px 0 0;color:#8297a9;font-size:9px}.rank-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 2px;color:#8a9eae;font-size:8px;font-weight:800}.rank-pagination>div{display:flex;align-items:center;gap:9px}.rank-pagination button{min-height:34px;padding:0 11px;border:1px solid #d6e3ec;border-radius:9px;background:#fff;color:#315570;font-size:8px;font-weight:1000}.rank-pagination button:disabled{opacity:.4;cursor:not-allowed}.rank-pagination b{color:#58758d;font-size:8px;letter-spacing:.4px}
+          @media(max-width:680px){.rank-stage-head{align-items:flex-start;padding:17px;gap:8px}.rank-stage-count{min-width:76px;min-height:78px;padding:8px;border-radius:14px}.rank-stage-count strong{font-size:25px}.rank-stage-count small{font-size:7px}.rank-stage-copy p{font-size:9px}.rank-podium{gap:7px}.rank-podium-card{min-height:196px;padding:10px 7px 12px;border-radius:14px}.rank-podium-card[data-place="1"]{min-height:215px}.rank-podium-art{width:70px;height:70px;margin:9px 0 6px;border-radius:18px}.rank-podium-card[data-place="1"] .rank-podium-art{width:84px;height:84px}.rank-podium-name{font-size:15px}.rank-podium-sub{font-size:7px}.rank-podium-score{padding:6px 7px;font-size:8px}.rank-controls{align-items:stretch;flex-direction:column}.rank-search{max-width:none}.rank-page-size{justify-content:flex-end}.rank-entry{grid-template-columns:28px 36px minmax(0,1fr) minmax(72px,auto);gap:7px;padding:9px}.rank-entry-art{width:34px;height:34px;border-radius:10px}.rank-entry-representative{display:none}.rank-entry-score{font-size:8px;padding:6px 7px}.rank-standings-head{padding:12px}.rank-pagination{align-items:flex-start;flex-direction:column}.rank-pagination>div{width:100%;justify-content:space-between}}
+          @media(max-width:390px){.rank-podium-card{min-height:180px;padding:9px 5px}.rank-podium-card[data-place="1"]{min-height:196px}.rank-podium-art{width:60px;height:60px}.rank-podium-card[data-place="1"] .rank-podium-art{width:72px;height:72px}.rank-podium-name{font-size:13px}.rank-podium-score{font-size:7px}.rank-entry-person b{font-size:9px}}
+          '''
+          write("public/styles.css", css.rstrip() + "\n\n" + rank_css.strip("\n") + "\n")
+
+          # 9) Testes de regressão: regras de elegibilidade, formulário e separação Top 5 / ranking completo.
+          domain_test = r'''import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import {applicationWasApproved, memberAccountEligible} from '../lib/star-park-domain.mjs';
+
+          const approvedApplication={
+            id:'application-1',status:'ACTIVE',playerTag:'#PYLQG',
+            history:[
+              {status:'PENDING'},
+              {status:'IN_REVIEW'},
+              {status:'APPROVED'},
+              {status:'AWAITING_WHATSAPP'},
+              {status:'ACTIVE'},
+            ],
+          };
+          const activeMember={id:'member-1',status:'ACTIVE',applicationId:'application-1',playerTag:'PYLQG'};
+
+          test('candidatura administrativa ativa com aprovação explícita libera elegibilidade de conta',()=>{
+            assert.equal(applicationWasApproved(approvedApplication),true);
+            assert.equal(memberAccountEligible(activeMember,[approvedApplication]),true);
+          });
+
+          test('membro sem candidatura vinculada não pode solicitar conta',()=>{
+            assert.equal(memberAccountEligible({...activeMember,applicationId:null},[approvedApplication]),false);
+          });
+
+          test('tag diferente da candidatura não libera conta',()=>{
+            assert.equal(memberAccountEligible({...activeMember,playerTag:'QRGPL'},[approvedApplication]),false);
+          });
+
+          test('candidatura rejeitada não libera conta mesmo com histórico anterior de aprovação',()=>{
+            const rejected={...approvedApplication,history:[...approvedApplication.history,{status:'REJECTED'}]};
+            assert.equal(applicationWasApproved(rejected),false);
+            assert.equal(memberAccountEligible(activeMember,[rejected]),false);
+          });
+          '''
+          test_path=ROOT/"tests/star-park-domain-6-1-0.test.mjs"
+          if test_path.exists():
+              raise SystemExit("ERRO: teste de regressão 6.1.0 já existe. Atualização interrompida para evitar sobrescrita.")
+          write("tests/star-park-domain-6-1-0.test.mjs", __import__("textwrap").dedent(domain_test).lstrip())
+
+          release_test = r'''import test from 'node:test';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs/promises';
+
+          const read=path=>fs.readFile(new URL(path,import.meta.url),'utf8');
+
+          test('Rankings usam a lista completa de membros e a página inicial conserva o Top 5',async()=>{
+            const app=await read('../public/app.js');
+            const html=await read('../public/index.html');
+            assert.match(app,/rows=members\.map\(member=>/);
+            assert.match(app,/top\.slice\(0,5\)/);
+            assert.match(html,/id="rankSearch"/);
+            assert.match(html,/id="rankPagination"/);
+            assert.match(app,/rankPageSize/);
+            assert.match(app,/CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO/);
+            const login=app.slice(app.indexOf('async function login('),app.indexOf("\n$('#memberLoginForm')"));
+            assert.match(login,/auth\.csrf=result\.csrf/);
+            assert.doesNotMatch(login,/api\('\/api\/session'\)/);
+            const loader=app.slice(app.indexOf('async function loadBrawlerCatalog'),app.indexOf("\nasync function loadPublic()"));
+            assert.match(loader,/void \(async\(\)=>/);
+          });
+
+          test('cadastro administrativo pede faixa etária, telefone e confirmação de privacidade',async()=>{
+            const html=await read('../public/index.html');
+            assert.match(html,/<form id="adminMemberForm"[\s\S]*?name="ageRange"[\s\S]*?name="phone"/);
+            assert.match(html,/name="privacyAcknowledged"/);
+            assert.match(html,/name="whatsappConfirmed"/);
+          });
+
+          test('cadastro administrativo cria e vincula o registro de candidatura aprovado',async()=>{
+            const server=await read('../server.mjs');
+            assert.match(server,/function makeAdminApprovedApplication\(/);
+            assert.match(server,/applicationId:application\.id/);
+            assert.match(server,/store\.applications\.unshift\(application\)/);
+            assert.match(server,/register-application/);
+            assert.match(server,/\['APPROVED'/);
+            const application=server.slice(server.indexOf("if(req.method==='POST'&&url.pathname==='/api/applications')"),server.indexOf("if(req.method==='POST'&&url.pathname==='/api/login')"));
+            assert.doesNotMatch(application,/await fetchPlayer\(tag\)/);
+            assert.match(application,/setImmediate\(\(\)=>enrichApplicationApiData/);
+            assert.match(server,/async function enrichApplicationApiData\(/);
+          });
+          '''
+          test_path=ROOT/"tests/star-park-6-1-0.test.mjs"
+          if test_path.exists():
+              raise SystemExit("ERRO: teste de release 6.1.0 já existe. Atualização interrompida para evitar sobrescrita.")
+          write("tests/star-park-6-1-0.test.mjs", __import__("textwrap").dedent(release_test).lstrip())
+
+          # Verificações estruturais rápidas antes de entregar o controle ao npm test.
+          for rel in ["server.mjs","public/app.js","public/index.html","public/styles.css","package.json"]:
+              data=read(rel)
+              if not data.strip():
+                  raise SystemExit(f"ERRO: {rel} ficou vazio após a atualização.")
+          if "applicationId:application.id" not in read("server.mjs"):
+              raise SystemExit("ERRO: vínculo candidatura/membro não foi gravado.")
+          if 'name="ageRange"' not in read("public/index.html") or 'name="phone"' not in read("public/index.html"):
+              raise SystemExit("ERRO: campos de idade e telefone ausentes do formulário administrativo.")
+          print("Atualização 6.1.0 aplicada. Iniciando validação de sintaxe e testes.")
+          PY
+
+      - name: Validar sintaxe, testes e whitespace
+        run: |
+          node --check server.mjs
+          node --check public/app.js
+          npm test
+          git diff --check
+
+      - name: Registrar atualização no GitHub
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json server.mjs public/app.js public/index.html public/styles.css tests/star-park-domain-6-1-0.test.mjs tests/star-park-6-1-0.test.mjs
+          if git diff --cached --quiet; then
+            echo "Nenhuma alteração foi preparada. O workflow não fará commit vazio."
+            exit 1
+          fi
+          git commit -m "STAR PARK 6.1.0: rankings completos e candidaturas administrativas"
+          git push origin HEAD:main

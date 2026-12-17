@@ -1,4 +1,13 @@
-# STAR PARK 7.3.2
+# STAR PARK 7.4.0
+
+## Firestore Gateway poderoso (7.4.0)
+
+- **Cofre de inicialização** (`lib/vault.mjs`): cópia completa e íntegra dos dados no disco do servidor (`STAR_PARK_DATA_DIR`), duas cópias boas, escrita atômica. No boot, o servidor pergunta só a revisão ao Firestore: igual à do cofre, abre com ~1 leitura; diferente, carrega em ondas dentro do orçamento por deploy (`STAR_PARK_DEPLOY_READ_BUDGET`, padrão 2000 leituras).
+- **Importante:** sem volume persistente montado em `STAR_PARK_DATA_DIR` (Railway), o cofre pode sumir num redeploy em container novo. Nesse caso o boot faz a carga completa uma vez, avisa no painel e reconstrói o cofre. Para o deploy típico abrir com ~1 leitura, monte um volume persistente nesse diretório.
+- **Modo sobrevivência:** se o banco parar, o site continua funcionando pelo cofre com contagem regressiva automática de **12 horas** (tempo de funcionamento sem o banco, não é contagem de cota). Escrita vai para fila persistente e é entregue na volta; ao fim da carga, manutenção elegante para o visitante e retomada automática quando o banco voltar.
+- **Contador verdadeiro:** não zera no deploy, só conta após confirmação, com origem etiquetada, histórico de 30 dias, alertas e previsão no painel admin **Cota e Gateway** (`/api/admin/gateway`). `/api/health` público é enxuto (ok, versão, status).
+- **Sessões sobrevivem a deploy** (guardadas no cofre, sem senha). Membro novo tem baseline capturada automaticamente. Trava de atualização conta deploys do dia e avisa a partir do terceiro.
+- **Workflows antigos arquivados** em `docs/workflows-arquivados/` (25 arquivos): nenhum workflow ativo é necessário para o site funcionar; atualizações seguem o formato arquivo único → um commit → um PR → um deploy aprovado.
 
 Plataforma comunitária independente para organizar a House STAR PARK de Brawl Stars. Não é produto oficial, não possui vínculo, patrocínio nem aprovação da Supercell.
 
