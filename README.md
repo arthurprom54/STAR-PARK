@@ -1,4 +1,11 @@
-# STAR PARK 7.5.6
+# STAR PARK 7.6.0
+
+## Jornal revogado, Replay continua (7.6.0)
+
+- O Jornal da Arena saiu da plataforma: sem cartão na home, sem página pública, sem editor admin e sem compartilhamento do Jornal. Link antigo cai numa página limpa: “O Jornal saiu do site; seu Replay continua.”
+- `/api/public/journal` e `/api/admin/journal` respondem 410 (encerrado). `/api/member/journal` (Meu Replay) e a Temporada continuam no mesmo palco.
+- O Replay não herda mais a trilha da última edição do Jornal: sem promessa de som e sem depender dos dados arquivados.
+- As edições NÃO são apagadas nesta versão: `weeklyJournal` e o espelho `settings.journalIssues` ficam guardados para backup/reversão. Limpar dados e código morto é etapa separada, depois de provado em produção.
 
 ## Prévia que não mente (7.5.6)
 

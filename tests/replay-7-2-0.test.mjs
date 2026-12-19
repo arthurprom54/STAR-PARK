@@ -100,7 +100,7 @@ test('7.2.0 perfil carta de atleta sem dado privado', async () => {
   }
 });
 
-test('7.2.0 entrada Jornal e Meu Replay restaura composicao aprovada em cartao', async () => {
+test('7.6.0 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jornal', async () => {
   const [css, sp7css, js] = await Promise.all([
     read('public/replay-7-2.css'),
     read('public/starpark-7.css'),
@@ -108,8 +108,8 @@ test('7.2.0 entrada Jornal e Meu Replay restaura composicao aprovada em cartao',
   ]);
   assert.doesNotMatch(sp7css, /min-height:640px/);
   assert.doesNotMatch(sp7css, /min-height:430px/);
-  assert.match(js, /STAR PARK APRESENTA/);
-  assert.match(js, /JORNAL<br><span>STAR PARK<\/span>/);
+  assert.match(js, /SEU<br><span>REPLAY<\/span>/);
+  assert.doesNotMatch(js, /sp7-home-journal|JORNAL<br><span>STAR PARK<\/span>/);
   assert.match(css, /\.sp7-replay-entry\{grid-template-columns:minmax\(0,1\.08fr\) minmax\(330px,\.92fr\);[\s\S]*min-height:468px/);
   assert.match(css, /\.sp7-entry-copy h2\{font-size:clamp\(54px,4\.7vw,66px\)/);
   assert.match(css, /\.sp7-entry-copy h2 br\{display:block\}/);
@@ -125,8 +125,8 @@ test('7.2.0 entrada Jornal e Meu Replay restaura composicao aprovada em cartao',
 
 test('7.2.0 index carrega replay com cache 7.2.0', async () => {
   const html = await read('public/index.html');
-  assert.match(html, /replay-7-2\.css\?v=7\.5\.6/);
-  assert.match(html, /replay-7-2\.js\?v=7\.5\.6/);
-  assert.match(html, /app\.js\?v=7\.5\.6/);
+  assert.match(html, /replay-7-2\.css\?v=7\.6\.0/);
+  assert.match(html, /replay-7-2\.js\?v=7\.6\.0/);
+  assert.match(html, /app\.js\?v=7\.6\.0/);
   assert.doesNotMatch(html, /\?v=7\.1\.1/);
 });

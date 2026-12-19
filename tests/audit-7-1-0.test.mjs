@@ -39,16 +39,17 @@ test('auditoria: perfil e clubes públicos usam allowlist sanitizada', async () 
   for (const forbidden of ['phone', 'ageRange', 'playerTag', 'member.tag']) assert.ok(!publicClub.includes(forbidden), forbidden);
 });
 
-test('auditoria: Jornal novo substitui editor de linhas e cache do index é 7.2.0 (pacote/sw ficam com o pai)', async () => {
+test('auditoria 7.6.0: Jornal revogado, palco fica só para o Replay e cache é 7.6.0', async () => {
   const [html, sp7, sw, pkg] = await Promise.all([
     read('public/index.html'), read('public/starpark-7.js'), read('public/sw.js'), read('package.json'),
   ]);
   assert.match(sp7, /StarParkJournalReplay\.mount/);
-  assert.match(sp7, /StarParkJournalReplay\.mountEditor/);
+  assert.doesNotMatch(sp7, /mountEditor|api\/admin\/journal|api\/public\/journal/);
+  assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
   assert.match(sp7, /member-journal/);
   assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
-  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.5\.6/);
-  assert.match(html, /app\.js\?v=7\.5\.6/);
-  assert.match(sw, /7\.5\.6/);
-  assert.equal(JSON.parse(pkg).version, '7.5.6');
+  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.0/);
+  assert.match(html, /app\.js\?v=7\.6\.0/);
+  assert.match(sw, /7\.6\.0/);
+  assert.equal(JSON.parse(pkg).version, '7.6.0');
 });

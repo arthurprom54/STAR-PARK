@@ -22,10 +22,10 @@ test('7.2.2 cadeia de arte única: corpo inteiro, retrato sem borda, com borda, 
   assert.match(journal, /corpo inteiro quebrado cai para o retrato real/);
   assert.match(journal, /data-fallbacks/);
   assert.doesNotMatch(journal, /img\.addEventListener\('error', function \(\) \{ img\.remove\(\); \}/);
-  // entrada do Jornal e Meu Replay com protagonista sempre visível
-  assert.match(sp7, /findBrawler\('Brock'\)\|\|state\.brawlers\.find\(item=>artCandidates\(item\)\.length\)/);
-  assert.match(sp7, /setEntryArt\(img,hero/);
-  assert.match(sp7, /setEntryArt\(memberImg,rep/);
+  // 7.6.0: entrada do Jornal saiu; Meu Replay mantém protagonista com reserva
+  assert.doesNotMatch(sp7, /sp7-home-journal/);
+  assert.match(sp7, /populateMemberEntryArt/);
+  assert.match(sp7, /findBrawler\(repName\)\|\|state\.brawlers\.find\(item=>artCandidates\(item\)\.length\)/);
 });
 
 test('7.2.2 suplemento sem ID inventado e ordem única 1 a 111', async () => {

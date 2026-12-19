@@ -13,10 +13,10 @@ import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
-import {buildWeeklyJournal, buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, validateJournalIssue, parseJournalSoundtrack, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.5.6';
+const APP_VERSION = '7.6.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -962,88 +962,6 @@ function mirrorJournalToSettings(){
   store.settings={...store.settings,journalIssues:kept};
 }
 function journalSeasonState(){return getSeasonState(store);}
-function journalArchiveSummary(){
-  reconcileJournalStore();
-  return (store.weeklyJournal||[])
-    .filter(issue=>issue&&issue.status==='PUBLISHED')
-    .map(issue=>sanitizeJournalIssue(issue))
-    .filter(Boolean)
-    .sort((a,b)=>String(b.publishedAt||b.updatedAt||'').localeCompare(String(a.publishedAt||a.updatedAt||'')))
-    .map(issue=>({id:issue.id,schemaVersion:issue.schemaVersion,type:issue.type,status:issue.status,statusLabel:translateStatus(issue.status),title:issue.title,subtitle:issue.subtitle,periodStart:issue.periodStart,periodEnd:issue.periodEnd,heroBrawlerId:issue.heroBrawlerId,heroBrawler:issue.heroBrawler,publishedAt:issue.publishedAt,updatedAt:issue.updatedAt,chapterCount:issue.chapters.length,legacy:Boolean(issue.receipt?.legacy),soundtrack:issue.soundtrack||null}));
-}
-function latestPublishedSchema2Journal(){
-  reconcileJournalStore();
-  const published=(store.weeklyJournal||[])
-    .filter(issue=>issue&&issue.status==='PUBLISHED'&&Number(issue.schemaVersion)===2&&Array.isArray(issue.chapters))
-    .slice()
-    .sort((a,b)=>String(b.publishedAt||b.updatedAt||'').localeCompare(String(a.publishedAt||a.updatedAt||'')))[0]||null;
-  return published?sanitizeJournalIssue(published):null;
-}
-function liveGeneratedJournal(editorial=null){
-  return sanitizeJournalIssue(buildWeeklyJournal(store,roster,{now:nowISO(),status:'GENERATED',editorial:editorial||undefined}));
-}
-function journalEditorialFromBody(body){
-  const source=isPlainObject(body?.editorial)?body.editorial:body;
-  const rejectBarLines=(value,label)=>{
-    const check=(item)=>{
-      if(typeof item==='string'&&(item.includes('|')||/[\r\n]/.test(item)))throw httpError(400,`O campo ${label} não aceita linhas com barra. Edite um capítulo por vez, sem separar valores com barra.`);
-      if(Array.isArray(item))item.forEach(check);
-      else if(isPlainObject(item))Object.values(item).forEach(check);
-    };
-    check(value);
-  };
-  const editorial={
-    title:source?.title===undefined?null:safeText(source.title,120)||null,
-    subtitle:source?.subtitle===undefined?null:safeText(source.subtitle,200),
-    periodStart:source?.periodStart===undefined?null:safeText(source.periodStart,10)||null,
-    periodEnd:source?.periodEnd===undefined?null:safeText(source.periodEnd,10)||null,
-    heroBrawlerId:source?.heroBrawlerId===undefined?null:source.heroBrawlerId,
-    chapterOrder:Array.isArray(source?.chapterOrder)?source.chapterOrder.slice(0,30).map(value=>safeText(value,80)).filter(Boolean):[],
-    hiddenChapterIds:Array.isArray(source?.hiddenChapterIds)?source.hiddenChapterIds.slice(0,30).map(value=>safeText(value,80)).filter(Boolean):[],
-    customTitles:isPlainObject(source?.customTitles)?Object.fromEntries(Object.entries(source.customTitles).slice(0,30).map(([key,value])=>[safeText(key,80),safeText(value,140)]).filter(([key,value])=>key&&value)):{},
-    customDescriptions:isPlainObject(source?.customDescriptions)?Object.fromEntries(Object.entries(source.customDescriptions).slice(0,30).map(([key,value])=>[safeText(key,80),safeText(value,600)]).filter(([key,value])=>key&&value)):{},
-  };
-  if(Array.isArray(body?.chapters)){
-    const shaped=body.chapters.filter(isPlainObject).slice(0,30);
-    if(!editorial.chapterOrder.length)editorial.chapterOrder=shaped.map(chapter=>safeText(chapter.id,80)).filter(Boolean);
-    if(!editorial.hiddenChapterIds.length)editorial.hiddenChapterIds=shaped.filter(chapter=>chapter.enabled===false||chapter.hidden===true).map(chapter=>safeText(chapter.id,80)).filter(Boolean);
-    for(const chapter of shaped){
-      const chapterId=safeText(chapter.id,80);
-      if(!chapterId)continue;
-      if(editorial.customTitles[chapterId]===undefined&&safeText(chapter.title,140))editorial.customTitles[chapterId]=safeText(chapter.title,140);
-      if(editorial.customDescriptions[chapterId]===undefined&&safeText(chapter.description,600))editorial.customDescriptions[chapterId]=safeText(chapter.description,600);
-    }
-  }
-  if(editorial.heroBrawlerId===null||editorial.heroBrawlerId===undefined){
-    editorial.heroBrawlerId=body?.heroBrawlerId??body?.heroBrawler?.id??body?.heroBrawler?.name??null;
-  }
-  if(!editorial.title&&body?.title)editorial.title=safeText(body.title,120)||null;
-  if(editorial.subtitle===null&&body?.subtitle!==undefined)editorial.subtitle=safeText(body.subtitle,200);
-  if(!editorial.periodStart&&body?.periodStart)editorial.periodStart=safeText(body.periodStart,10)||null;
-  if(!editorial.periodEnd&&body?.periodEnd)editorial.periodEnd=safeText(body.periodEnd,10)||null;
-  rejectBarLines([editorial.title,editorial.subtitle,editorial.chapterOrder,editorial.hiddenChapterIds,editorial.customTitles,editorial.customDescriptions],'editorial');
-  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
-  for(const [label,value] of [['início do período',editorial.periodStart],['fim do período',editorial.periodEnd]]){
-    if(value!==null&&(!datePattern.test(value)||Number.isNaN(Date.parse(`${value}T00:00:00Z`))||new Date(Date.parse(`${value}T00:00:00Z`)).toISOString().slice(0,10)!==value))throw httpError(400,`Informe uma data válida para o ${label}.`);
-  }
-  if(editorial.periodStart&&editorial.periodEnd){
-    if(editorial.periodStart>editorial.periodEnd)throw httpError(400,'O início do período não pode ser depois do fim.');
-    const days=(Date.parse(editorial.periodEnd)-Date.parse(editorial.periodStart))/86400000+1;
-    if(days>92)throw httpError(400,'O período da edição pode ter no máximo 92 dias.');
-  }
-  const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10);
-  if(editorial.periodEnd&&editorial.periodEnd>tomorrow)throw httpError(400,'O fim do período não pode estar no futuro.');
-  if(editorial.heroBrawlerId!==null&&editorial.heroBrawlerId!==''&&!rosterEntry(editorial.heroBrawlerId))throw httpError(400,'Brawler de capa não encontrado no catálogo.');
-  if(editorial.heroBrawlerId==='')editorial.heroBrawlerId=null;
-  // Música da edição: só link do YouTube aceito, ID seguro e URL canônica.
-  // Sem campo ou com link vazio, a edição fica sem música (edições antigas
-  // continuam válidas). Link inválido é rejeitado aqui, antes de salvar.
-  const soundtrackInput=source?.soundtrack??body?.soundtrack;
-  const parsedSoundtrack=parseJournalSoundtrack(soundtrackInput??null);
-  if(parsedSoundtrack.error)throw httpError(400,parsedSoundtrack.error);
-  editorial.soundtrack=parsedSoundtrack.soundtrack;
-  return editorial;
-}
 function isPlainObject(value){return Boolean(value)&&typeof value==='object'&&!Array.isArray(value);}
 
 function publicMember(m){const settings=m.publicProfileSettings||{};const publicEvolution=store.settings.showEvolution&&settings.showEvolution!==false;return {id:m.id,displayName:cleanDisplayName(m.displayName,60),gameNickname:store.settings.showNickname&&settings.showNickname!==false?(cleanDisplayName(m.gameNickname,60)||null):null,playerTag:store.settings.showTag&&settings.showTag?m.playerTag:null,representedBrawlerName:m.representedBrawlerName?cleanDisplayName(m.representedBrawlerName,80):null,currentTrophies:m.currentTrophies,baselineTrophies:publicEvolution?m.baselineTrophies:null,trophyHistory:publicEvolution?(m.trophyHistory||[]).filter(item=>item.trophies!==null&&item.trophies!==undefined&&Number.isFinite(Number(item.trophies))).slice(-60):null,baselineStatus:m.baselineStatus,baselineStatusLabel:translateStatus(m.baselineStatus),joinedAt:m.joinedAt,lastSyncedAt:m.currentTrophiesCapturedAt,apiSyncStatus:m.apiSyncStatus||'PENDING',apiSyncStatusLabel:translateStatus(m.apiSyncStatus||'PENDING'),avatar:m.avatar||null,profileTheme:settings.public!==false?(m.profileTheme||'blue'):null,profileTitle:settings.public!==false?(m.profileTitle||null):null,bio:settings.public!==false?(m.bio||null):null,highestTrophies:validNumber(m.highestTrophies??m.playerStats?.highestTrophies)?Number(m.highestTrophies??m.playerStats?.highestTrophies):null,victories3v3:validNumber(m.victories3v3??m.trioVictories??m.playerStats?.victories3v3??m.playerStats?.['3vs3Victories'])?Number(m.victories3v3??m.trioVictories??m.playerStats?.victories3v3??m.playerStats?.['3vs3Victories']):null,victoriesSolo:validNumber(m.soloVictories??m.playerStats?.soloVictories)?Number(m.soloVictories??m.playerStats?.soloVictories):null,victoriesDuo:validNumber(m.duoVictories??m.playerStats?.duoVictories)?Number(m.duoVictories??m.playerStats?.duoVictories):null,brawlerCount:Array.isArray(m.brawlers)?m.brawlers.length:null,topBrawlers:normalizeOwnedBrawlers(m.brawlers).sort((a,b)=>(b.trophies||0)-(a.trophies||0)).slice(0,8)};}
@@ -1230,25 +1148,11 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&url.pathname==='/api/health')return sendJSON(res,200,{ok:true,appVersion:APP_VERSION,status:chargeEnded()?'maintenance':survival?'survival':'online'});
     if(req.method==='GET'&&url.pathname==='/api/brawlers')return sendJSON(res,200,{items:roster.map(b=>({...b,rarity:translateRarity(b.rarity),class:translateClass(b.class),status:brawlerState(b.key),statusLabel:translateStatus(brawlerState(b.key)),representative:memberForBrawler(b.key)?cleanDisplayName(memberForBrawler(b.key).displayName,60):null})),count:roster.length,source:rosterSource,lastSuccessfulSync,apiConfigured:API_TOKEN_VALID,catalogApiUrl:'https://api.brawlapi.com/v1/brawlers',lastSyncError});
 
-    if(req.method==='GET'&&url.pathname==='/api/public/journal'){
-      const archive=journalArchiveSummary();
-      const season=journalSeasonState();
-      const requestedId=safeText(url.searchParams.get('id'),100);
-      if(requestedId){
-        reconcileJournalStore();
-        const found=(store.weeklyJournal||[]).find(issue=>issue&&String(issue.id)===requestedId&&issue.status==='PUBLISHED');
-        if(!found)throw httpError(404,'Edição publicada não encontrada no arquivo do Jornal.');
-        const issue=sanitizeJournalIssue(found);
-        return sendJSON(res,200,{issue,available:Boolean(issue?.chapters?.length),archive,season});
-      }
-      // Edição schema 2 publicada é congelada. Sem ela (só edição antiga ou
-      // nenhuma), o Jornal novo aparece gerado ao vivo, sem republicar nada.
-      const published=latestPublishedSchema2Journal();
-      if(!published&&store.settings?.journalSuppressedAt){
-        return sendJSON(res,200,{issue:null,available:false,generated:false,suppressed:true,archive,season});
-      }
-      const issue=published||liveGeneratedJournal();
-      return sendJSON(res,200,{issue,available:Boolean(issue?.chapters?.length),generated:!published,archive,season});
+    // 7.6.0: Jornal revogado da plataforma (opção 2, arquivo antes). As
+    // edições seguem guardadas em weeklyJournal/settings.journalIssues para
+    // backup/reversão; nenhuma rota pública ou admin do Jornal responde mais.
+    if(url.pathname==='/api/public/journal'||url.pathname==='/api/admin/journal'||/^\/api\/admin\/journal\/[^/]+$/.test(url.pathname)){
+      return sendJSON(res,410,{ok:false,retired:true,error:'O Jornal saiu do site; seu Replay continua.'});
     }
     if(req.method==='GET'&&url.pathname==='/api/application-status'){
       rateLimit(req,'application-status',12,15*60*1000);
@@ -1371,11 +1275,12 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       requirePermission(user,'member.self');
       const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE'&&!m.hiddenAt);
       if(!member)throw httpError(404,'Perfil de membro não encontrado.');
-      const latestSoundtrack=latestPublishedSchema2Journal()?.soundtrack||null;
-      const personal=sanitizeJournalIssue(buildPersonalJournal(member,{store,roster,now:nowISO(),soundtrack:latestSoundtrack}));
+      // 7.6.0: Replay não herda mais a trilha da edição do Jornal revogado;
+      // sem promessa de som, sem depender dos dados arquivados.
+      const personal=sanitizeJournalIssue(buildPersonalJournal(member,{store,roster,now:nowISO(),soundtrack:null}));
       const season=journalSeasonState();
       const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()})):null;
-      return sendJSON(res,200,{issue:personal,personal,available:Boolean(personal?.chapters?.length),season,seasonIssue,soundtrackFromLatestPublished:Boolean(latestSoundtrack)});
+      return sendJSON(res,200,{issue:personal,personal,available:Boolean(personal?.chapters?.length),season,seasonIssue,soundtrackFromLatestPublished:false});
     }
     if(req.method==='POST'&&url.pathname==='/api/member/representative'){
       checkCsrf(req);requirePermission(user,'member.self');
@@ -1388,83 +1293,6 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
     if(req.method==='POST'&&url.pathname==='/api/member/event-registration/cancel'){checkCsrf(req);requirePermission(user,'member.self');const body=await bodyJSON(req);const event=store.events.find(e=>e.id===body.eventId&&e.status==='PUBLISHED');if(!event)throw httpError(404,'Evento nao encontrado.');await mutate(()=>{event.registrations=Array.isArray(event.registrations)?event.registrations:[];event.registrations=event.registrations.filter(id=>id!==user.memberId);audit(user,'Cancelamento de inscricao em evento',event.title);});return sendJSON(res,200,{ok:true});}
     if(url.pathname.startsWith('/api/admin/')){
 
-       if(req.method==='GET'&&url.pathname==='/api/admin/journal'){
-        requirePermission(user,'announcements.write');
-        reconcileJournalStore();
-        const items=(store.weeklyJournal||[])
-          .map(issue=>sanitizeJournalIssue(issue,{admin:true}))
-          .filter(Boolean)
-          .sort((a,b)=>String(b.updatedAt||b.publishedAt||'').localeCompare(String(a.updatedAt||a.publishedAt||'')));
-        const suggested=sanitizeJournalIssue(buildWeeklyJournal(store,roster,{now:nowISO(),status:'GENERATED'}),{admin:true});
-        const season=journalSeasonState();
-        const seasonIssue=season.available?sanitizeJournalIssue(buildSeasonJournal(store,roster,{now:nowISO()}),{admin:true}):null;
-        const currentPublished=latestPublishedSchema2Journal();const partialMembers=namedSyncProblems().filter(m=>m.status==='PARTIAL').map(m=>({id:m.id,displayName:m.displayName,status:m.status,reason:m.reason,since:m.since}));return sendJSON(res,200,{items,suggested,season,seasonIssue,archive:journalArchiveSummary(),currentPublished:currentPublished?{id:currentPublished.id,title:currentPublished.title,publishedAt:currentPublished.publishedAt||null}:null,partialMembers});
-       }
-       if(req.method==='POST'&&url.pathname==='/api/admin/journal'){
-        checkCsrf(req);requirePermission(user,'announcements.write');
-        // Só o editorial é aceito do cliente. Capítulos, slides, destaques e
-        // valores enviados no corpo são ignorados: o servidor reconstrói o
-        // snapshot a partir dos dados reais e aplica o editorial por cima.
-        const body=await bodyJSON(req,120000);
-        const requestedStatus=String(body.status||body.action||body.editorial?.status||'DRAFT').toUpperCase();
-        const status=['PUBLISHED','PUBLISH','PUBLICAR'].includes(requestedStatus)?'PUBLISHED':'DRAFT';
-        const editorial=journalEditorialFromBody(body);
-        const requestedId=safeText(body.id,100);
-        let savedIssue=null;let preservedPublishedId=null;
-        await mutate(()=>{
-          store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
-          reconcileJournalStore();
-          const existing=requestedId?store.weeklyJournal.find(item=>item&&String(item.id)===requestedId):null;
-          // 7.5.6 trava: salvar rascunho nunca despublica. Se o id aponta para
-          // a edição publicada, o rascunho ganha id próprio e a publicada fica.
-          let issueId=existing?.id||(/^[A-Za-z0-9_-]{1,80}$/.test(requestedId)?requestedId:id());
-          if(status==='DRAFT'&&existing?.status==='PUBLISHED'){
-            preservedPublishedId=existing.id;
-            const baseDraftId=`${existing.id}-rascunho`.slice(0,80);
-            const draftCopy=store.weeklyJournal.find(item=>item&&String(item.id)===baseDraftId&&item.status==='DRAFT');
-            issueId=draftCopy?draftCopy.id:(store.weeklyJournal.some(item=>item&&String(item.id)===baseDraftId)?id():baseDraftId);
-          }
-          const rebuilt=buildWeeklyJournal(store,roster,{now:nowISO(),status,editorial,id:issueId});
-          const frozenAt=nowISO();
-          const issue=sanitizeJournalIssue({
-            ...rebuilt,
-            id:issueId,
-            status,
-            snapshotAt:status==='PUBLISHED'?frozenAt:rebuilt.snapshotAt,
-            publishedAt:status==='PUBLISHED'?frozenAt:null,
-            updatedAt:frozenAt,
-          },{admin:true});
-          const validation=validateJournalIssue(issue);
-          if(!validation.valid)throw httpError(400,`A edição não passou na validação: ${validation.errors.join(' ')}`);
-          const index=store.weeklyJournal.findIndex(item=>item&&String(item.id)===String(issue.id));
-          if(index>=0)store.weeklyJournal[index]=issue;else store.weeklyJournal.unshift(issue);
-          if(status==='PUBLISHED')delete store.settings.journalSuppressedAt;
-          mirrorJournalToSettings();
-          audit(user,status==='PUBLISHED'?'Edição do Jornal STAR PARK publicada':'Rascunho do Jornal STAR PARK salvo',issue.title);
-          savedIssue=issue;
-        });
-        return sendJSON(res,200,{ok:true,issue:sanitizeJournalIssue(savedIssue,{admin:true}),status:savedIssue.status,preservedPublishedId:typeof preservedPublishedId!=='undefined'?preservedPublishedId:null});
-       }
-       const journalDeleteMatch=url.pathname.match(/^\/api\/admin\/journal\/([^/]+)$/);
-       if(req.method==='DELETE'&&journalDeleteMatch){
-        checkCsrf(req);requirePermission(user,'announcements.write');
-        const deleteId=safeText(decodeURIComponent(journalDeleteMatch[1]),100);
-        let deleted=null;
-        await mutate(()=>{
-          store.weeklyJournal=Array.isArray(store.weeklyJournal)?store.weeklyJournal:[];
-          reconcileJournalStore();
-          const index=store.weeklyJournal.findIndex(item=>item&&String(item.id)===deleteId);
-          if(index<0)throw httpError(404,'Edição do Jornal não encontrada. Ela pode já ter sido apagada.');
-          deleted=store.weeklyJournal[index];
-          store.weeklyJournal.splice(index,1);
-          if(deleted.status==='PUBLISHED'&&!store.weeklyJournal.some(item=>item&&item.status==='PUBLISHED'&&Number(item.schemaVersion)===2)){
-            store.settings.journalSuppressedAt=nowISO();
-          }
-          mirrorJournalToSettings();
-          audit(user,'Edição do Jornal STAR PARK apagada',`${deleted.title||'Edição sem título'} (${deleted.status==='PUBLISHED'?'publicada':'rascunho'})`);
-        });
-        return sendJSON(res,200,{ok:true,deleted:{id:deleted.id,status:deleted.status,title:deleted.title||null},suppressed:Boolean(store.settings.journalSuppressedAt)});
-       }
        if(req.method==='GET'&&url.pathname==='/api/admin/captain'){
         requirePermission(user,'members.read');
         const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt);
