@@ -7,18 +7,18 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => fs.readFile(path.join(ROOT, name), 'utf8');
 
-test('7.6.0 versão consistente', async () => {
+test('7.6.1 versão consistente', async () => {
   const [pkg, server, html, sw] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.6.0');
-  assert.match(server, /APP_VERSION = '7\.6\.0'/);
-  assert.match(html, /\?v=7\.6\.0/);
+  assert.equal(JSON.parse(pkg).version, '7.6.1');
+  assert.match(server, /APP_VERSION = '7\.6\.1'/);
+  assert.match(html, /\?v=7\.6\.1/);
   assert.doesNotMatch(html, /7\.5\.6/);
-  assert.match(sw, /star-park-public-shell-7\.6\.0/);
+  assert.match(sw, /star-park-public-shell-7\.6\.1/);
 });
 
-test('7.6.0 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
   const sp7 = await read('public/starpark-7.js');
   assert.doesNotMatch(sp7, /sp7-home-journal/);
   assert.doesNotMatch(sp7, /addNav\('publicNav','Jornal da Arena'/);
@@ -30,7 +30,7 @@ test('7.6.0 Jornal sai da home, do menu e do admin; link antigo cai em página l
   assert.match(sp7, /addPage\('admin-journal',retiredJournal\)/);
 });
 
-test('7.6.0 Replay e Temporada continuam, sem trilha herdada do Jornal', async () => {
+test('7.6.1 Replay e Temporada continuam, sem trilha herdada do Jornal', async () => {
   const [sp7, server] = await Promise.all([read('public/starpark-7.js'), read('server.mjs')]);
   assert.match(sp7, /addNav\('memberNav','Meu Replay','member-journal'/);
   assert.match(sp7, /\/api\/member\/journal/);
@@ -41,7 +41,7 @@ test('7.6.0 Replay e Temporada continuam, sem trilha herdada do Jornal', async (
   assert.doesNotMatch(server, /latestPublishedSchema2Journal/);
 });
 
-test('7.6.0 rotas do Jornal respondem 410 e dados arquivados não são apagados', async () => {
+test('7.6.1 rotas do Jornal respondem 410 e dados arquivados não são apagados', async () => {
   const server = await read('server.mjs');
   assert.match(server, /sendJSON\(res,410,\{ok:false,retired:true/);
   // Arquivo preservado para backup/reversão: reconciliação e espelho ficam.

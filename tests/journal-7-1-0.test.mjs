@@ -409,14 +409,14 @@ after(async () => {
 
 test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.6.0');
+  assert.equal(health.appVersion, '7.6.1');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));
   assert.ok(!serverSource.includes('Render'));
 });
 
-test('integração 7.6.0: Jornal público encerrado com 410 limpo, sem vazar edição arquivada', async () => {
+test('integração 7.6.1: Jornal público encerrado com 410 limpo, sem vazar edição arquivada', async () => {
   for (const pathName of ['/api/public/journal', '/api/public/journal?id=legacy-1']) {
     const response = await fetch(`${base}${pathName}`);
     assert.equal(response.status, 410);
@@ -443,7 +443,7 @@ test('integração: pessoal exige login de membro e não vaza dados privados', a
   for (const forbidden of ['+5511999999999', 'PYLQG28', '18-24']) assert.ok(!text.includes(forbidden), forbidden);
 });
 
-test('integração 7.6.0: editor admin do Jornal encerrado (GET/POST/DELETE 410), Replay sem trilha herdada', async () => {
+test('integração 7.6.1: editor admin do Jornal encerrado (GET/POST/DELETE 410), Replay sem trilha herdada', async () => {
   const login = await fetch(`${base}/api/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ identifier: 'owner-teste', password: 'senha-owner-teste' }),

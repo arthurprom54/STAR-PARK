@@ -307,7 +307,7 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
     const wins=battles.filter(item=>String(item.result||'').toLowerCase()==='victory').length;
     const losses=battles.filter(item=>String(item.result||'').toLowerCase()==='defeat').length;
     const owned=Array.isArray(member.brawlers)?member.brawlers:[];
-    const representativeOptions=(typeof roster!=='undefined'?roster:[]).map(item=>`<option value="${esc(item.id)}" ${String(item.id)===String(member.representedBrawlerId)?'selected':''}>${esc(item.name)}</option>`).join('');
+    const representativeOptions=(typeof roster!=='undefined'?roster:[]).map(item=>`<option value="${esc(item.key)}" ${(item.key&&item.key===member.representedBrawlerKey)||(item.id!=null&&String(item.id)===String(member.representedBrawlerId))||item.name===member.representedBrawlerName?'selected':''}>${esc(item.name)}</option>`).join('');
     const status=member.status==='ACTIVE'?'Ativo':member.status==='SUSPENDED'?'Suspenso':member.status==='LEFT'?'Saiu':member.status||'Indisponível';
     const lastPair=(member.trophyHistory||[]).filter(item=>Number.isFinite(Number(item.trophies))).slice(-2),suddenDrop=lastPair.length===2?Number(lastPair[1].trophies)-Number(lastPair[0].trophies)<-500:false;const alertText=[stale?`Sincronização desatualizada ou indisponível · ${esc(window.starParkStatusLabel?.(member.apiSyncStatus)||member.apiSyncStatus||'Sem registro')}`:'',suddenDrop?'Queda superior a 500 troféus entre os dois últimos snapshots.':''].filter(Boolean).map(message=>`<span class="sp-monitor-alert">${message}</span>`).join('');
     const contact=member.contactPhone||'Não informado';
