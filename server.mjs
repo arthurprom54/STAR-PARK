@@ -16,7 +16,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.0';
+const APP_VERSION = '7.6.1';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -756,7 +756,7 @@ async function initRoster(){
   // A atualização do catálogo é agendada pelo Intelligent Sync Scheduler apenas quando há atividade humana.
   // O snapshot e o cache locais continuam disponíveis mesmo quando a fonte externa falha.
 }
-function rosterEntry(value){return roster.find(b=>String(b.id)===String(value)||b.key===String(value)||b.name.toLowerCase()===String(value).toLowerCase());}
+function rosterEntry(value){const wanted=String(value??'').trim();if(!wanted||wanted==='null'||wanted==='undefined')return undefined;return roster.find(b=>(b.id!=null&&String(b.id)===wanted)||b.key===wanted||b.name.toLowerCase()===wanted.toLowerCase());}
 function memberForBrawler(key){return store.members.find(m=>m.status==='ACTIVE'&&m.representedBrawlerKey===key);}
 function applicationForBrawler(key){return store.applications.find(a=>activeStatuses.has(a.status)&&a.desiredBrawlerKey===key&&!store.members.some(m=>m.status==='ACTIVE'&&!m.hiddenAt&&(m.applicationId===a.id||cleanTag(m.playerTag)===cleanTag(a.playerTag))));}
 function brawlerState(key){return memberForBrawler(key)?'UNAVAILABLE':applicationForBrawler(key)?'RESERVED':'AVAILABLE';}

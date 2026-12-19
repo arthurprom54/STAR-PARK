@@ -1,5 +1,5 @@
 
-const CACHE='star-park-public-shell-7.6.0';
+const CACHE='star-park-public-shell-7.6.1';
 const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(STATIC)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('star-park-public-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

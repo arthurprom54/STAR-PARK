@@ -100,7 +100,7 @@ test('7.2.0 perfil carta de atleta sem dado privado', async () => {
   }
 });
 
-test('7.6.0 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jornal', async () => {
+test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jornal', async () => {
   const [css, sp7css, js] = await Promise.all([
     read('public/replay-7-2.css'),
     read('public/starpark-7.css'),
@@ -125,8 +125,8 @@ test('7.6.0 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
 
 test('7.2.0 index carrega replay com cache 7.2.0', async () => {
   const html = await read('public/index.html');
-  assert.match(html, /replay-7-2\.css\?v=7\.6\.0/);
-  assert.match(html, /replay-7-2\.js\?v=7\.6\.0/);
-  assert.match(html, /app\.js\?v=7\.6\.0/);
+  assert.match(html, /replay-7-2\.css\?v=7\.6\.1/);
+  assert.match(html, /replay-7-2\.js\?v=7\.6\.1/);
+  assert.match(html, /app\.js\?v=7\.6\.1/);
   assert.doesNotMatch(html, /\?v=7\.1\.1/);
 });
