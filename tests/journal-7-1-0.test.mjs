@@ -409,30 +409,22 @@ after(async () => {
 
 test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.5.6');
+  assert.equal(health.appVersion, '7.6.0');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));
   assert.ok(!serverSource.includes('Render'));
 });
 
-test('integração: só edição antiga gera Jornal novo ao vivo e arquivo mantém a antiga', async () => {
-  const data = await (await fetch(`${base}/api/public/journal`)).json();
-  assert.equal(data.generated, true);
-  assert.equal(data.issue.schemaVersion, 2);
-  assert.equal(data.issue.status, 'GENERATED');
-  assert.ok(data.issue.chapters.length >= 5);
-  assert.equal(data.archive.length, 1);
-  assert.equal(data.archive[0].id, 'legacy-1');
-  assert.equal(data.season.available, false);
-  const text = JSON.stringify(data);
-  for (const forbidden of ['+5511999999999', 'PYLQG28', '18-24']) assert.ok(!text.includes(forbidden), forbidden);
-
-  const legacy = await (await fetch(`${base}/api/public/journal?id=legacy-1`)).json();
-  assert.equal(legacy.issue.schemaVersion, 2);
-  assert.equal(legacy.issue.receipt.legacy, true);
-  const missing = await fetch(`${base}/api/public/journal?id=nao-existe`);
-  assert.equal(missing.status, 404);
+test('integração 7.6.0: Jornal público encerrado com 410 limpo, sem vazar edição arquivada', async () => {
+  for (const pathName of ['/api/public/journal', '/api/public/journal?id=legacy-1']) {
+    const response = await fetch(`${base}${pathName}`);
+    assert.equal(response.status, 410);
+    const data = await response.json();
+    assert.equal(data.retired, true);
+    assert.match(data.error, /O Jornal saiu do site; seu Replay continua\./);
+    assert.ok(!JSON.stringify(data).includes('legacy-1'));
+  }
 });
 
 test('integração: pessoal exige login de membro e não vaza dados privados', async () => {
@@ -451,7 +443,7 @@ test('integração: pessoal exige login de membro e não vaza dados privados', a
   for (const forbidden of ['+5511999999999', 'PYLQG28', '18-24']) assert.ok(!text.includes(forbidden), forbidden);
 });
 
-test('integração: admin reconstrói snapshot, ignora capítulos do cliente e congela ao publicar', async () => {
+test('integração 7.6.0: editor admin do Jornal encerrado (GET/POST/DELETE 410), Replay sem trilha herdada', async () => {
   const login = await fetch(`${base}/api/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ identifier: 'owner-teste', password: 'senha-owner-teste' }),
@@ -459,84 +451,18 @@ test('integração: admin reconstrói snapshot, ignora capítulos do cliente e c
   assert.equal(login.status, 200);
   const cookies = cookieHeader(login);
   const headers = { 'content-type': 'application/json', cookie: cookies, 'x-csrf-token': csrfFrom(cookies) };
+  assert.equal((await fetch(`${base}/api/admin/journal`, { headers: { cookie: cookies } })).status, 410);
+  assert.equal((await fetch(`${base}/api/admin/journal`, { method: 'POST', headers, body: JSON.stringify({ status: 'PUBLISHED' }) })).status, 410);
+  assert.equal((await fetch(`${base}/api/admin/journal/legacy-1`, { method: 'DELETE', headers })).status, 410);
 
-  const admin = await (await fetch(`${base}/api/admin/journal`, { headers: { cookie: cookies } })).json();
-  assert.equal(admin.suggested.schemaVersion, 2);
-  assert.ok(admin.suggested.chapters.length >= 5);
-  assert.equal(admin.items[0].id, 'legacy-1');
-  assert.equal(admin.season.available, false);
-
-  const barLine = await fetch(`${base}/api/admin/journal`, {
-    method: 'POST', headers,
-    body: JSON.stringify({ status: 'DRAFT', editorial: { title: 'Título | 999 | inventado' } }),
+  const memberLogin = await fetch(`${base}/api/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ identifier: 'membro0', password: 'senha-de-teste' }),
   });
-  assert.equal(barLine.status, 400);
-
-  const draftResponse = await fetch(`${base}/api/admin/journal`, {
-    method: 'POST', headers,
-    body: JSON.stringify({
-      status: 'DRAFT',
-      chapters: [{ id: 'fake', type: 'cover', title: 'Valor inventado', value: 999999999 }],
-      slides: [{ title: 'Inventado', value: '999', description: 'Não pode entrar.' }],
-      editorial: {
-        title: 'Edição de teste', subtitle: 'Snapshot reconstruído no servidor',
-        hiddenChapterIds: ['mode'],
-        customTitles: { battles: 'Ritmo editorial' },
-      },
-    }),
-  });
-  assert.equal(draftResponse.status, 200);
-  const draft = await draftResponse.json();
-  assert.equal(draft.issue.status, 'DRAFT');
-  assert.equal(draft.issue.soundtrack, null); // edição sem música continua válida
-  assert.equal(draft.issue.publishedAt, null);
-  assert.ok(draft.issue.snapshotAt);
-  assert.ok(!JSON.stringify(draft.issue).includes('999999999'));
-  assert.ok(!JSON.stringify(draft.issue).includes('Valor inventado'));
-  assert.equal(draft.issue.chapters.find((c) => c.type === 'mode'), undefined);
-  assert.equal(draft.issue.chapters.find((c) => c.type === 'battles').title, 'Ritmo editorial');
-
-  const publishResponse = await fetch(`${base}/api/admin/journal`, {
-    method: 'POST', headers,
-    body: JSON.stringify({ id: draft.issue.id, status: 'PUBLISHED', editorial: { title: 'Edição de teste publicada' } }),
-  });
-  assert.equal(publishResponse.status, 200);
-  const published = await publishResponse.json();
-  assert.equal(published.issue.status, 'PUBLISHED');
-  assert.ok(published.issue.publishedAt);
-  assert.equal(published.issue.snapshotAt, published.issue.publishedAt);
-
-  const publicData = await (await fetch(`${base}/api/public/journal`)).json();
-  assert.equal(publicData.generated, false);
-  assert.equal(publicData.issue.id, draft.issue.id);
-  assert.equal(publicData.issue.title, 'Edição de teste publicada');
-  assert.equal(publicData.archive.length, 2);
-
-  // Payload em formato de edição inteira (editor do replay): só metadados
-  // editoriais são aproveitados, valores dos capítulos são reconstruídos.
-  const shapedResponse = await fetch(`${base}/api/admin/journal`, {
-    method: 'POST', headers,
-    body: JSON.stringify({
-      title: 'Edição do editor', subtitle: 'Via capítulos ligados e desligados',
-      heroBrawler: { name: 'Colt' },
-      editorial: { status: 'draft' },
-      chapters: [
-        { id: 'battles', type: 'battles', title: 'Ritmo do editor', description: 'Descrição do editor.', value: 424242, enabled: true },
-        { id: 'mode', type: 'mode', title: 'Modo', enabled: false },
-        { id: 'cover', type: 'cover', title: 'Capa do editor', enabled: true },
-      ],
-    }),
-  });
-  assert.equal(shapedResponse.status, 200);
-  const shaped = await shapedResponse.json();
-  assert.equal(shaped.issue.status, 'DRAFT');
-  assert.equal(shaped.issue.heroBrawler.name, 'Colt');
-  assert.equal(shaped.issue.chapters[0].type, 'battles');
-  assert.equal(shaped.issue.chapters[0].title, 'Ritmo do editor');
-  assert.notEqual(shaped.issue.chapters[0].value, 424242);
-  assert.equal(shaped.issue.chapters.find((c) => c.type === 'mode'), undefined);
-
-  const persisted = JSON.parse(await fs.readFile(path.join(tempData, 'store.json'), 'utf8'));
-  assert.ok(Array.isArray(persisted.settings.journalIssues));
-  assert.ok(persisted.settings.journalIssues.some((issue) => issue.id === draft.issue.id && issue.status === 'PUBLISHED'));
+  assert.equal(memberLogin.status, 200);
+  const data = await (await fetch(`${base}/api/member/journal`, { headers: { cookie: cookieHeader(memberLogin) } })).json();
+  assert.equal(data.personal.type, 'personal');
+  assert.ok(data.personal.chapters.length >= 5);
+  assert.equal(data.soundtrackFromLatestPublished, false);
+  assert.equal(data.personal.soundtrack ?? null, null);
 });

@@ -22,14 +22,14 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
 function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
 function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
 window.starParkHasRole=userHasRole;
-const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA',journal:'JORNAL DA ARENA',compare:'DUELO DE PERFIS'};
+const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS'};
 function setPage(name){
  if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name))name='brawlers';
  const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
  const isAdminPage=name.startsWith('admin-')&&name!=='admin-gate';
  if(isMemberPage&&!userHasRole('MEMBER'))name='member-gate';
  if(isAdminPage&&!userHasRole('ADMIN'))name='admin-gate';
- const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='journal'||name==='member-journal');
+ const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
  $$('.page').forEach(p=>p.classList.toggle('active',p===page));
  $$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===name));
  const active=$(`.nav-item[data-page="${name}"]`);
