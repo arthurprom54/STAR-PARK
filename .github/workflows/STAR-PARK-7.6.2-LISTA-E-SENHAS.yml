@@ -894,7 +894,7 @@ jobs:
           diff --git a/tests/representante-7-6-1.test.mjs b/tests/representante-7-6-1.test.mjs
           --- a/tests/representante-7-6-1.test.mjs
           +++ b/tests/representante-7-6-1.test.mjs
-          @@ -83,7 +83,7 @@ test('7.6.1 seletor do Monitoramento usa a chave estável do Brawler', async () =>
+          @@ -84,6 +84,6 @@ test('7.6.1 seletor do Monitoramento usa a chave estável do Brawler', async () =>
              const next = await read('public/starpark-next.js');
              assert.match(next, /<option value="\$\{esc\(item\.key\)\}"/);
              assert.match(next, /item\.key===member\.representedBrawlerKey/);
