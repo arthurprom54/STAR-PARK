@@ -18,10 +18,10 @@ test('7.6.3 lista dos administradores na Gestão de membros, candidato na Gestã
   const html = await read('public/index.html');
   const members = section(html, 'admin-members');
   const brawlers = section(html, 'admin-brawlers');
-  assert.match(members, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+  assert.match(members, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
   assert.match(members, /id="adminListFeedback"/);
   assert.doesNotMatch(brawlers, /copyBrawlerAdminList/);
-  assert.doesNotMatch(brawlers, /COPIAR LISTA \(ADMINISTRADORES\)/);
+  assert.doesNotMatch(brawlers, /COPIAR LISTA \(ADMINISTRAÇÃO\)/);
   assert.match(brawlers, /id="copyBrawlerCandidateList"[^>]*>COPIAR LISTA \(CANDIDATO\)/);
   assert.doesNotMatch(members, /copyBrawlerCandidateList/);
 });
@@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
     read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
   ]);
   const version = JSON.parse(pkg).version;
-  assert.equal(version, '7.6.6');
+  assert.equal(version, '7.6.7');
   assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
   const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
   assert.ok(versions.length >= 9, 'index tem assets versionados');

@@ -323,3 +323,57 @@ body.modal-open{overflow:hidden}
 .admin-row:has(.reactivate-brawler){flex-wrap:wrap}.admin-row:has(.reactivate-brawler) .admin-row-main{min-width:170px}.admin-row:has(.reactivate-brawler) .admin-row-actions{flex:1 1 280px}.reactivate-brawler{display:grid;gap:5px;flex:1 1 100%;background:#fff4d7;border:2px solid #d8b453;border-radius:10px;padding:9px}
 .reactivate-brawler small{font-size:8px;color:#795d1b;line-height:1.5;font-weight:700}
 .reactivate-brawler select{width:100%;box-sizing:border-box;min-height:36px;border:2px solid var(--outline);border-radius:8px;background:#fff;font-weight:800;color:var(--ink);padding:6px}
+/* 7.6.7 promoção a Propriedade: hero da casa + cronômetro central (mobile primeiro) */
+.sp-owner-panel{margin-top:18px;border:4px solid var(--outline);border-radius:24px;overflow:hidden;background:var(--paper);box-shadow:0 8px 0 var(--outline)}
+.sp-owner-hero{position:relative;overflow:hidden;background:linear-gradient(115deg,#0871c9 0%,#168fe8 50%,#6852ca 100%);color:#fff;padding:26px 22px 24px;isolation:isolate}
+.sp-owner-hero:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 88% 12%,#ffffff59 0 3px,transparent 4px),radial-gradient(circle at 88% 12%,#ffffff26 0 64px,transparent 65px)}
+.sp-owner-hero:after{content:"";position:absolute;width:300px;height:300px;right:-70px;top:-150px;border:3px solid #ffffff30;border-radius:50%;box-shadow:0 0 0 20px #ffffff0d,0 0 0 42px #ffffff0d;z-index:-1}
+.sp-owner-star{position:absolute;right:20px;top:14px;font-size:44px;color:var(--yellow);text-shadow:0 3px #9b541a;transform:rotate(14deg)}
+.sp-owner-kicker{font-size:8px;font-weight:1000;letter-spacing:1.8px;color:#d7f4ff}
+.sp-owner-hero h3{font:400 clamp(34px,9vw,48px)/.92 'Lilita One','Fredoka',sans-serif;margin:8px 0 8px;color:#fff;text-shadow:0 3px #0d315e,2px 0 #0d315e,-2px 0 #0d315e}
+.sp-owner-hero h3 em{font-style:normal;color:var(--yellow);text-shadow:0 3px #98571a,2px 0 #0d315e,-2px 0 #0d315e}
+.sp-owner-hero p{margin:0;font-size:13px;font-weight:700;color:#e4f5ff;text-shadow:0 1px 2px #164d87}
+.sp-owner-body{padding:18px 16px 20px;display:grid;gap:16px;background:linear-gradient(180deg,#fffdf7,#fff6df)}
+.sp-owner-rules{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.sp-owner-rules li{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:800;color:#2c4a6b}
+.sp-owner-rules span{color:#e8a10c;font-size:15px;text-shadow:0 1px #9b541a}
+.sp-owner-pending{border:3px solid var(--outline);border-radius:20px;background:linear-gradient(160deg,#123a6e,#3d2f7d);color:#fff;box-shadow:0 6px 0 var(--outline);padding:20px 16px 16px;position:relative;overflow:hidden}
+.sp-owner-pending:before{content:"★";position:absolute;right:-14px;bottom:-44px;font-size:130px;color:#ffffff14;transform:rotate(16deg);pointer-events:none}
+.sp-owner-pending-head{display:flex;align-items:center;gap:12px;position:relative}
+.sp-owner-pending-star{width:46px;height:46px;flex:none;display:grid;place-items:center;border:3px solid var(--outline);border-radius:15px;background:var(--yellow);color:#fff;font-size:25px;text-shadow:0 2px #9b541a;box-shadow:0 4px 0 var(--outline);transform:rotate(-7deg)}
+.sp-owner-pending-head b{display:block;font:400 24px/1 'Lilita One','Fredoka',sans-serif;text-shadow:0 2px #0d315e;overflow-wrap:anywhere}
+.sp-owner-pending-head small{display:block;margin-top:4px;font-size:11.5px;font-weight:800;color:#c7eaff}
+.sp-owner-countdown{display:flex;align-items:stretch;justify-content:center;gap:5px;margin:20px 0 12px;position:relative}
+.sp-owner-unit{flex:1;max-width:104px;background:#ffffff17;border:2px solid #ffffff45;border-radius:16px;padding:12px 2px 9px;text-align:center;box-shadow:inset 0 2px 0 #ffffff2e}
+.sp-owner-unit strong{display:block;font:400 clamp(34px,11vw,54px)/1 'Lilita One','Fredoka',sans-serif;color:#fff;text-shadow:0 3px #0d315e;font-variant-numeric:tabular-nums}
+.sp-owner-unit small{display:block;margin-top:6px;font-size:8px;font-weight:1000;letter-spacing:1.6px;color:#ffd83f}
+.sp-owner-sep{align-self:center;font:400 30px 'Lilita One',sans-serif;color:#ffffff80}
+.sp-owner-progress{height:12px;border:2px solid var(--outline);border-radius:99px;background:#0b2c55;overflow:hidden;position:relative}
+.sp-owner-progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#42c5f1,#ffd83f);transition:width 1s linear}
+.sp-owner-release{margin:12px 2px 0;font-size:12.5px;font-weight:700;color:#d7f4ff;text-align:center;position:relative}
+.sp-owner-release strong{color:#fff}
+.sp-owner-pending-actions{display:grid;gap:12px;margin-top:16px;position:relative}
+.sp-owner-skip{background:#ffffff14;border:2px solid #ffffff40;border-radius:16px;padding:14px}
+.sp-owner-skip p{margin:0 0 11px;font-size:12.5px;color:#e4f5ff}
+.sp-owner-cancel{justify-self:center;border:0;background:transparent;color:#ffc4d1;font-size:12px;font-weight:900;text-decoration:underline;text-underline-offset:3px;padding:8px}
+.sp-owner-form{display:grid;gap:13px;border:3px solid var(--outline);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--outline);padding:18px 16px}
+.sp-owner-form-head h4{font:400 25px/1 'Lilita One','Fredoka',sans-serif;margin:0;color:var(--ink)}
+.sp-owner-form-head p{margin:5px 0 0;font-size:12.5px;font-weight:700;color:var(--muted)}
+.sp-owner-form label,.sp-owner-skip label{display:grid;gap:6px;font-weight:900;font-size:11px;letter-spacing:.4px;color:var(--ink);text-transform:uppercase}
+.sp-owner-skip label{color:#e4f5ff}
+.sp-owner-form select,.sp-owner-form input,.sp-owner-skip input{width:100%;box-sizing:border-box;min-height:50px;border:2.5px solid var(--outline);border-radius:13px;background:#fff;font-weight:800;font-size:15px;color:var(--ink);padding:11px 13px;text-transform:none;letter-spacing:0}
+.sp-owner-form select:focus,.sp-owner-form input:focus,.sp-owner-skip input:focus{outline:3px solid var(--pink);outline-offset:2px}
+.sp-owner-confirm{display:grid;gap:13px}
+.sp-owner-eligibility{margin:-4px 2px 0;font-size:12.5px;font-weight:800;min-height:18px}
+.sp-owner-eligibility.is-ready{color:#12805c}
+.sp-owner-eligibility.is-missing{color:#b25b12}
+.sp-owner-cta{min-height:56px;font-size:12px;border-radius:15px}
+.sp-owner-cta span{color:#e85f42;font-size:17px}
+.sp-owner-demote{background:#fff8f8;box-shadow:0 5px 0 #d9b8c2}
+@media(min-width:760px){
+ .sp-owner-body{padding:22px}
+ .sp-owner-rules{grid-template-columns:repeat(3,1fr)}
+ .sp-owner-confirm{grid-template-columns:1fr 1fr}
+ .sp-owner-pending{padding:24px 24px 20px}
+ .sp-owner-form{padding:22px}
+}

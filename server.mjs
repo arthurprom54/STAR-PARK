@@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.6';
+const APP_VERSION = '7.6.7';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -254,7 +254,9 @@ const defaultStore = () => ({
 let store = defaultStore();
 
 const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2'};
-const nowISO = () => new Date().toISOString();
+const CLOCK_OFFSET_MS = Number(process.env.STAR_PARK_CLOCK_OFFSET_MS||0)||0;
+const nowMs = () => Date.now()+CLOCK_OFFSET_MS;
+const nowISO = () => new Date(nowMs()).toISOString();
 const id = () => crypto.randomUUID();
 const fmtError = (e) => e?.message || 'Não foi possível concluir a solicitação.';
 const safeText = (v,max=200) => String(v ?? '').trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,max);
@@ -290,7 +292,7 @@ function hasPermission(user, permission){
 }
 function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
 function httpError(status,message){const e=new Error(message);e.status=status;return e;}
-function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt};}
+function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt,primaryOwner:isPrimaryOwner(user),adminSince:user.adminSince||null,ownerPromotionPending:user.ownerPromotionPending?{requestedAt:user.ownerPromotionPending.requestedAt,effectiveAt:user.ownerPromotionPending.effectiveAt,requestedByName:user.ownerPromotionPending.requestedByName||null,requestedById:user.ownerPromotionPending.requestedById||null}:null,ownerPromotionEligibility:ownerPromotionEligibility(user)};}
 function defaultPermissions(role){return rolePermissions[role]||[];}
 
 async function readJSON(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return fallback;}}
@@ -451,7 +453,7 @@ async function initStore(){
   }
   const legacyModerators=store.users.filter(u=>u.role==='MODERATOR');
   if(legacyModerators.length){
-    await mutate(()=>{for(const account of store.users){if(account.role==='MODERATOR'){account.role='ADMIN';account.permissions=defaultPermissions('ADMIN');account.roleMigratedAt=nowISO();audit(null,'Papel legado convertido para ADMIN',account.name||account.email||account.id);}}});
+    await mutate(()=>{for(const account of store.users){if(account.role==='MODERATOR'){account.role='ADMIN';account.permissions=defaultPermissions('ADMIN');account.roleMigratedAt=nowISO();audit(null,'Cargo legado convertido para Administração',account.name||account.email||account.id);}}});
     console.info(`[STAR PARK] ${legacyModerators.length} conta(s) MODERATOR convertida(s) para ADMIN.`);
   }
   const legacyActivatedApplications=store.applications.filter(application=>application.status==='ACTIVE'&&!applicationWasApproved(application)&&!(Array.isArray(application.history)&&application.history.some(entry=>entry?.status==='REJECTED')));
@@ -471,16 +473,17 @@ async function initStore(){
   else{
     let existingOwner=store.users.find(account=>account.role==='OWNER');
     if(existingOwner&&OWNER_USERNAME&&!existingOwner.username){
-      await mutate(()=>{const current=store.users.find(account=>account.id===existingOwner.id);if(current&&!current.username){if(store.users.some(account=>account.id!==current.id&&account.username===OWNER_USERNAME))throw new Error('STAR_PARK_OWNER_USERNAME já pertence a outra conta.');current.username=OWNER_USERNAME;delete current.legacyLoginEmail;current.usernameSetupRequired=false;audit(null,'Migração do usuário OWNER','Nome de usuário administrativo configurado por variável de ambiente.');}});
+      await mutate(()=>{const current=store.users.find(account=>account.id===existingOwner.id);if(current&&!current.username){if(store.users.some(account=>account.id!==current.id&&account.username===OWNER_USERNAME))throw new Error('STAR_PARK_OWNER_USERNAME já pertence a outra conta.');current.username=OWNER_USERNAME;delete current.legacyLoginEmail;current.usernameSetupRequired=false;audit(null,'Migração da conta principal','Nome de usuário administrativo configurado por variável de ambiente.');}});
     }else if(!existingOwner){
       const salt=crypto.randomBytes(16).toString('hex');
       const hash=await scrypt(OWNER_PASSWORD,salt,64);
-      const owner={id:id(),name:'Owner da Star Park',username:OWNER_USERNAME||null,legacyLoginEmail:OWNER_USERNAME?null:OWNER_EMAIL||null,usernameSetupRequired:!OWNER_USERNAME,role:'OWNER',permissions:['*'],salt,passwordHash:hash.toString('hex'),createdAt:nowISO(),disabled:false};
+      const owner={id:id(),name:'Conta principal da Star Park',username:OWNER_USERNAME||null,legacyLoginEmail:OWNER_USERNAME?null:OWNER_EMAIL||null,usernameSetupRequired:!OWNER_USERNAME,role:'OWNER',primaryOwner:true,permissions:['*'],salt,passwordHash:hash.toString('hex'),createdAt:nowISO(),disabled:false};
       await mutate(()=>{if(!store.users.some(account=>account.role==='OWNER'&&(account.username===OWNER_USERNAME||(OWNER_EMAIL&&account.legacyLoginEmail===OWNER_EMAIL))))store.users.push(owner);});
       console.log('[STAR PARK] Conta OWNER inicial verificada/criada sem expor e-mail no perfil público.');
     }
   }
 }
+  await ensurePrimaryOwnerMark().catch(error=>console.error('[STAR PARK] Falha ao marcar conta principal:',fmtError(error)));
 }
 function stableKey(name){return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
 function safeAssetUrl(value){
@@ -602,7 +605,7 @@ async function officialFetch(endpoint, options = {}) {
           headers: {
             Authorization: 'Bearer ' + API_TOKEN,
             Accept: 'application/json',
-            'User-Agent': 'StarPark/7.6.6 API-Resilience'
+            'User-Agent': 'StarPark/7.6.7 API-Resilience'
           },
           signal: AbortSignal.timeout(15000),
           cache: 'no-store'
@@ -801,6 +804,83 @@ function memberInHouseClub(member){
   if(playerTag&&clubs.some(club=>(Array.isArray(club.members)?club.members:[]).some(player=>cleanTag(player?.tag)===playerTag)))return true;
   const statsClubTag=cleanTag(member.playerStats?.club?.tag);
   return Boolean(statsClubTag&&clubTags.has(statsClubTag));
+}
+
+// 7.6.7: promoção de administrador a owner. A conta principal é a owner
+// original, marcada com primaryOwner:true na migração; se a marca ainda não
+// existir (base antiga), a owner mais antiga é tratada como principal para a
+// dona nunca ficar trancada fora da própria conta.
+const OWNER_PROMOTION_WAIT_MS = 3*24*60*60*1000;
+const OWNER_PROMOTION_MIN_ADMIN_MS = 7*24*60*60*1000;
+const OWNER_PROMOTION_PHRASE = 'PROMOVER A PROPRIEDADE';
+const OWNER_DEMOTION_PHRASE = 'REBAIXAR PROPRIEDADE';
+function primaryOwnerAccount(){
+  const owners=(store.users||[]).filter(account=>account.role==='OWNER'||accountRoles(account).includes('OWNER'));
+  if(!owners.length)return null;
+  return owners.find(account=>account.primaryOwner===true)
+    || owners.slice().sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))[0];
+}
+function isPrimaryOwner(user){
+  if(!user)return false;
+  const primary=primaryOwnerAccount();
+  return Boolean(primary&&primary.id===user.id);
+}
+function adminSinceOf(account){
+  const raw=account?.adminSince||account?.roleUpdatedAt||account?.createdAt;
+  const time=raw?Date.parse(raw):NaN;
+  return Number.isFinite(time)?time:null;
+}
+function ownerPromotionEligibility(account){
+  if(!account||!(account.role==='ADMIN'||accountRoles(account).includes('ADMIN')))return null;
+  const missing=[];
+  if(account.disabled)missing.push('a conta está bloqueada');
+  const since=adminSinceOf(account);
+  const adminDays=since==null?0:Math.floor((nowMs()-since)/86400000);
+  if(since==null||nowMs()-since<OWNER_PROMOTION_MIN_ADMIN_MS)missing.push(`precisa estar na administração há pelo menos 7 dias (hoje: ${Math.max(adminDays,0)} dia(s))`);
+  const member=account.memberId?(store.members||[]).find(item=>item.id===account.memberId):null;
+  if(account.memberId&&(!member||member.status!=='ACTIVE'||member.hiddenAt))missing.push('o membro vinculado não está ativo');
+  else if(member&&(store.clubs||[]).some(club=>!club.archivedAt)&&!memberInHouseClub(member))missing.push('o membro vinculado não está em um clube da casa');
+  if(account.ownerPromotionPending)missing.push('já existe uma promoção em espera');
+  return {eligible:missing.length===0,missing,adminDays:Math.max(adminDays,0)};
+}
+function applyOwnerPromotion(account,actor,how){
+  const member=account.memberId?(store.members||[]).find(item=>item.id===account.memberId&&item.status==='ACTIVE'&&!item.hiddenAt):null;
+  account.role='OWNER';
+  account.roles=member?['OWNER','ADMIN','MEMBER']:['OWNER','ADMIN'];
+  account.permissions=['*'];
+  account.ownerSince=nowISO();
+  account.ownerPromotedBy=actor?.id||null;
+  delete account.ownerPromotionPending;
+  audit(actor,'Conta promovida a Propriedade',`${account.name||account.username||account.id} • @${account.username||'sem-usuario'} • ${how}`);
+}
+async function effectivateDueOwnerPromotions(){
+  const due=(store.users||[]).filter(account=>account.ownerPromotionPending&&Date.parse(account.ownerPromotionPending.effectiveAt)<=nowMs());
+  if(!due.length)return 0;
+  await mutate(()=>{
+    for(const account of store.users){
+      if(account.ownerPromotionPending&&Date.parse(account.ownerPromotionPending.effectiveAt)<=nowMs()){
+        applyOwnerPromotion(account,null,'espera de 3 dias concluída');
+      }
+    }
+  });
+  return due.length;
+}
+async function ensurePrimaryOwnerMark(){
+  const primary=primaryOwnerAccount();
+  if(!primary||primary.primaryOwner===true)return;
+  await mutate(()=>{
+    const current=store.users.find(account=>account.id===primary.id);
+    if(current&&current.primaryOwner!==true){
+      current.primaryOwner=true;
+      audit(null,'Conta principal marcada','A conta original foi marcada como conta principal para a promoção da administração a Propriedade.');
+    }
+    for(const account of store.users){
+      if((account.role==='ADMIN'||accountRoles(account).includes('ADMIN'))&&!account.adminSince){
+        const since=adminSinceOf(account);
+        if(since!=null)account.adminSince=new Date(since).toISOString();
+      }
+    }
+  });
 }
 function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);if(!s||!cookies.sp_csrf||req.headers['x-csrf-token']!==cookies.sp_csrf||cookies.sp_csrf!==s.csrf)throw httpError(403,'Verificação de segurança inválida. Atualize a página e tente novamente.');}
 function rateLimit(req,bucket,limit,windowMs){if(requestWindows.size>5000){const cutoff=Date.now()-15*60*1000;for(const [k,v] of requestWindows){if(!v.length||v[v.length-1]<cutoff)requestWindows.delete(k);}}const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
@@ -1321,8 +1401,8 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         scheduleBaselineCapture(member);
       }
       else if(action==='set-limits'){
-        if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode ajustar os limites do Gateway.');
-        for(const [key,min] of [['reads',100],['writes',100],['deletes',50]]){if(body[key]!=null&&(!Number.isFinite(Number(body[key]))||Number(body[key])<min))throw httpError(400,`Limite inválido para ${key}. Informe um número a partir de ${min}.`);}setFirestoreGatewayLimits({reads:body.reads,writes:body.writes,deletes:body.deletes},{by:user.name||user.username||'OWNER'});
+        if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode ajustar os limites do Gateway.');
+        for(const [key,min] of [['reads',100],['writes',100],['deletes',50]]){if(body[key]!=null&&(!Number.isFinite(Number(body[key]))||Number(body[key])<min))throw httpError(400,`Limite inválido para ${key}. Informe um número a partir de ${min}.`);}setFirestoreGatewayLimits({reads:body.reads,writes:body.writes,deletes:body.deletes},{by:user.name||user.username||'Propriedade'});
         await flushFirestoreGatewayState();
       }
       else throw httpError(400,'Ação do Gateway desconhecida.');
@@ -1450,7 +1530,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         const club={id:id(),...latest,createdAt:capturedAt,updatedAt:capturedAt,lastSyncedAt:capturedAt,lastAttemptAt:capturedAt,lastSyncError:null,
           trophyHistory:validNumber(latest.trophies)?[{trophies:Number(latest.trophies),capturedAt,delta:null,direction:'initial'}]:[]};
         await mutate(()=>{
-          if((store.clubs||[]).some(item=>cleanTag(item.tag)===tag))throw httpError(409,'Este clube já foi cadastrado por outro administrador.');
+          if((store.clubs||[]).some(item=>cleanTag(item.tag)===tag))throw httpError(409,'Este clube já foi cadastrado por outra conta da administração.');
           store.clubs.unshift(club);
           audit(user,'Clube adicionado à Rede de Clubes',`${club.name} • #${club.tag} • ${club.memberCount}/30`);
         });
@@ -1526,7 +1606,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       const statsClubTag=normalizeTag(member.playerStats?.club?.tag);
       const houseClub=houseClubs.find(club=>(memberTag&&(Array.isArray(club.members)?club.members:[]).some(player=>normalizeTag(player?.tag)===memberTag))||(statsClubTag&&normalizeTag(club.tag)===statsClubTag))||null;
       const account=(store.users||[]).find(candidate=>candidate.memberId===member.id&&!candidate.disabled)||null;
-      const roleLabel=!account?'Membro':accountRoles(account).includes('OWNER')?'Dona (OWNER)':accountRoles(account).includes('ADMIN')?'Administrador':accountRoles(account).includes('MODERATOR')?'Moderador':'Membro';
+      const roleLabel=!account?'Membro':account.primaryOwner?'Conta principal':accountRoles(account).includes('OWNER')?'Propriedade':accountRoles(account).includes('ADMIN')||accountRoles(account).includes('MODERATOR')?'Administração':'Membro';
       return {
         id:member.id,
         displayName:safeText(member.displayName,80)||'Nome não informado',
@@ -1566,7 +1646,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       if(req.method==='GET'&&url.pathname==='/api/admin/events'){requirePermission(user,'events.write');return sendJSON(res,200,{items:store.events});}
       if(req.method==='GET'&&url.pathname==='/api/admin/announcements'){requirePermission(user,'announcements.write');return sendJSON(res,200,{items:store.announcements});}
       if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');return sendJSON(res,200,{items:store.users.map(publicUser)});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');await effectivateDueOwnerPromotions();return sendJSON(res,200,{items:store.users.map(publicUser)});}
 
 // 7.6.2: só a conta dona (OWNER) gera senha temporária para membros e
 // administradores. A temporária aparece uma única vez na resposta; no banco
@@ -1574,19 +1654,21 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
 const temporaryPasswordRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/temporary-password$/);
 if(req.method==='POST'&&temporaryPasswordRoute){
   checkCsrf(req);
-  if(user?.role!=='OWNER')throw httpError(403,'Somente a conta dona (OWNER) pode gerar senha temporária.');
+  if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode gerar senha temporária.');
   const targetId=decodeURIComponent(temporaryPasswordRoute[1]);
   const target=store.users.find(item=>item.id===targetId);
   if(!target)throw httpError(404,'Conta não encontrada.');
   if(target.id===user.id)throw httpError(409,'Por segurança, você não pode gerar senha temporária para a sua própria conta por aqui.');
-  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida e não pode ter a senha trocada por aqui.');
+  if(isPrimaryOwner(target))throw httpError(403,'A conta principal é protegida e não pode ter a senha trocada por aqui.');
+  if((target.role==='OWNER'||accountRoles(target).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode gerar senha temporária para outra conta de Propriedade.');
   if(target.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
   const temporaryPassword=generateTemporaryPassword();
   const {salt,passwordHash}=await hashPassword(temporaryPassword);
   await mutate(()=>{
     const current=store.users.find(item=>item.id===targetId);
     if(!current)throw httpError(404,'Conta não encontrada.');
-    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida.');
+    if(isPrimaryOwner(current))throw httpError(403,'A conta principal é protegida.');
+    if((current.role==='OWNER'||accountRoles(current).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode gerar senha temporária para outra conta de Propriedade.');
     if(current.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
     current.salt=salt;current.passwordHash=passwordHash;
     current.mustChangePassword=true;
@@ -1599,11 +1681,99 @@ if(req.method==='POST'&&temporaryPasswordRoute){
   return sendJSON(res,200,{ok:true,temporaryPassword,user:publicUser(updated),revokedSessions});
 }
 
+
+// 7.6.7: promoção de administrador a owner, só pela conta principal, com
+// espera de 3 dias (cronômetro na tela), pulo de espera só da principal e
+// proteção total da conta principal contra owners promovidos.
+const ownerPromotionRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(promote-owner|promote-owner\/cancel|promote-owner\/skip-wait|promote-owner\/effectivate|demote-owner)$/);
+if(req.method==='POST'&&ownerPromotionRoute){
+  checkCsrf(req);
+  const targetId=decodeURIComponent(ownerPromotionRoute[1]);
+  const action=ownerPromotionRoute[2];
+  const body=await bodyJSON(req,3000);
+  const target=store.users.find(item=>item.id===targetId);
+  if(!target)throw httpError(404,'Conta não encontrada.');
+  const requirePrimary=()=>{if(!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode fazer isso.');};
+  const requireStrongConfirmation=async(phrase)=>{
+    if(safeText(body.confirmation,60)!==phrase)throw httpError(400,`Digite exatamente "${phrase}" para confirmar.`);
+    if(!(await passwordMatches(String(body.password||''),user)))throw httpError(403,'Senha da conta principal incorreta.');
+  };
+  if(action==='promote-owner'){
+    if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode iniciar a promoção de alguém da administração.');
+    if(target.id===user.id)throw httpError(409,'Você já é Propriedade.');
+    if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(409,'Esta conta já é Propriedade.');
+    const eligibility=ownerPromotionEligibility(target);
+    if(!eligibility)throw httpError(409,'Somente contas da administração podem ser promovidas a Propriedade.');
+    if(!eligibility.eligible)throw httpError(409,`Ainda não dá para promover: ${eligibility.missing.join('; ')}.`);
+    await requireStrongConfirmation(OWNER_PROMOTION_PHRASE);
+    const requestedAt=nowISO();
+    const effectiveAt=new Date(nowMs()+OWNER_PROMOTION_WAIT_MS).toISOString();
+    await mutate(()=>{
+      const current=store.users.find(item=>item.id===targetId);
+      const nowEligibility=ownerPromotionEligibility(current);
+      if(!nowEligibility?.eligible)throw httpError(409,`Ainda não dá para promover: ${(nowEligibility?.missing||['conta mudou']).join('; ')}.`);
+      current.ownerPromotionPending={requestedAt,effectiveAt,requestedById:user.id,requestedByName:user.name||user.username||'Conta principal'};
+      audit(user,'Promoção a Propriedade iniciada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'} • espera de 3 dias até ${effectiveAt}`);
+    });
+    const updated=store.users.find(item=>item.id===targetId);
+    return sendJSON(res,200,{ok:true,user:publicUser(updated),effectiveAt});
+  }
+  if(action==='promote-owner/cancel'){
+    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+    if(!isPrimaryOwner(user)&&target.ownerPromotionPending.requestedById!==user.id)throw httpError(403,'Somente a conta principal ou quem iniciou a promoção pode cancelar.');
+    await mutate(()=>{
+      const current=store.users.find(item=>item.id===targetId);
+      if(!current?.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+      delete current.ownerPromotionPending;
+      audit(user,'Promoção a Propriedade cancelada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'}`);
+    });
+    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+  }
+  if(action==='promote-owner/skip-wait'){
+    requirePrimary();
+    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+    await requireStrongConfirmation(OWNER_PROMOTION_PHRASE);
+    await mutate(()=>{
+      const current=store.users.find(item=>item.id===targetId);
+      if(!current?.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+      audit(user,'Espera de promoção a Propriedade pulada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'} • somente a conta principal pode pular`);
+      applyOwnerPromotion(current,user,'espera pulada pela conta principal');
+    });
+    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+  }
+  if(action==='promote-owner/effectivate'){
+    if(user?.role!=='OWNER'&&target.id!==user?.id)throw httpError(403,'Sem permissão para efetivar esta promoção.');
+    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+    if(Date.parse(target.ownerPromotionPending.effectiveAt)>nowMs())throw httpError(409,'A espera de 3 dias ainda não acabou.');
+    await effectivateDueOwnerPromotions();
+    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+  }
+  if(action==='demote-owner'){
+    requirePrimary();
+    if(isPrimaryOwner(target))throw httpError(403,'A conta principal não pode ser rebaixada.');
+    if(!(target.role==='OWNER'||accountRoles(target).includes('OWNER')))throw httpError(409,'Esta conta não é Propriedade.');
+    await requireStrongConfirmation(OWNER_DEMOTION_PHRASE);
+    await mutate(()=>{
+      const current=store.users.find(item=>item.id===targetId);
+      if(isPrimaryOwner(current))throw httpError(403,'A conta principal não pode ser rebaixada.');
+      const member=current.memberId?store.members.find(item=>item.id===current.memberId&&item.status==='ACTIVE'&&!item.hiddenAt):null;
+      current.role='ADMIN';
+      current.roles=member?['ADMIN','MEMBER']:['ADMIN'];
+      current.permissions=defaultPermissions('ADMIN');
+      current.adminSince=nowISO();
+      delete current.ownerSince;delete current.ownerPromotedBy;delete current.ownerPromotionPending;
+      audit(user,'Propriedade rebaixada à administração',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'}`);
+    });
+    revokeUserSessions(targetId);
+    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+  }
+}
+
 // STAR_PARK_OWNER_ACCOUNT_SECURITY_V1
 const manageUser=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(suspend|reactivate|role)$/);
 if(req.method==='POST'&&manageUser){
   checkCsrf(req);
-  if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode alterar cargos ou bloquear contas.');
+  if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode alterar cargos ou bloquear contas.');
   const targetId=manageUser[1];
   const action=manageUser[2];
   const body=await bodyJSON(req,3000);
@@ -1611,14 +1781,16 @@ if(req.method==='POST'&&manageUser){
   if(reason.length<5)throw httpError(400,'Informe uma justificativa com pelo menos 5 caracteres.');
   const target=store.users.find(item=>item.id===targetId);
   if(!target)throw httpError(404,'Conta não encontrada.');
-  if(target.id===user.id)throw httpError(409,'Por segurança, o OWNER não pode alterar o próprio acesso por esta tela.');
-  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida e não pode ser alterada por este recurso.');
+  if(target.id===user.id)throw httpError(409,'Por segurança, uma conta de Propriedade não pode alterar o próprio acesso por esta tela.');
+  if(isPrimaryOwner(target))throw httpError(403,'A conta principal é protegida e não pode ser alterada por este recurso.');
+  if((target.role==='OWNER'||accountRoles(target).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode alterar outra conta de Propriedade.');
   if(action==='role'&&!['ADMIN','REMOVE_ADMIN'].includes(body.role))throw httpError(400,'Ação de cargo inválida.');
 
   await mutate(()=>{
     const current=store.users.find(item=>item.id===targetId);
     if(!current)throw httpError(404,'Conta não encontrada.');
-    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida.');
+    if(isPrimaryOwner(current))throw httpError(403,'A conta principal é protegida.');
+    if((current.role==='OWNER'||accountRoles(current).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode alterar outra conta de Propriedade.');
     const changedAt=nowISO();
 
     if(action==='suspend'){
@@ -1627,7 +1799,7 @@ if(req.method==='POST'&&manageUser){
       current.disabledAt=changedAt;
       current.disabledBy=user.id;
       current.disabledReason=reason;
-      audit(user,'Conta bloqueada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+      audit(user,'Conta bloqueada pela Propriedade',`${current.name||current.username||current.email} • ${reason}`);
     }else if(action==='reactivate'){
       if(!current.disabled)throw httpError(409,'Esta conta já está ativa.');
       current.disabled=false;
@@ -1637,7 +1809,7 @@ if(req.method==='POST'&&manageUser){
       delete current.disabledAt;
       delete current.disabledBy;
       delete current.disabledReason;
-      audit(user,'Conta reativada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+      audit(user,'Conta reativada pela Propriedade',`${current.name||current.username||current.email} • ${reason}`);
     }else{
       if(current.disabled)throw httpError(409,'Reative a conta antes de alterar seu cargo.');
       if(body.role==='ADMIN'){
@@ -1647,22 +1819,24 @@ if(req.method==='POST'&&manageUser){
         current.role='ADMIN';
         current.roles=keepMember?['ADMIN','MEMBER']:['ADMIN'];
         current.permissions=defaultPermissions('ADMIN');
+        current.adminSince=changedAt;
         current.roleUpdatedAt=changedAt;
         current.roleUpdatedBy=user.id;
         current.roleChangeReason=reason;
-        audit(user,'Conta promovida a ADMIN',`${current.name||current.username||current.email} • ${reason}`);
+        audit(user,'Conta promovida à administração',`${current.name||current.username||current.email} • ${reason}`);
       }else{
-        if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não possui o cargo ADMIN.');
+        if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não está na administração.');
         const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
         const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
         current.role=keepMember?'MEMBER':null;
         current.roles=keepMember?['MEMBER']:[];
         current.permissions=keepMember?defaultPermissions('MEMBER'):[];
+        delete current.adminSince;delete current.ownerPromotionPending;
         if(!keepMember)current.memberId=null;
         current.roleUpdatedAt=changedAt;
         current.roleUpdatedBy=user.id;
         current.roleChangeReason=reason;
-        audit(user,'Cargo ADMIN removido',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
+        audit(user,'Conta removida da administração',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
       }
     }
   });
@@ -1839,7 +2013,7 @@ if(req.method==='POST'&&manageUser){
       const archiveAnnouncement=url.pathname.match(/^\/api\/admin\/announcements\/([^/]+)\/archive$/);if(req.method==='POST'&&archiveAnnouncement){checkCsrf(req);requirePermission(user,'announcements.write');const a=store.announcements.find(x=>x.id===archiveAnnouncement[1]);if(!a)throw httpError(404,'Comunicado não encontrado.');await mutate(()=>{a.status='ARCHIVED';a.archivedAt=nowISO();audit(user,'Comunicado arquivado',a.title);});return sendJSON(res,200,{ok:true});}
       const deleteAnnouncement=url.pathname.match(/^\/api\/admin\/announcements\/([^/]+)$/);if(req.method==='DELETE'&&deleteAnnouncement){checkCsrf(req);requirePermission(user,'announcements.write');await mutate(()=>{const a=store.announcements.find(x=>x.id===deleteAnnouncement[1]);if(!a)throw httpError(404,'Comunicado não encontrado.');store.announcements=store.announcements.filter(x=>x.id!==deleteAnnouncement[1]);audit(user,'Comunicado removido',a.title);});return sendJSON(res,200,{ok:true});}
        if(req.method==='POST'&&url.pathname==='/api/admin/users'){
-        checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode criar contas e convites.');
+        checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode criar contas e convites.');
         const body=await bodyJSON(req),name=safeText(body.name,60),username=safeText(body.username,24).toLowerCase(),password=String(body.password||''),role=safeText(body.role,20),memberId=safeText(body.memberId,80)||null;
         if(!name||!/^[a-z0-9._-]{3,24}$/.test(username)||password.length<6||password.length>128||!['MEMBER','ADMIN'].includes(role))throw httpError(400,'Informe nome, usuário válido, senha de pelo menos 6 caracteres e papel permitido.');
         if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');
@@ -1847,15 +2021,16 @@ if(req.method==='POST'&&manageUser){
         let linkedMember=null;
         if(memberId){linkedMember=store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt);if(!linkedMember||!memberAccountEligible(linkedMember,store.applications))throw httpError(409,'Só é possível vincular uma conta a um membro ativo com candidatura aprovada.');if(store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER')))throw httpError(409,'Este membro já possui uma conta vinculada.');}
         const salt=crypto.randomBytes(16).toString('hex'),passwordHash=(await scrypt(password,salt,64)).toString('hex');
-        const created={id:id(),name,username,role,roles:role==='ADMIN'&&memberId?['ADMIN','MEMBER']:[role],memberId,permissions:defaultPermissions(role),salt,passwordHash,createdAt:nowISO(),disabled:false};
+        const created={id:id(),name,username,role,roles:role==='ADMIN'&&memberId?['ADMIN','MEMBER']:[role],memberId,permissions:defaultPermissions(role),salt,passwordHash,createdAt:nowISO(),disabled:false,...(role==='ADMIN'?{adminSince:nowISO()}:{})};
         await mutate(()=>{if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');if(memberId&&(!memberAccountEligible(store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt),store.applications)||store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER'))))throw httpError(409,'O membro ou a conta vinculada mudou. Atualize a tela.');store.users.push(created);audit(user,'Conta criada',`@${username} • ${role}${memberId?' + MEMBER':''}`);});
         return sendJSON(res,201,{ok:true,user:publicUser(created)});
       }
        const linkMember=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/link-member$/);
        if(req.method==='POST'&&linkMember){
-         checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode consolidar identidades.');
+         checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode consolidar identidades.');
          const body=await bodyJSON(req,4000);const memberId=safeText(body.memberId,80),mergeFromUserId=safeText(body.mergeFromUserId,80);const target=store.users.find(u=>u.id===linkMember[1]&&!u.disabled);const member=store.members.find(m=>m.id===memberId&&m.status==='ACTIVE');
          if(!target||!['ADMIN','OWNER'].includes(target.role))throw httpError(404,'Conta administrativa de destino não encontrada.');
+         if(isPrimaryOwner(target)&&user.id!==target.id)throw httpError(403,'A conta principal é protegida.');
          if(!member||!memberAccountEligible(member,store.applications))throw httpError(409,'O membro precisa ter entrada ativa e candidatura aprovada.');
          if(target.memberId&&target.memberId!==member.id)throw httpError(409,'Esta conta já está vinculada a outro membro.');
          const other=store.users.find(u=>u.id!==target.id&&u.memberId===member.id&&accountRoles(u).includes('MEMBER')&&!u.disabled);

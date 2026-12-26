@@ -9,7 +9,7 @@ const cleanDisplayName=value=>String(value??'').replace(/<\/?c\d*>/gi,'').replac
 const modeLabel=value=>({soloShowdown:'Combate Solo',duoShowdown:'Combate em Dupla',trioShowdown:'Combate em Trio',gemGrab:'Pique-Gema',brawlBall:'Fute-Brawl',heist:'Roubo',bounty:'Caça-Estrelas',hotZone:'Zona Estratégica',knockout:'Nocaute',wipeout:'Eliminação',basketBrawl:'Basquete-Brawl',volleyBrawl:'Vôlei-Brawl',payload:'Carga',botDrop:'Robô Chefão',siege:'Cerco',presentPlunder:'Roubo de Presentes',trophyThieves:'Ladrões de Troféus',duels:'Duelos',showdown:'Combate',ranked:'Ranqueada',powerLeague:'Liga de Poder',clubLeague:'Liga de Clubes',megaPig:'Mega Pig'}[String(value||'')]||cleanDisplayName(value)||'Modo não informado');
 const rarityLabel=value=>({COMMON:'Comum',RARE:'Raro',SUPER_RARE:'Super Raro','SUPER RARE':'Super Raro',EPIC:'Épico',MYTHIC:'Mítico',LEGENDARY:'Lendário',ULTRA_LEGENDARY:'Ultralendário','ULTRA LEGENDARY':'Ultralendário',CHROMATIC:'Cromático',Common:'Comum',Rare:'Raro','Super Rare':'Super Raro',Epic:'Épico',Mythic:'Mítico',Legendary:'Lendário','Ultra Legendary':'Ultralendário',Chromatic:'Cromático'}[String(value||'')]||cleanDisplayName(value)||'Raridade não informada');
 const classLabel=value=>({'Damage Dealer':'Causador de Dano',Marksman:'Atirador',Tank:'Tanque',Assassin:'Assassino',Support:'Suporte',Controller:'Controlador',Artillery:'Artilharia',Fighter:'Lutador'}[String(value||'')]||cleanDisplayName(value)||'Classe não informada');
-const genericStatusLabel=value=>({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativo',REJECTED:'Rejeitada',CANCELLED:'Cancelada',SUSPENDED:'Suspenso',LEFT:'Participação encerrada',OPEN:'Aberta',REVIEWED:'Analisada',PUBLISHED:'Publicado',DRAFT:'Rascunho',ARCHIVED:'Arquivado',PUBLIC:'Público',MEMBERS:'Somente membros',OK:'Atualizado',PARTIAL:'Parcial',STALE:'Desatualizado',RATE_LIMITED:'Limite da API',UNAVAILABLE:'Indisponível',ACCESS:'Acesso',CORRECTION:'Correção',DELETION:'Exclusão',OWNER:'Proprietário',ADMIN:'Administrador',MEMBER:'Membro',MODERATOR:'Administrador',SYSTEM:'Sistema'}[String(value||'')]||cleanDisplayName(value)||'Não informado');
+const genericStatusLabel=value=>({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativo',REJECTED:'Rejeitada',CANCELLED:'Cancelada',SUSPENDED:'Suspenso',LEFT:'Participação encerrada',OPEN:'Aberta',REVIEWED:'Analisada',PUBLISHED:'Publicado',DRAFT:'Rascunho',ARCHIVED:'Arquivado',PUBLIC:'Público',MEMBERS:'Somente membros',OK:'Atualizado',PARTIAL:'Parcial',STALE:'Desatualizado',RATE_LIMITED:'Limite da API',UNAVAILABLE:'Indisponível',ACCESS:'Acesso',CORRECTION:'Correção',DELETION:'Exclusão',OWNER:'Propriedade',ADMIN:'Administração',MEMBER:'Membro',MODERATOR:'Administração',SYSTEM:'Sistema'}[String(value||'')]||cleanDisplayName(value)||'Não informado');
 function parseAnyDate(value){if(!value)return null;const raw=String(value);const compact=raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3}))?Z$/);const parsed=compact?new Date(`${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}.${String(compact[7]||'000').padEnd(3,'0')}Z`):new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw)?`${raw}T12:00:00`:raw);return Number.isNaN(parsed.getTime())?null:parsed;}
 const tagLabel=value=>{const clean=String(value||'').replace(/^#+/,'').trim();return clean?'#'+clean:'Tag não informada';};window.starParkTagLabel=tagLabel;window.starParkCleanDisplayName=cleanDisplayName;window.starParkModeLabel=modeLabel;window.starParkRarityLabel=rarityLabel;window.starParkClassLabel=classLabel;window.starParkStatusLabel=genericStatusLabel;window.starParkParseDate=parseAnyDate;
 document.addEventListener('error',event=>{const img=event.target;if(!(img instanceof HTMLImageElement))return;let candidates=[];try{candidates=JSON.parse(img.dataset.fallbacks||'[]');}catch{}if(candidates.length){img.src=candidates.shift();img.dataset.fallbacks=JSON.stringify(candidates);return;}if(img.classList.contains('brawler-character')){img.classList.add('image-unavailable');img.removeAttribute('src');return;}if(img.classList.contains('season-portrait')||img.classList.contains('sp7-portrait')){img.classList.add('sp-image-failed');img.removeAttribute('src');return;}img.classList.add('sp-image-failed');img.removeAttribute('src');img.setAttribute('aria-hidden','true');},true);
@@ -43,9 +43,9 @@ function setPage(name){
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
 document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
 $('#menuToggle').addEventListener('click',()=>{if(window.starParkToggleMenu)window.starParkToggleMenu();else{$('#sidebar').classList.add('open');$('#mobileScrim').classList.add('show');}});$('#mobileScrim').addEventListener('click',()=>{if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');}});
-function roleName(role){return ({OWNER:'Proprietário',ADMIN:'Administrador',MODERATOR:'Administrador',MEMBER:'Membro'}[role]||'Visitante');}
+function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',MEMBER:'Membro'}[role]||'Visitante');}
 function setIdentity(){
-  const u=auth.user;const labels=(u?.roles||[u?.role]).filter(Boolean).map(roleName);$('#sideIdentity').textContent=u?.name||'Visitante';$('#sideRole').textContent=u?labels.join(' + '):'Acesso público';$('#topIdentity').textContent=u?initials(u.name):'SP';
+  const u=auth.user;const labels=(u?.roles||[u?.role]).filter(Boolean).map(role=>roleName(role,u));$('#sideIdentity').textContent=u?.name||'Visitante';$('#sideRole').textContent=u?labels.join(' + '):'Acesso público';$('#topIdentity').textContent=u?initials(u.name):'SP';
   $('#topAccessButton').textContent=u?'MEU ESPAÇO':'ENTRAR';$('#topLogoutButton').hidden=!u;
   $('#sidebarSectionLabel').textContent=u?(userHasRole('ADMIN')?'ESPAÇOS DA EQUIPE':userHasRole('MEMBER')?'ESPAÇO DO MEMBRO':'EXPLORAR A STAR PARK'):'EXPLORAR A STAR PARK';
   window.dispatchEvent(new Event('starpark:auth-change'));
@@ -897,7 +897,7 @@ $('#clubRosterExport').addEventListener('click',async()=>{
 
 function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
 
-function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
+function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role,auth.user))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderOwnerPromotion();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
 function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Aguardando informação',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativa',REJECTED:'Rejeitada',CANCELLED:'Cancelada'}[s]||s);}
 function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>${esc(tagLabel(a.playerTag))} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(genericStatusLabel(a.apiLookupStatus))} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(cleanDisplayName(a.clubAtApplication)||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
 $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
@@ -1016,7 +1016,7 @@ async function copyBrawlerList(kind,button){
   const copyPromise=copyMemberRosterText(textPromise);
   text=await textPromise;
   await copyPromise;
-  setFeedback(feedback,kind==='admin'?'Lista dos administradores copiada, com número, nickname e clube. Cole no grupo dos ADMs.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
+  setFeedback(feedback,kind==='admin'?'Lista da administração copiada, com número, nickname e clube. Cole no grupo da administração.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
   toast('Lista copiada.');
  }catch(error){
   if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
@@ -1044,7 +1044,7 @@ if(select){const old=select.value;select.innerHTML='<option value="">Selecione u
 const owner=userHasRole('OWNER');
 const uniqueUsers=[...new Map(admin.users.map(u=>[String(u.username||u.id).toLocaleLowerCase('pt-BR'),u])).values()];$('#staffList').innerHTML=uniqueUsers.length?uniqueUsers.map(u=>{
  const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
- const roleLabel=[...new Set(roles.map(roleName))].join(' + ')||'Sem cargo';
+ const roleLabel=[...new Set(roles.map(role=>roleName(role,u)))].join(' + ')||'Sem cargo';
  const ownerAccount=u.role==='OWNER'||roles.includes('OWNER');
  const adminAccount=u.role==='ADMIN'||roles.includes('ADMIN');
  const isSelf=u.id===auth.user?.id;
@@ -1052,7 +1052,7 @@ const uniqueUsers=[...new Map(admin.users.map(u=>[String(u.username||u.id).toLoc
  if(owner&&!ownerAccount&&!isSelf){
   if(u.disabled){actions=`<button type="button" class="mini-action primary" data-user-action="reactivate" data-user-id="${esc(u.id)}">REATIVAR ACESSO</button>`;}
   else{
-   actions=adminAccount?`<button type="button" class="mini-action danger" data-user-action="remove-admin" data-user-id="${esc(u.id)}">REMOVER ADMIN</button>`:`<button type="button" class="mini-action primary" data-user-action="make-admin" data-user-id="${esc(u.id)}">PROMOVER A ADMIN</button>`;
+   actions=adminAccount?`<button type="button" class="mini-action danger" data-user-action="remove-admin" data-user-id="${esc(u.id)}">REMOVER DA ADMINISTRAÇÃO</button>`:`<button type="button" class="mini-action primary" data-user-action="make-admin" data-user-id="${esc(u.id)}">PROMOVER A ADMINISTRAÇÃO</button>`;
    actions+=`<button type="button" class="mini-action danger" data-user-action="suspend" data-user-id="${esc(u.id)}">BLOQUEAR CONTA</button>`;
   }
  }
@@ -1071,7 +1071,7 @@ $('#staffList').addEventListener('click',async e=>{
  const action=button.dataset.userAction;
  const reason=prompt('Informe a justificativa desta alteração (mínimo 5 caracteres):')||'';
  if(reason.trim().length<5){toast('A justificativa precisa ter pelo menos 5 caracteres.');return;}
- const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover o cargo ADMIN desta conta?', 'make-admin':'Conceder o cargo ADMIN a esta conta?'};
+ const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover esta conta da administração?', 'make-admin':'Promover esta conta à administração?'};
  if(!confirm(`${labels[action]||'Confirmar alteração?'}\n\nConta: ${target.name||target.username||'conta selecionada'}\nJustificativa: ${reason}`))return;
  const endpoint=action==='remove-admin'||action==='make-admin'?'role':action;
  const body={reason};
@@ -1080,7 +1080,7 @@ $('#staffList').addEventListener('click',async e=>{
  button.disabled=true;
  try{
   await api(`/api/admin/users/${encodeURIComponent(target.id)}/${endpoint}`,{method:'POST',body:JSON.stringify(body)});
-  toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Cargo ADMIN removido.':'Cargo ADMIN concedido.');
+  toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Conta removida da administração.':'Conta promovida à administração.');
   await loadAdminData();
  }catch(error){toast(error.message);button.disabled=false;}
 });
@@ -1093,14 +1093,14 @@ function renderPasswordAccounts(){
  panel.style.display=owner?'':'none';
  if(!owner){host.innerHTML='';return;}
  const accounts=(admin.users||[])
-  .filter(u=>u.role!=='OWNER'&&!(Array.isArray(u.roles)&&u.roles.includes('OWNER'))&&u.id!==auth.user?.id)
+  .filter(u=>!u.primaryOwner&&u.id!==auth.user?.id&&(auth.user?.primaryOwner||(u.role!=='OWNER'&&!(Array.isArray(u.roles)&&u.roles.includes('OWNER')))))
   .slice()
   .sort((a,b)=>((b.role==='ADMIN')-(a.role==='ADMIN'))||String(a.name||a.username||'').localeCompare(String(b.name||b.username||''),'pt-BR'));
  host.innerHTML=accounts.length?accounts.map(u=>{
   const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
-  const roleLabel=[...new Set(roles.map(roleName))].join(' + ')||'Sem cargo';
+  const roleLabel=[...new Set(roles.map(role=>roleName(role,u)))].join(' + ')||'Sem cargo';
   return `<article class="admin-row"><span class="player-avatar">${esc(initials(u.name))}</span><div class="admin-row-main"><b>${esc(u.name||u.username||'Conta sem nome')}</b><small>${u.username?'@'+esc(u.username):'Usuário pendente de definição'} · ${esc(roleLabel)}${u.mustChangePassword?' · aguardando troca da senha temporária':''}</small><span class="status-tag ${u.disabled?'warn':'good'}">${u.disabled?'BLOQUEADA':'ATIVA'}</span></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-temp-password="${esc(u.id)}" ${u.disabled?'disabled title="Reative a conta antes"':''}>GERAR SENHA TEMPORÁRIA</button></div></article>`;
- }).join(''):'<div class="empty-box"><b>Nenhuma conta de membro ou administrador.</b></div>';
+ }).join(''):'<div class="empty-box"><b>Nenhuma conta de membro ou da administração.</b></div>';
 }
 $('#passwordAccountList')?.addEventListener('click',async e=>{
  const button=e.target.closest('[data-temp-password]');
@@ -1124,6 +1124,111 @@ $('#passwordAccountList')?.addEventListener('click',async e=>{
   await loadAdminData();
  }catch(error){toast(error.message);button.disabled=false;}
 });
+
+// 7.6.7: promoção da administração a Propriedade (espera de
+// 3 dias com cronômetro ao vivo no navegador, sem gastar cota).
+let ownerCountdownTimer=null;
+function ownerCountdownParts(ms){
+ const total=Math.max(0,Math.floor(ms/1000));
+ const pad=n=>String(n).padStart(2,'0');
+ return {days:String(Math.floor(total/86400)),hours:pad(Math.floor(total%86400/3600)),minutes:pad(Math.floor(total%3600/60)),seconds:pad(total%60)};
+}
+function formatOwnerCountdown(ms){
+ const p=ownerCountdownParts(ms);
+ return `${p.days} dia(s) ${p.hours}:${p.minutes}:${p.seconds}`;
+}
+function ownerCountdownMarkup(effectiveAt,requestedAt,targetId){
+ const p=ownerCountdownParts(Date.parse(effectiveAt)-Date.now());
+ const start=Date.parse(requestedAt||''),end=Date.parse(effectiveAt);
+ const pct=Number.isFinite(start)&&end>start?Math.min(100,Math.max(0,((Date.now()-start)/(end-start))*100)):0;
+ const unit=(value,label,key)=>`<div class="sp-owner-unit"><strong data-owner-unit="${key}">${value}</strong><small>${label}</small></div>`;
+ return `<div class="sp-owner-countdown" data-owner-countdown="${esc(effectiveAt)}" data-owner-target="${esc(targetId||'')}" role="timer" aria-label="Tempo restante da espera">${unit(p.days,'DIAS','days')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.hours,'HORAS','hours')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.minutes,'MIN','minutes')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.seconds,'SEG','seconds')}</div><div class="sp-owner-progress" aria-hidden="true"><i data-owner-progress style="width:${pct.toFixed(2)}%"></i></div>`;
+}
+function renderOwnerPromotion(){
+ const panel=$('#ownerPromotionPanel');if(!panel)return;
+ const isPrimary=Boolean(auth.user?.primaryOwner);
+ const pending=(admin.users||[]).filter(u=>u.ownerPromotionPending);
+ const isOwner=userHasRole('OWNER');panel.hidden=!(isOwner||pending.length);
+ if(panel.hidden){if(ownerCountdownTimer){clearInterval(ownerCountdownTimer);ownerCountdownTimer=null;}return;}
+ const host=$('#ownerPromotionPending');
+ host.innerHTML=pending.length?pending.map(u=>`<article class="sp-owner-pending"><div class="sp-owner-pending-head"><span class="sp-owner-pending-star" aria-hidden="true">★</span><div><b>${esc(u.name||u.username||'Administração')}</b><small>em espera para virar Propriedade</small></div></div>${ownerCountdownMarkup(u.ownerPromotionPending.effectiveAt,u.ownerPromotionPending.requestedAt,u.id)}<p class="sp-owner-release">Libera em <strong>${esc(dateTime(u.ownerPromotionPending.effectiveAt))}</strong>${u.ownerPromotionPending.requestedByName?` · iniciada por ${esc(u.ownerPromotionPending.requestedByName)}`:''}</p>${(isPrimary||u.ownerPromotionPending.requestedById===auth.user?.id)?`<div class="sp-owner-pending-actions">${isPrimary?`<div class="sp-owner-skip"><p><strong>Só a conta principal pula a espera.</strong></p><div class="sp-owner-confirm"><label>Confirmação<input data-skip-phrase="${esc(u.id)}" placeholder="PROMOVER A PROPRIEDADE" autocomplete="off"></label><label>Sua senha<input data-skip-password="${esc(u.id)}" type="password" autocomplete="current-password"></label></div><button type="button" class="btn btn-yellow btn-block" data-owner-skip="${esc(u.id)}">PULAR ESPERA E PROMOVER AGORA</button></div>`:''}<button type="button" class="sp-owner-cancel" data-owner-cancel="${esc(u.id)}">Cancelar promoção</button></div>`:''}</article>`).join(''):'';
+ if(ownerCountdownTimer)clearInterval(ownerCountdownTimer);
+ if(pending.length){
+  const tick=()=>{
+   let finished=false;
+   document.querySelectorAll('[data-owner-countdown]').forEach(el=>{
+    const left=Date.parse(el.dataset.ownerCountdown)-Date.now();
+    const parts=ownerCountdownParts(left);
+    el.querySelectorAll('[data-owner-unit]').forEach(unit=>{unit.textContent=parts[unit.dataset.ownerUnit];});
+    const bar=el.parentElement?.querySelector('[data-owner-progress]');
+    if(bar){const total=3*86400000;bar.style.width=`${Math.min(100,Math.max(0,(1-left/total)*100)).toFixed(2)}%`;}
+    if(left<=0&&!el.dataset.done){el.dataset.done='1';finished=true;api(`/api/admin/users/${encodeURIComponent(el.dataset.ownerTarget)}/promote-owner/effectivate`,{method:'POST',body:'{}'}).then(()=>{toast('Promoção a Propriedade liberada.');loadAdminData();}).catch(()=>loadAdminData());}
+   });
+   if(finished&&ownerCountdownTimer){clearInterval(ownerCountdownTimer);ownerCountdownTimer=null;}
+  };
+  tick();ownerCountdownTimer=setInterval(tick,1000);
+ }
+ const form=$('#ownerPromotionForm'),select=$('#ownerPromotionSelect');
+ if(form&&select){
+  form.hidden=!isOwner;
+  const admins=(admin.users||[]).filter(u=>(u.role==='ADMIN'||(Array.isArray(u.roles)&&u.roles.includes('ADMIN')))&&!u.ownerPromotionPending);
+  select.innerHTML=admins.length?admins.map(u=>{
+   const e=u.ownerPromotionEligibility;
+   const label=e?.eligible?`${u.name||u.username} · pronto`:`${u.name||u.username} · ainda não`;
+   return `<option value="${esc(u.id)}" data-eligible="${e?.eligible?'1':''}" data-missing="${esc((e?.missing||[]).join('; '))}">${esc(label)}</option>`;
+  }).join(''):'<option value="">Ninguém na administração</option>';
+  const hint=$('#ownerPromotionEligibility');
+  const paintHint=()=>{if(!hint)return;const opt=select.selectedOptions?.[0];if(!opt||!opt.value){hint.textContent='';hint.className='sp-owner-eligibility';return;}const ok=opt.dataset.eligible==='1';hint.className=`sp-owner-eligibility ${ok?'is-ready':'is-missing'}`;hint.textContent=ok?'★ Pronto: 7 dias de Administração e ativo.':`Ainda falta: ${opt.dataset.missing||'cumprir os requisitos'}.`;};
+  select.onchange=paintHint;paintHint();
+ }
+ const demoteForm=$('#ownerDemotionForm'),demoteSelect=$('#ownerDemotionSelect');
+ if(demoteForm&&demoteSelect){
+  const promoted=(admin.users||[]).filter(u=>(u.role==='OWNER'||(Array.isArray(u.roles)&&u.roles.includes('OWNER')))&&!u.primaryOwner);
+  demoteForm.hidden=!(isPrimary&&promoted.length);
+  demoteSelect.innerHTML=promoted.map(u=>`<option value="${esc(u.id)}">${esc(u.name||u.username||'Propriedade promovida')}</option>`).join('');
+ }
+}
+$('#ownerPromotionForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const targetId=$('#ownerPromotionSelect').value;
+ if(!targetId)return toast('Escolha alguém da administração pronto para promover.');
+ if(!confirm('Iniciar a promoção a Propriedade? A espera é de 3 dias, com cronômetro na tela, e você pode cancelar quando quiser.'))return;
+ try{
+  await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner`,{method:'POST',body:JSON.stringify({confirmation:$('#ownerPromotionPhrase').value,password:$('#ownerPromotionPassword').value})});
+  toast('Promoção iniciada. O cronômetro de 3 dias já está correndo.');
+  e.currentTarget.reset();await loadAdminData();
+ }catch(error){setFeedback('#ownerPromotionFeedback',error.message,true);toast(error.message);}
+});
+$('#ownerPromotionPending')?.addEventListener('click',async e=>{
+ const skip=e.target.closest('[data-owner-skip]'),cancel=e.target.closest('[data-owner-cancel]');
+ if(!skip&&!cancel)return;
+ const targetId=(skip||cancel).dataset.ownerSkip||(skip||cancel).dataset.ownerCancel;
+ try{
+  if(cancel){
+   if(!confirm('Cancelar esta promoção a Propriedade?'))return;
+   await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner/cancel`,{method:'POST',body:'{}'});
+   toast('Promoção cancelada.');
+  }else{
+   const phrase=document.querySelector(`[data-skip-phrase="${CSS.escape(targetId)}"]`)?.value||'';
+   const password=document.querySelector(`[data-skip-password="${CSS.escape(targetId)}"]`)?.value||'';
+   if(!confirm('Pular a espera e promover a Propriedade agora? Só a conta principal pode fazer isso.'))return;
+   await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner/skip-wait`,{method:'POST',body:JSON.stringify({confirmation:phrase,password})});
+   toast('Promoção efetivada. Nova conta de Propriedade na casa.');
+  }
+  await loadAdminData();
+ }catch(error){toast(error.message);}
+});
+$('#ownerDemotionForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const targetId=$('#ownerDemotionSelect').value;
+ if(!targetId)return;
+ if(!confirm('Rebaixar esta conta de Propriedade de volta para a administração? As sessões dela serão encerradas.'))return;
+ try{
+  await api(`/api/admin/users/${encodeURIComponent(targetId)}/demote-owner`,{method:'POST',body:JSON.stringify({confirmation:$('#ownerDemotionPhrase').value,password:$('#ownerDemotionPassword').value})});
+  toast('Conta rebaixada para a administração.');
+  e.currentTarget.reset();await loadAdminData();
+ }catch(error){toast(error.message);}
+});
 function renderAccountRequests(){
  const list=admin.accountRequests||[];const pending=list.filter(r=>r.status==='PENDING');
  $('#pendingAccountCount').textContent=pending.length;$('#pendingAccountCount').title=`${pending.length} aguardando análise de ${list.length} pedidos`;$('#accountRequestTotal').textContent=list.length;$('#accountRequestPending').textContent=pending.length;
@@ -1138,7 +1243,7 @@ $('#accountRequestList').addEventListener('click',async e=>{
  }catch(error){toast(error.message);}
 });
 $('#staffRole').addEventListener('change',()=>{const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';$('#staffMemberLink').style.display='';});$('#staffForm').addEventListener('submit',async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));await api('/api/admin/users',{method:'POST',body:JSON.stringify(body)});e.currentTarget.reset();setFeedback('#staffFeedback','Conta criada com sucesso.');await loadAdminData();}catch(err){setFeedback('#staffFeedback',err.message,true);}});
-function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Proprietário</option><option value="ADMIN">Administrador</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
+function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Propriedade</option><option value="ADMIN">Administração</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
 function renderPrivacy(){$('#privacyAdminList').innerHTML=admin.privacy.length?admin.privacy.map(p=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(genericStatusLabel(p.type))} · ${esc(genericStatusLabel(p.status))}</b><small>${dateTime(p.createdAt)} · ${esc(p.details)}</small></div><div class="admin-row-actions">${p.status==='OPEN'?`<button class="mini-action primary" data-resolve-privacy="${esc(p.id)}">MARCAR ANALISADA</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhuma solicitação aberta.</b></div>';}
 $('#privacyAdminList').addEventListener('click',async e=>{const b=e.target.closest('[data-resolve-privacy]');if(!b)return;try{await api('/api/admin/privacy/resolve',{method:'POST',body:JSON.stringify({id:b.dataset.resolvePrivacy})});await loadAdminData();}catch(err){toast(err.message);}});
 // ===== Painel único API & sincronização (7.4.1) =====
