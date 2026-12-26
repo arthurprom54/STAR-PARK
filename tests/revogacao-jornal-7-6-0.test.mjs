@@ -7,15 +7,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => fs.readFile(path.join(ROOT, name), 'utf8');
 
-test('7.6.1 versão consistente', async () => {
+test('7.6.2 versão consistente', async () => {
   const [pkg, server, html, sw] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.6.1');
-  assert.match(server, /APP_VERSION = '7\.6\.1'/);
-  assert.match(html, /\?v=7\.6\.1/);
+  assert.equal(JSON.parse(pkg).version, '7.6.2');
+  assert.match(server, /APP_VERSION = '7\.6\.2'/);
+  assert.match(html, /\?v=7\.6\.2/);
   assert.doesNotMatch(html, /7\.5\.6/);
-  assert.match(sw, /star-park-public-shell-7\.6\.1/);
+  assert.match(sw, /star-park-public-shell-7\.6\.2/);
 });
 
 test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {

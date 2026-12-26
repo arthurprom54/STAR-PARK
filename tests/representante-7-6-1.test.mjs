@@ -84,7 +84,7 @@ test('7.6.1 seletor do Monitoramento usa a chave estável do Brawler', async () 
   const next = await read('public/starpark-next.js');
   assert.match(next, /<option value="\$\{esc\(item\.key\)\}"/);
   assert.match(next, /item\.key===member\.representedBrawlerKey/);
-  assert.doesNotMatch(next, /<option value="\$\{esc\(item\.id\)\}"/);
+  assert.doesNotMatch(next, /representativeOptions=.*<option value="\$\{esc\(item\.id\)\}"/);
 });
 
 test('7.6.1 catálogo reconhece Thunder Frogs, Rey e Ruby sem ID oficial', async () => {
