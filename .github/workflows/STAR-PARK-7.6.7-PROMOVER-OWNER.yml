@@ -1,0 +1,1423 @@
+name: STAR PARK 7.6.7 — promoção da administração a Propriedade (arquivo único)
+
+# Uma única execução sobre a 7.6.6. Aprovado pela Zilene em 26/12/2026:
+# qualquer conta de Propriedade pode iniciar a promoção de alguém da
+# administração a Propriedade (tudo da conta de Propriedade), com
+# pré-requisitos (administração há pelo menos
+# 7 dias e ativo), confirmação forte (frase + senha) e espera de 3 dias com
+# cronômetro ao vivo segundo a segundo na Equipe. Só a conta principal pode
+# pular a espera. Quem iniciou ou a principal pode cancelar. A conta
+# principal é protegida (ninguém a rebaixa, bloqueia ou troca sua senha) e
+# pode rebaixar uma conta promovida de volta à administração. Tudo auditado.
+# Cargos em português neutro: Conta principal, Propriedade, Administração
+# e Membro, sem selos novos. Frases: PROMOVER A PROPRIEDADE /
+# REBAIXAR PROPRIEDADE. Design refeito a pedido dela: hero azul→roxo da
+# casa, cronômetro em blocos grandes com barra de progresso, pouco texto.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos: aprovação separada da Zilene.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.6.7 em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_PROMOVER_OWNER_7_6_7"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-6-7-promover-owner
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.6.7, testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_PROMOVER_OWNER_7_6_7' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-6-7-promover-owner-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.6.7 de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.6.6':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.6.6, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-6-7-promover-owner.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index 76f031a..ff23b3a 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,4 +1,12 @@
+          -# STAR PARK 7.6.6
+          +# STAR PARK 7.6.7
+          +
+          +## Promoção da administração a Propriedade (7.6.7)
+          +
+          +- Qualquer conta de Propriedade pode iniciar a promoção de alguém da administração a Propriedade (tudo da conta de Propriedade), com pré-requisitos (administração há pelo menos 7 dias e ativo), confirmação forte (frase PROMOVER A PROPRIEDADE + senha) e espera de 3 dias com cronômetro ao vivo segundo a segundo na Equipe. Cargos em português neutro: Conta principal, Propriedade, Administração e Membro, sem selos novos.
+          +- Só a conta principal pode pular a espera. Quem iniciou a promoção ou a conta principal pode cancelar.
+          +- A conta principal é protegida: nenhuma conta promovida pode rebaixá-la, bloqueá-la ou trocar sua senha. A principal pode rebaixar uma conta promovida de volta à administração (frase REBAIXAR PROPRIEDADE).
+          +- Tudo fica na auditoria: início, cancelamento, pulo de espera, efetivação e rebaixamento.
+          +
+           
+           ## Reativar membro sem beco sem saída (7.6.6)
+           
+          diff --git a/package.json b/package.json
+          index 600b622..13cbd03 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.6.6",
+          +  "version": "7.6.7",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index 36ee638..6538920 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -9,7 +9,7 @@ const cleanDisplayName=value=>String(value??'').replace(/<\/?c\d*>/gi,'').replac
+           const modeLabel=value=>({soloShowdown:'Combate Solo',duoShowdown:'Combate em Dupla',trioShowdown:'Combate em Trio',gemGrab:'Pique-Gema',brawlBall:'Fute-Brawl',heist:'Roubo',bounty:'Caça-Estrelas',hotZone:'Zona Estratégica',knockout:'Nocaute',wipeout:'Eliminação',basketBrawl:'Basquete-Brawl',volleyBrawl:'Vôlei-Brawl',payload:'Carga',botDrop:'Robô Chefão',siege:'Cerco',presentPlunder:'Roubo de Presentes',trophyThieves:'Ladrões de Troféus',duels:'Duelos',showdown:'Combate',ranked:'Ranqueada',powerLeague:'Liga de Poder',clubLeague:'Liga de Clubes',megaPig:'Mega Pig'}[String(value||'')]||cleanDisplayName(value)||'Modo não informado');
+           const rarityLabel=value=>({COMMON:'Comum',RARE:'Raro',SUPER_RARE:'Super Raro','SUPER RARE':'Super Raro',EPIC:'Épico',MYTHIC:'Mítico',LEGENDARY:'Lendário',ULTRA_LEGENDARY:'Ultralendário','ULTRA LEGENDARY':'Ultralendário',CHROMATIC:'Cromático',Common:'Comum',Rare:'Raro','Super Rare':'Super Raro',Epic:'Épico',Mythic:'Mítico',Legendary:'Lendário','Ultra Legendary':'Ultralendário',Chromatic:'Cromático'}[String(value||'')]||cleanDisplayName(value)||'Raridade não informada');
+           const classLabel=value=>({'Damage Dealer':'Causador de Dano',Marksman:'Atirador',Tank:'Tanque',Assassin:'Assassino',Support:'Suporte',Controller:'Controlador',Artillery:'Artilharia',Fighter:'Lutador'}[String(value||'')]||cleanDisplayName(value)||'Classe não informada');
+          -const genericStatusLabel=value=>({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativo',REJECTED:'Rejeitada',CANCELLED:'Cancelada',SUSPENDED:'Suspenso',LEFT:'Participação encerrada',OPEN:'Aberta',REVIEWED:'Analisada',PUBLISHED:'Publicado',DRAFT:'Rascunho',ARCHIVED:'Arquivado',PUBLIC:'Público',MEMBERS:'Somente membros',OK:'Atualizado',PARTIAL:'Parcial',STALE:'Desatualizado',RATE_LIMITED:'Limite da API',UNAVAILABLE:'Indisponível',ACCESS:'Acesso',CORRECTION:'Correção',DELETION:'Exclusão',OWNER:'Proprietário',ADMIN:'Administrador',MEMBER:'Membro',MODERATOR:'Administrador',SYSTEM:'Sistema'}[String(value||'')]||cleanDisplayName(value)||'Não informado');
+          +const genericStatusLabel=value=>({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativo',REJECTED:'Rejeitada',CANCELLED:'Cancelada',SUSPENDED:'Suspenso',LEFT:'Participação encerrada',OPEN:'Aberta',REVIEWED:'Analisada',PUBLISHED:'Publicado',DRAFT:'Rascunho',ARCHIVED:'Arquivado',PUBLIC:'Público',MEMBERS:'Somente membros',OK:'Atualizado',PARTIAL:'Parcial',STALE:'Desatualizado',RATE_LIMITED:'Limite da API',UNAVAILABLE:'Indisponível',ACCESS:'Acesso',CORRECTION:'Correção',DELETION:'Exclusão',OWNER:'Propriedade',ADMIN:'Administração',MEMBER:'Membro',MODERATOR:'Administração',SYSTEM:'Sistema'}[String(value||'')]||cleanDisplayName(value)||'Não informado');
+           function parseAnyDate(value){if(!value)return null;const raw=String(value);const compact=raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3}))?Z$/);const parsed=compact?new Date(`${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}.${String(compact[7]||'000').padEnd(3,'0')}Z`):new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw)?`${raw}T12:00:00`:raw);return Number.isNaN(parsed.getTime())?null:parsed;}
+           const tagLabel=value=>{const clean=String(value||'').replace(/^#+/,'').trim();return clean?'#'+clean:'Tag não informada';};window.starParkTagLabel=tagLabel;window.starParkCleanDisplayName=cleanDisplayName;window.starParkModeLabel=modeLabel;window.starParkRarityLabel=rarityLabel;window.starParkClassLabel=classLabel;window.starParkStatusLabel=genericStatusLabel;window.starParkParseDate=parseAnyDate;
+           document.addEventListener('error',event=>{const img=event.target;if(!(img instanceof HTMLImageElement))return;let candidates=[];try{candidates=JSON.parse(img.dataset.fallbacks||'[]');}catch{}if(candidates.length){img.src=candidates.shift();img.dataset.fallbacks=JSON.stringify(candidates);return;}if(img.classList.contains('brawler-character')){img.classList.add('image-unavailable');img.removeAttribute('src');return;}if(img.classList.contains('season-portrait')||img.classList.contains('sp7-portrait')){img.classList.add('sp-image-failed');img.removeAttribute('src');return;}img.classList.add('sp-image-failed');img.removeAttribute('src');img.setAttribute('aria-hidden','true');},true);
+          @@ -43,9 +43,9 @@ function setPage(name){
+           $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
+           document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
+           $('#menuToggle').addEventListener('click',()=>{if(window.starParkToggleMenu)window.starParkToggleMenu();else{$('#sidebar').classList.add('open');$('#mobileScrim').classList.add('show');}});$('#mobileScrim').addEventListener('click',()=>{if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');}});
+          -function roleName(role){return ({OWNER:'Proprietário',ADMIN:'Administrador',MODERATOR:'Administrador',MEMBER:'Membro'}[role]||'Visitante');}
+          +function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',MEMBER:'Membro'}[role]||'Visitante');}
+           function setIdentity(){
+          -  const u=auth.user;const labels=(u?.roles||[u?.role]).filter(Boolean).map(roleName);$('#sideIdentity').textContent=u?.name||'Visitante';$('#sideRole').textContent=u?labels.join(' + '):'Acesso público';$('#topIdentity').textContent=u?initials(u.name):'SP';
+          +  const u=auth.user;const labels=(u?.roles||[u?.role]).filter(Boolean).map(role=>roleName(role,u));$('#sideIdentity').textContent=u?.name||'Visitante';$('#sideRole').textContent=u?labels.join(' + '):'Acesso público';$('#topIdentity').textContent=u?initials(u.name):'SP';
+             $('#topAccessButton').textContent=u?'MEU ESPAÇO':'ENTRAR';$('#topLogoutButton').hidden=!u;
+             $('#sidebarSectionLabel').textContent=u?(userHasRole('ADMIN')?'ESPAÇOS DA EQUIPE':userHasRole('MEMBER')?'ESPAÇO DO MEMBRO':'EXPLORAR A STAR PARK'):'EXPLORAR A STAR PARK';
+             window.dispatchEvent(new Event('starpark:auth-change'));
+          @@ -897,7 +897,7 @@ $('#clubRosterExport').addEventListener('click',async()=>{
+           
+           function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
+           
+          -function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
+          +function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role,auth.user))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderOwnerPromotion();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
+           function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Aguardando informação',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativa',REJECTED:'Rejeitada',CANCELLED:'Cancelada'}[s]||s);}
+           function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>${esc(tagLabel(a.playerTag))} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(genericStatusLabel(a.apiLookupStatus))} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(cleanDisplayName(a.clubAtApplication)||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
+           $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
+          @@ -1016,7 +1016,7 @@ async function copyBrawlerList(kind,button){
+             const copyPromise=copyMemberRosterText(textPromise);
+             text=await textPromise;
+             await copyPromise;
+          -  setFeedback(feedback,kind==='admin'?'Lista dos administradores copiada, com número, nickname e clube. Cole no grupo dos ADMs.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
+          +  setFeedback(feedback,kind==='admin'?'Lista da administração copiada, com número, nickname e clube. Cole no grupo da administração.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
+             toast('Lista copiada.');
+            }catch(error){
+             if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
+          @@ -1044,7 +1044,7 @@ if(select){const old=select.value;select.innerHTML='<option value="">Selecione u
+           const owner=userHasRole('OWNER');
+           const uniqueUsers=[...new Map(admin.users.map(u=>[String(u.username||u.id).toLocaleLowerCase('pt-BR'),u])).values()];$('#staffList').innerHTML=uniqueUsers.length?uniqueUsers.map(u=>{
+            const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
+          - const roleLabel=[...new Set(roles.map(roleName))].join(' + ')||'Sem cargo';
+          + const roleLabel=[...new Set(roles.map(role=>roleName(role,u)))].join(' + ')||'Sem cargo';
+            const ownerAccount=u.role==='OWNER'||roles.includes('OWNER');
+            const adminAccount=u.role==='ADMIN'||roles.includes('ADMIN');
+            const isSelf=u.id===auth.user?.id;
+          @@ -1052,7 +1052,7 @@ const uniqueUsers=[...new Map(admin.users.map(u=>[String(u.username||u.id).toLoc
+            if(owner&&!ownerAccount&&!isSelf){
+             if(u.disabled){actions=`<button type="button" class="mini-action primary" data-user-action="reactivate" data-user-id="${esc(u.id)}">REATIVAR ACESSO</button>`;}
+             else{
+          -   actions=adminAccount?`<button type="button" class="mini-action danger" data-user-action="remove-admin" data-user-id="${esc(u.id)}">REMOVER ADMIN</button>`:`<button type="button" class="mini-action primary" data-user-action="make-admin" data-user-id="${esc(u.id)}">PROMOVER A ADMIN</button>`;
+          +   actions=adminAccount?`<button type="button" class="mini-action danger" data-user-action="remove-admin" data-user-id="${esc(u.id)}">REMOVER DA ADMINISTRAÇÃO</button>`:`<button type="button" class="mini-action primary" data-user-action="make-admin" data-user-id="${esc(u.id)}">PROMOVER A ADMINISTRAÇÃO</button>`;
+              actions+=`<button type="button" class="mini-action danger" data-user-action="suspend" data-user-id="${esc(u.id)}">BLOQUEAR CONTA</button>`;
+             }
+            }
+          @@ -1071,7 +1071,7 @@ $('#staffList').addEventListener('click',async e=>{
+            const action=button.dataset.userAction;
+            const reason=prompt('Informe a justificativa desta alteração (mínimo 5 caracteres):')||'';
+            if(reason.trim().length<5){toast('A justificativa precisa ter pelo menos 5 caracteres.');return;}
+          - const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover o cargo ADMIN desta conta?', 'make-admin':'Conceder o cargo ADMIN a esta conta?'};
+          + const labels={suspend:'Bloquear esta conta e encerrar suas sessões?',reactivate:'Reativar esta conta? O usuário precisará entrar novamente.', 'remove-admin':'Remover esta conta da administração?', 'make-admin':'Promover esta conta à administração?'};
+            if(!confirm(`${labels[action]||'Confirmar alteração?'}\n\nConta: ${target.name||target.username||'conta selecionada'}\nJustificativa: ${reason}`))return;
+            const endpoint=action==='remove-admin'||action==='make-admin'?'role':action;
+            const body={reason};
+          @@ -1080,7 +1080,7 @@ $('#staffList').addEventListener('click',async e=>{
+            button.disabled=true;
+            try{
+             await api(`/api/admin/users/${encodeURIComponent(target.id)}/${endpoint}`,{method:'POST',body:JSON.stringify(body)});
+          -  toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Cargo ADMIN removido.':'Cargo ADMIN concedido.');
+          +  toast(action==='suspend'?'Conta bloqueada e sessões encerradas.':action==='reactivate'?'Conta reativada.':action==='remove-admin'?'Conta removida da administração.':'Conta promovida à administração.');
+             await loadAdminData();
+            }catch(error){toast(error.message);button.disabled=false;}
+           });
+          @@ -1093,14 +1093,14 @@ function renderPasswordAccounts(){
+            panel.style.display=owner?'':'none';
+            if(!owner){host.innerHTML='';return;}
+            const accounts=(admin.users||[])
+          -  .filter(u=>u.role!=='OWNER'&&!(Array.isArray(u.roles)&&u.roles.includes('OWNER'))&&u.id!==auth.user?.id)
+          +  .filter(u=>!u.primaryOwner&&u.id!==auth.user?.id&&(auth.user?.primaryOwner||(u.role!=='OWNER'&&!(Array.isArray(u.roles)&&u.roles.includes('OWNER')))))
+             .slice()
+             .sort((a,b)=>((b.role==='ADMIN')-(a.role==='ADMIN'))||String(a.name||a.username||'').localeCompare(String(b.name||b.username||''),'pt-BR'));
+            host.innerHTML=accounts.length?accounts.map(u=>{
+             const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
+          -  const roleLabel=[...new Set(roles.map(roleName))].join(' + ')||'Sem cargo';
+          +  const roleLabel=[...new Set(roles.map(role=>roleName(role,u)))].join(' + ')||'Sem cargo';
+             return `<article class="admin-row"><span class="player-avatar">${esc(initials(u.name))}</span><div class="admin-row-main"><b>${esc(u.name||u.username||'Conta sem nome')}</b><small>${u.username?'@'+esc(u.username):'Usuário pendente de definição'} · ${esc(roleLabel)}${u.mustChangePassword?' · aguardando troca da senha temporária':''}</small><span class="status-tag ${u.disabled?'warn':'good'}">${u.disabled?'BLOQUEADA':'ATIVA'}</span></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-temp-password="${esc(u.id)}" ${u.disabled?'disabled title="Reative a conta antes"':''}>GERAR SENHA TEMPORÁRIA</button></div></article>`;
+          - }).join(''):'<div class="empty-box"><b>Nenhuma conta de membro ou administrador.</b></div>';
+          + }).join(''):'<div class="empty-box"><b>Nenhuma conta de membro ou da administração.</b></div>';
+           }
+           $('#passwordAccountList')?.addEventListener('click',async e=>{
+            const button=e.target.closest('[data-temp-password]');
+          @@ -1124,6 +1124,111 @@ $('#passwordAccountList')?.addEventListener('click',async e=>{
+             await loadAdminData();
+            }catch(error){toast(error.message);button.disabled=false;}
+           });
+          +
+          +// 7.6.7: promoção da administração a Propriedade (espera de
+          +// 3 dias com cronômetro ao vivo no navegador, sem gastar cota).
+          +let ownerCountdownTimer=null;
+          +function ownerCountdownParts(ms){
+          + const total=Math.max(0,Math.floor(ms/1000));
+          + const pad=n=>String(n).padStart(2,'0');
+          + return {days:String(Math.floor(total/86400)),hours:pad(Math.floor(total%86400/3600)),minutes:pad(Math.floor(total%3600/60)),seconds:pad(total%60)};
+          +}
+          +function formatOwnerCountdown(ms){
+          + const p=ownerCountdownParts(ms);
+          + return `${p.days} dia(s) ${p.hours}:${p.minutes}:${p.seconds}`;
+          +}
+          +function ownerCountdownMarkup(effectiveAt,requestedAt,targetId){
+          + const p=ownerCountdownParts(Date.parse(effectiveAt)-Date.now());
+          + const start=Date.parse(requestedAt||''),end=Date.parse(effectiveAt);
+          + const pct=Number.isFinite(start)&&end>start?Math.min(100,Math.max(0,((Date.now()-start)/(end-start))*100)):0;
+          + const unit=(value,label,key)=>`<div class="sp-owner-unit"><strong data-owner-unit="${key}">${value}</strong><small>${label}</small></div>`;
+          + return `<div class="sp-owner-countdown" data-owner-countdown="${esc(effectiveAt)}" data-owner-target="${esc(targetId||'')}" role="timer" aria-label="Tempo restante da espera">${unit(p.days,'DIAS','days')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.hours,'HORAS','hours')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.minutes,'MIN','minutes')}<span class="sp-owner-sep" aria-hidden="true">:</span>${unit(p.seconds,'SEG','seconds')}</div><div class="sp-owner-progress" aria-hidden="true"><i data-owner-progress style="width:${pct.toFixed(2)}%"></i></div>`;
+          +}
+          +function renderOwnerPromotion(){
+          + const panel=$('#ownerPromotionPanel');if(!panel)return;
+          + const isPrimary=Boolean(auth.user?.primaryOwner);
+          + const pending=(admin.users||[]).filter(u=>u.ownerPromotionPending);
+          + const isOwner=userHasRole('OWNER');panel.hidden=!(isOwner||pending.length);
+          + if(panel.hidden){if(ownerCountdownTimer){clearInterval(ownerCountdownTimer);ownerCountdownTimer=null;}return;}
+          + const host=$('#ownerPromotionPending');
+          + host.innerHTML=pending.length?pending.map(u=>`<article class="sp-owner-pending"><div class="sp-owner-pending-head"><span class="sp-owner-pending-star" aria-hidden="true">★</span><div><b>${esc(u.name||u.username||'Administração')}</b><small>em espera para virar Propriedade</small></div></div>${ownerCountdownMarkup(u.ownerPromotionPending.effectiveAt,u.ownerPromotionPending.requestedAt,u.id)}<p class="sp-owner-release">Libera em <strong>${esc(dateTime(u.ownerPromotionPending.effectiveAt))}</strong>${u.ownerPromotionPending.requestedByName?` · iniciada por ${esc(u.ownerPromotionPending.requestedByName)}`:''}</p>${(isPrimary||u.ownerPromotionPending.requestedById===auth.user?.id)?`<div class="sp-owner-pending-actions">${isPrimary?`<div class="sp-owner-skip"><p><strong>Só a conta principal pula a espera.</strong></p><div class="sp-owner-confirm"><label>Confirmação<input data-skip-phrase="${esc(u.id)}" placeholder="PROMOVER A PROPRIEDADE" autocomplete="off"></label><label>Sua senha<input data-skip-password="${esc(u.id)}" type="password" autocomplete="current-password"></label></div><button type="button" class="btn btn-yellow btn-block" data-owner-skip="${esc(u.id)}">PULAR ESPERA E PROMOVER AGORA</button></div>`:''}<button type="button" class="sp-owner-cancel" data-owner-cancel="${esc(u.id)}">Cancelar promoção</button></div>`:''}</article>`).join(''):'';
+          + if(ownerCountdownTimer)clearInterval(ownerCountdownTimer);
+          + if(pending.length){
+          +  const tick=()=>{
+          +   let finished=false;
+          +   document.querySelectorAll('[data-owner-countdown]').forEach(el=>{
+          +    const left=Date.parse(el.dataset.ownerCountdown)-Date.now();
+          +    const parts=ownerCountdownParts(left);
+          +    el.querySelectorAll('[data-owner-unit]').forEach(unit=>{unit.textContent=parts[unit.dataset.ownerUnit];});
+          +    const bar=el.parentElement?.querySelector('[data-owner-progress]');
+          +    if(bar){const total=3*86400000;bar.style.width=`${Math.min(100,Math.max(0,(1-left/total)*100)).toFixed(2)}%`;}
+          +    if(left<=0&&!el.dataset.done){el.dataset.done='1';finished=true;api(`/api/admin/users/${encodeURIComponent(el.dataset.ownerTarget)}/promote-owner/effectivate`,{method:'POST',body:'{}'}).then(()=>{toast('Promoção a Propriedade liberada.');loadAdminData();}).catch(()=>loadAdminData());}
+          +   });
+          +   if(finished&&ownerCountdownTimer){clearInterval(ownerCountdownTimer);ownerCountdownTimer=null;}
+          +  };
+          +  tick();ownerCountdownTimer=setInterval(tick,1000);
+          + }
+          + const form=$('#ownerPromotionForm'),select=$('#ownerPromotionSelect');
+          + if(form&&select){
+          +  form.hidden=!isOwner;
+          +  const admins=(admin.users||[]).filter(u=>(u.role==='ADMIN'||(Array.isArray(u.roles)&&u.roles.includes('ADMIN')))&&!u.ownerPromotionPending);
+          +  select.innerHTML=admins.length?admins.map(u=>{
+          +   const e=u.ownerPromotionEligibility;
+          +   const label=e?.eligible?`${u.name||u.username} · pronto`:`${u.name||u.username} · ainda não`;
+          +   return `<option value="${esc(u.id)}" data-eligible="${e?.eligible?'1':''}" data-missing="${esc((e?.missing||[]).join('; '))}">${esc(label)}</option>`;
+          +  }).join(''):'<option value="">Ninguém na administração</option>';
+          +  const hint=$('#ownerPromotionEligibility');
+          +  const paintHint=()=>{if(!hint)return;const opt=select.selectedOptions?.[0];if(!opt||!opt.value){hint.textContent='';hint.className='sp-owner-eligibility';return;}const ok=opt.dataset.eligible==='1';hint.className=`sp-owner-eligibility ${ok?'is-ready':'is-missing'}`;hint.textContent=ok?'★ Pronto: 7 dias de Administração e ativo.':`Ainda falta: ${opt.dataset.missing||'cumprir os requisitos'}.`;};
+          +  select.onchange=paintHint;paintHint();
+          + }
+          + const demoteForm=$('#ownerDemotionForm'),demoteSelect=$('#ownerDemotionSelect');
+          + if(demoteForm&&demoteSelect){
+          +  const promoted=(admin.users||[]).filter(u=>(u.role==='OWNER'||(Array.isArray(u.roles)&&u.roles.includes('OWNER')))&&!u.primaryOwner);
+          +  demoteForm.hidden=!(isPrimary&&promoted.length);
+          +  demoteSelect.innerHTML=promoted.map(u=>`<option value="${esc(u.id)}">${esc(u.name||u.username||'Propriedade promovida')}</option>`).join('');
+          + }
+          +}
+          +$('#ownerPromotionForm')?.addEventListener('submit',async e=>{
+          + e.preventDefault();
+          + const targetId=$('#ownerPromotionSelect').value;
+          + if(!targetId)return toast('Escolha alguém da administração pronto para promover.');
+          + if(!confirm('Iniciar a promoção a Propriedade? A espera é de 3 dias, com cronômetro na tela, e você pode cancelar quando quiser.'))return;
+          + try{
+          +  await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner`,{method:'POST',body:JSON.stringify({confirmation:$('#ownerPromotionPhrase').value,password:$('#ownerPromotionPassword').value})});
+          +  toast('Promoção iniciada. O cronômetro de 3 dias já está correndo.');
+          +  e.currentTarget.reset();await loadAdminData();
+          + }catch(error){setFeedback('#ownerPromotionFeedback',error.message,true);toast(error.message);}
+          +});
+          +$('#ownerPromotionPending')?.addEventListener('click',async e=>{
+          + const skip=e.target.closest('[data-owner-skip]'),cancel=e.target.closest('[data-owner-cancel]');
+          + if(!skip&&!cancel)return;
+          + const targetId=(skip||cancel).dataset.ownerSkip||(skip||cancel).dataset.ownerCancel;
+          + try{
+          +  if(cancel){
+          +   if(!confirm('Cancelar esta promoção a Propriedade?'))return;
+          +   await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner/cancel`,{method:'POST',body:'{}'});
+          +   toast('Promoção cancelada.');
+          +  }else{
+          +   const phrase=document.querySelector(`[data-skip-phrase="${CSS.escape(targetId)}"]`)?.value||'';
+          +   const password=document.querySelector(`[data-skip-password="${CSS.escape(targetId)}"]`)?.value||'';
+          +   if(!confirm('Pular a espera e promover a Propriedade agora? Só a conta principal pode fazer isso.'))return;
+          +   await api(`/api/admin/users/${encodeURIComponent(targetId)}/promote-owner/skip-wait`,{method:'POST',body:JSON.stringify({confirmation:phrase,password})});
+          +   toast('Promoção efetivada. Nova conta de Propriedade na casa.');
+          +  }
+          +  await loadAdminData();
+          + }catch(error){toast(error.message);}
+          +});
+          +$('#ownerDemotionForm')?.addEventListener('submit',async e=>{
+          + e.preventDefault();
+          + const targetId=$('#ownerDemotionSelect').value;
+          + if(!targetId)return;
+          + if(!confirm('Rebaixar esta conta de Propriedade de volta para a administração? As sessões dela serão encerradas.'))return;
+          + try{
+          +  await api(`/api/admin/users/${encodeURIComponent(targetId)}/demote-owner`,{method:'POST',body:JSON.stringify({confirmation:$('#ownerDemotionPhrase').value,password:$('#ownerDemotionPassword').value})});
+          +  toast('Conta rebaixada para a administração.');
+          +  e.currentTarget.reset();await loadAdminData();
+          + }catch(error){toast(error.message);}
+          +});
+           function renderAccountRequests(){
+            const list=admin.accountRequests||[];const pending=list.filter(r=>r.status==='PENDING');
+            $('#pendingAccountCount').textContent=pending.length;$('#pendingAccountCount').title=`${pending.length} aguardando análise de ${list.length} pedidos`;$('#accountRequestTotal').textContent=list.length;$('#accountRequestPending').textContent=pending.length;
+          @@ -1138,7 +1243,7 @@ $('#accountRequestList').addEventListener('click',async e=>{
+            }catch(error){toast(error.message);}
+           });
+           $('#staffRole').addEventListener('change',()=>{const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';$('#staffMemberLink').style.display='';});$('#staffForm').addEventListener('submit',async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));await api('/api/admin/users',{method:'POST',body:JSON.stringify(body)});e.currentTarget.reset();setFeedback('#staffFeedback','Conta criada com sucesso.');await loadAdminData();}catch(err){setFeedback('#staffFeedback',err.message,true);}});
+          -function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Proprietário</option><option value="ADMIN">Administrador</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
+          +function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Propriedade</option><option value="ADMIN">Administração</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
+           function renderPrivacy(){$('#privacyAdminList').innerHTML=admin.privacy.length?admin.privacy.map(p=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(genericStatusLabel(p.type))} · ${esc(genericStatusLabel(p.status))}</b><small>${dateTime(p.createdAt)} · ${esc(p.details)}</small></div><div class="admin-row-actions">${p.status==='OPEN'?`<button class="mini-action primary" data-resolve-privacy="${esc(p.id)}">MARCAR ANALISADA</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhuma solicitação aberta.</b></div>';}
+           $('#privacyAdminList').addEventListener('click',async e=>{const b=e.target.closest('[data-resolve-privacy]');if(!b)return;try{await api('/api/admin/privacy/resolve',{method:'POST',body:JSON.stringify({id:b.dataset.resolvePrivacy})});await loadAdminData();}catch(err){toast(err.message);}});
+           // ===== Painel único API & sincronização (7.4.1) =====
+          diff --git a/public/index.html b/public/index.html
+          index f3a801f..58f9a06 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.6.6">
+          -  <link rel="stylesheet" href="styles.css?v=7.6.6"><link rel="stylesheet" href="starpark-next.css?v=7.6.6">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.6.6">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.6.6">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.6.7">
+          +  <link rel="stylesheet" href="styles.css?v=7.6.7"><link rel="stylesheet" href="starpark-next.css?v=7.6.7">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.6.7">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.6.7">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -106,7 +106,7 @@
+                   <div class="page-intro"><div><span class="kicker">PORTAS DE ENTRADA</span><h1>Escolha seu <em>espaço.</em></h1><p>A área pública continua aberta. Entre para acessar as ferramentas reservadas da House.</p></div><div class="round-stamp stamp-gold"><b>SP</b><small>PORTA DE<br>ENTRADA</small></div></div>
+                   <div class="access-choice-grid">
+                     <article class="access-choice member-choice"><div class="access-choice-icon">♟</div><span class="kicker">JOGADOR DA HOUSE</span><h2>Área dos <em>membros.</em></h2><p>Acompanhe seus troféus, evolução, perfil, eventos e comunicados internos.</p><button class="btn btn-yellow btn-block" type="button" data-go="member-gate">ENTRAR OU CRIAR ACESSO <b>↗</b></button><small>Solicite seu acesso usando a tag vinculada ao seu cadastro ativo na House. A liberação depende de aprovação administrativa.</small></article>
+          -          <article class="access-choice admin-choice"><div class="access-choice-icon">⚙</div><span class="kicker">EQUIPE AUTORIZADA</span><h2>Área <em>administrativa.</em></h2><p>Gerencie candidaturas, jogadores, Brawlers, eventos, comunicados e configurações.</p><button class="btn btn-navy btn-block" type="button" data-go="admin-gate">ACESSO ADMINISTRATIVO <b>↗</b></button><small>Restrito a contas criadas e autorizadas pelo OWNER.</small></article>
+          +          <article class="access-choice admin-choice"><div class="access-choice-icon">⚙</div><span class="kicker">EQUIPE AUTORIZADA</span><h2>Área <em>administrativa.</em></h2><p>Gerencie candidaturas, jogadores, Brawlers, eventos, comunicados e configurações.</p><button class="btn btn-navy btn-block" type="button" data-go="admin-gate">ACESSO ADMINISTRATIVO <b>↗</b></button><small>Restrito a contas criadas e autorizadas pela Propriedade.</small></article>
+                   </div>
+                   <button class="plain-link access-back" type="button" data-go="home">← VOLTAR À ÁREA PÚBLICA</button>
+                 </section>
+          @@ -121,7 +121,7 @@
+                 <section class="page" id="page-member-privacy"><div class="page-intro"><div><span class="kicker">SEUS DIREITOS</span><h1>Minha <em>privacidade.</em></h1><p>Solicite acesso, correção ou exclusão de informações.</p></div></div><form id="privacyRequestForm" class="form-card narrow-form"><label>Tipo de solicitação<select name="type" required><option value="ACCESS">Acesso aos meus dados</option><option value="CORRECTION">Correção de dados</option><option value="DELETION">Exclusão de dados</option></select></label><label>Detalhes<textarea name="details" rows="4" maxlength="1000" required placeholder="Descreva sua solicitação"></textarea></label><button class="btn btn-yellow" type="submit">ENVIAR SOLICITAÇÃO</button><div id="privacyMemberFeedback" class="form-feedback"></div></form></section>
+           
+                 <!-- ADMIN AREA GATE -->
+          -      <section class="page" id="page-admin-gate"><div class="page-intro"><div><span class="kicker">CENTRAL DE COMANDO</span><h1>Administração <em>Star Park.</em></h1><p>Gestão operacional, recrutamento, membros e segurança da House.</p></div><div class="round-stamp stamp-orange"><b>HQ</b><small>ACESSO<br>RESTRITO</small></div></div><div class="auth-layout"><div class="auth-art admin-art"><span>⚙</span><b>CONTROLE<br>DA <em>ARENA.</em></b><small>Acesso restrito à equipe autorizada.</small></div><form id="adminLoginForm" class="form-card auth-card"><span class="kicker">ACESSO ADMINISTRATIVO</span><h3>Identifique-se</h3><label>Nome de usuário<input type="text" name="identifier" required autocomplete="username" placeholder="Usuário administrativo"></label><label>Senha<input type="password" name="password" required autocomplete="current-password" placeholder="Sua senha administrativa"></label><button class="btn btn-yellow btn-block" type="submit">ACESSAR PAINEL <b>↗</b></button><div class="form-feedback" id="adminLoginFeedback" role="status"></div><p class="auth-help">Não existe senha padrão. A primeira conta OWNER é configurada pelo responsável no servidor, através de variáveis de ambiente.</p></form></div></section>
+          +      <section class="page" id="page-admin-gate"><div class="page-intro"><div><span class="kicker">CENTRAL DE COMANDO</span><h1>Administração <em>Star Park.</em></h1><p>Gestão operacional, recrutamento, membros e segurança da House.</p></div><div class="round-stamp stamp-orange"><b>HQ</b><small>ACESSO<br>RESTRITO</small></div></div><div class="auth-layout"><div class="auth-art admin-art"><span>⚙</span><b>CONTROLE<br>DA <em>ARENA.</em></b><small>Acesso restrito à equipe autorizada.</small></div><form id="adminLoginForm" class="form-card auth-card"><span class="kicker">ACESSO ADMINISTRATIVO</span><h3>Identifique-se</h3><label>Nome de usuário<input type="text" name="identifier" required autocomplete="username" placeholder="Usuário administrativo"></label><label>Senha<input type="password" name="password" required autocomplete="current-password" placeholder="Sua senha administrativa"></label><button class="btn btn-yellow btn-block" type="submit">ACESSAR PAINEL <b>↗</b></button><div class="form-feedback" id="adminLoginFeedback" role="status"></div><p class="auth-help">Não existe senha padrão. A conta principal é configurada pelo responsável no servidor, através de variáveis de ambiente.</p></form></div></section>
+                 <section class="page" id="page-admin-home"><div class="page-intro"><div><span class="kicker">VISÃO OPERACIONAL</span><h1>Central de <em>comando.</em></h1><p>Resumo da operação e alertas que precisam de atenção.</p></div><button class="btn btn-outline" data-action="logout">SAIR DA ADMINISTRAÇÃO</button></div><div id="adminOverview" class="admin-overview"></div></section>
+                 <section class="page" id="page-admin-monitor"><div class="page-intro"><div><span class="kicker">VISÃO COMPLETA DOS JOGADORES</span><h1>Monitoramento de <em>membros.</em></h1><p>Troféus, evolução registrada, atividade, coleção, faixa etária, contatos e alertas. Informações privadas restritas à equipe.</p></div><button class="btn btn-outline" id="spMonitorRefresh" type="button">ATUALIZAR DADOS ↻</button></div><div id="spAdminMemberMonitoring" class="sp-member-monitoring"></div></section>
+                 <section class="page" id="page-admin-clubs">
+          @@ -144,26 +144,45 @@
+             <div class="sp-roster-export-copy">
+               <span class="kicker">CONFERÊNCIA DO GRUPO</span>
+               <h3>Relação oficial de membros</h3>
+          -    <p>Baixe a relação completa em PDF, com ativos, suspensos e participação encerrada. Os telefones vêm das candidaturas vinculadas; dados ausentes são identificados. A lista dos administradores vai numerada, com número de telefone, nickname e Clube ✅/❌, para colar no grupo dos ADMs.</p>
+          +    <p>Baixe a relação completa em PDF, com ativos, suspensos e participação encerrada. Os telefones vêm das candidaturas vinculadas; dados ausentes são identificados. A lista da administração vai numerada, com número de telefone, nickname e Clube ✅/❌, para colar no grupo da administração.</p>
+             </div>
+             <a class="btn btn-yellow sp-roster-export-button" id="downloadMemberRosterPdf" href="/api/admin/member-roster.pdf" download>
+               <span aria-hidden="true">▤</span> BAIXAR RELAÇÃO COMPLETA (PDF)
+             </a>
+          -  <button class="btn btn-outline sp-roster-export-button" id="copyBrawlerAdminList" type="button">COPIAR LISTA (ADMINISTRADORES)</button>
+          +  <button class="btn btn-outline sp-roster-export-button" id="copyBrawlerAdminList" type="button">COPIAR LISTA (ADMINISTRAÇÃO)</button>
+             <div class="form-feedback" id="adminListFeedback" role="status"></div>
+             <div class="sp-roster-export-summary" id="memberRosterExportSummary" aria-live="polite">A relação é gerada atualizada no momento em que você baixar.</div>
+             <div class="form-feedback" id="memberRosterExportFeedback" role="status"></div>
+           </div>
+           <div id="starparkAwaitingWhatsapp" class="game-panel sp-awaiting-panel"><div class="panel-head"><div><span class="kicker">ETAPA DE INGRESSO</span><h3>Aguardando confirmação do WhatsApp</h3></div><span class="count-bubble" id="spAwaitingCount">0</span></div><div id="spAwaitingList" class="admin-list"></div></div><div class="admin-split"><form id="adminMemberForm" class="form-card"><div class="form-card-head"><div><span class="kicker">CANDIDATURA REGISTRADA PELA EQUIPE</span><h3>Adicionar membro à House</h3></div></div><p class="form-caption">Este cadastro também cria uma candidatura vinculada, com aprovação administrativa registrada. Assim, a criação posterior da conta de membro reconhece a tag aprovada.</p><div class="form-grid"><label>Nome de exibição *<input name="displayName" required maxlength="40" autocomplete="nickname"></label><label>Tag do jogador *<input name="playerTag" required placeholder="#ABC123" maxlength="16" autocapitalize="characters"></label><label>Faixa etária *<select name="ageRange" required><option value="">Selecione</option><option value="12-14">12 a 14 anos</option><option value="15-17">15 a 17 anos</option><option value="18-24">18 a 24 anos</option><option value="25+">25 anos ou mais</option></select></label><label>Telefone de contato *<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="(11) 91234-5678"></label><label class="full-field">Brawler representante *<select name="brawlerId" id="adminBrawlerSelect" required></select></label><label class="full-field">Observação da candidatura <span>(opcional)</span><textarea name="motivation" rows="2" maxlength="500" placeholder="Informação complementar fornecida pelo jogador"></textarea></label></div><label class="check-row"><input type="checkbox" name="privacyAcknowledged" required><span>Confirmo que o jogador forneceu esses dados e foi informado sobre o uso das informações.</span></label><label class="check-row"><input type="checkbox" name="whatsappConfirmed" required><span>Confirmo que este jogador já entrou manualmente no grupo de WhatsApp.</span></label><button class="btn btn-yellow btn-block" type="submit">REGISTRAR CANDIDATURA E MEMBRO <b>↗</b></button><div class="form-feedback" id="memberCreateFeedback"></div><p class="form-caption">O registro é salvo sem aguardar a API externa. O baseline e as estatísticas serão capturados pela rotina normal de sincronização.</p></form><div class="game-panel"><div class="panel-head"><div><span class="kicker">MEMBROS ATIVOS</span><h3>Roster da House</h3></div><span class="count-bubble" id="rosterCount">0</span></div><div id="adminMemberList" class="admin-list compact-list"></div><details class="sp-hidden-archive" id="spHiddenArchive"><summary>Ocultos e arquivados <span>Ver registros, restaurar ou excluir permanentemente</span></summary><div id="spHiddenArchiveContent" class="admin-list compact-list"></div></details></div></div></section>
+                 <section class="page" id="page-admin-member-accounts"><div class="page-intro"><div><span class="kicker">ACESSO DOS JOGADORES</span><h1>Contas de <em>membros.</em></h1><p>Revise os pedidos de primeiro acesso e libere somente contas vinculadas a membros ativos e tags correspondentes.</p></div><span class="round-stamp"><b id="accountRequestTotal">0</b><small>PEDIDOS</small></span></div><div class="game-panel"><div class="panel-head"><div><span class="kicker">FILA DE APROVAÇÃO</span><h3>Solicitações de acesso</h3></div><span class="count-bubble" id="accountRequestPending">0</span></div><div id="accountRequestList" class="admin-list"></div></div></section>
+          -      <section class="page" id="page-admin-brawlers"><div class="page-intro"><div><span class="kicker">CONTROLE DE REPRESENTAÇÃO</span><h1>Gestão de <em>Brawlers.</em></h1><p>Exclusividade por representante, reservas transacionais e catálogo sincronizado.</p></div></div><div id="adminBrawlerSummary" class="metric-grid three-metrics"></div><div class="sp-roster-export-panel sp-brawler-list-panel"><div class="sp-roster-export-copy"><span class="kicker">LISTAS PARA COPIAR E ENVIAR</span><h3>Brawlers indisponíveis e disponíveis</h3><p>A lista do candidato vai só com os nomes dos Brawlers indisponíveis e disponíveis, para enviar a quem vai se candidatar. A lista dos administradores fica na Gestão de membros.</p></div><div class="sp-brawler-list-actions"><button class="btn btn-yellow" id="copyBrawlerCandidateList" type="button">COPIAR LISTA (CANDIDATO)</button></div><div class="form-feedback" id="brawlerListFeedback" role="status"></div></div><div id="adminBrawlerList" class="admin-list"></div></section>
+          +      <section class="page" id="page-admin-brawlers"><div class="page-intro"><div><span class="kicker">CONTROLE DE REPRESENTAÇÃO</span><h1>Gestão de <em>Brawlers.</em></h1><p>Exclusividade por representante, reservas transacionais e catálogo sincronizado.</p></div></div><div id="adminBrawlerSummary" class="metric-grid three-metrics"></div><div class="sp-roster-export-panel sp-brawler-list-panel"><div class="sp-roster-export-copy"><span class="kicker">LISTAS PARA COPIAR E ENVIAR</span><h3>Brawlers indisponíveis e disponíveis</h3><p>A lista do candidato vai só com os nomes dos Brawlers indisponíveis e disponíveis, para enviar a quem vai se candidatar. A lista da administração fica na Gestão de membros.</p></div><div class="sp-brawler-list-actions"><button class="btn btn-yellow" id="copyBrawlerCandidateList" type="button">COPIAR LISTA (CANDIDATO)</button></div><div class="form-feedback" id="brawlerListFeedback" role="status"></div></div><div id="adminBrawlerList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-events"><div class="page-intro"><div><span class="kicker">ORGANIZAÇÃO</span><h1>Gestão de <em>eventos.</em></h1><p>Crie, edite, publique e encerre atividades da comunidade.</p></div></div><form id="spGoalForm" class="form-card sp-goal-form"><span class="kicker">META DA COMUNIDADE</span><h3>Criar meta coletiva</h3><label>Título<input name="title" required maxlength="80"></label><label>Descrição<input name="description" maxlength="240"></label><label>Métrica<select name="metric"><option value="members">Quantidade de membros ativos</option><option value="trophies">Troféus totais da comunidade</option></select></label><label>Objetivo numérico<input name="target" type="number" min="1" max="100000000" required></label><button class="btn btn-outline" type="submit">CRIAR META</button><div id="spGoalFeedback" class="form-feedback"></div><div id="spAdminGoalsList" class="admin-list compact-list"></div></form><div class="admin-split"><form id="adminEventForm" class="form-card"><input type="hidden" name="eventId"><span class="kicker">NOVO EVENTO</span><h3>Criar atividade</h3><div class="form-grid"><label>Título *<input name="title" required maxlength="80"></label><label>Tipo<select name="type"><option>Campeonato</option><option>Treino</option><option>Amistoso</option><option>Desafio</option><option>Reunião</option></select></label><label>Data *<input name="date" type="date" required></label><label>Horário<input name="time" type="time"></label><label>Limite de participantes<input name="limit" type="number" min="1" max="500" placeholder="Sem limite"></label><label>Status<select name="status"><option value="PUBLISHED">Publicado</option><option value="DRAFT">Rascunho</option></select></label><label class="full-field">Descrição<textarea name="description" rows="3" maxlength="1200"></textarea></label></div><button class="btn btn-yellow btn-block" type="submit">PUBLICAR EVENTO</button><div id="eventAdminFeedback" class="form-feedback"></div></form><div id="adminEventList" class="admin-list"></div></div></section>
+                 <section class="page" id="page-admin-announcements"><div class="page-intro"><div><span class="kicker">MURAL OFICIAL</span><h1>Gerenciar <em>comunicados.</em></h1><p>Publique avisos públicos ou mensagens destinadas somente aos membros.</p></div></div><div class="admin-split"><form id="adminAnnouncementForm" class="form-card"><input type="hidden" name="announcementId"><span class="kicker">NOVO COMUNICADO</span><h3>Publicar notícia</h3><label>Título *<input name="title" required maxlength="100"></label><label>Visibilidade<select name="visibility"><option value="PUBLIC">Público</option><option value="MEMBERS">Somente membros</option></select></label><label>Categoria<select name="category"><option>Notícia</option><option>Aviso</option><option>Atualização</option><option>Regra</option></select></label><label>Conteúdo *<textarea name="content" required rows="5" maxlength="3000"></textarea></label><label class="check-row"><input type="checkbox" name="pinned"><span>Fixar no topo do mural</span></label><button class="btn btn-yellow btn-block" type="submit">PUBLICAR COMUNICADO</button><div id="announcementAdminFeedback" class="form-feedback"></div></form><div id="adminAnnouncementList" class="admin-list"></div></div></section>
+          -      <section class="page" id="page-admin-messages"><div class="page-intro"><div><span class="kicker">COMUNICAÇÃO INDIVIDUAL</span><h1>Mensagens <em>individuais.</em></h1><p>Prepare mensagens personalizadas. O envio é sempre manual pelo administrador.</p></div></div><div class="message-workbench"><div class="form-card"><label>Destinatário<select id="messageRecipient"><option value="">Selecione candidato ou membro</option></select></label><label>Modelo<select id="messageTemplate"><option value="welcome">Recebimento de candidatura</option><option value="approved">Aprovação</option><option value="rejected">Rejeição</option><option value="info">Solicitação de informação</option><option value="whatsapp">Convite para o grupo</option><option value="active">Confirmação de entrada</option><option value="general">Comunicação individual</option><option value="admin">Comunicado administrativo</option></select></label><label>Mensagem editável<textarea id="messageBody" rows="9"></textarea></label><div class="message-actions"><button class="btn btn-outline" id="copyMessage" type="button">COPIAR TEXTO</button><button class="btn btn-green" id="openWhatsApp" type="button">ABRIR WHATSAPP ↗</button><button class="btn btn-outline" id="recordMessageSent" type="button">REGISTRAR ENVIO MANUAL</button></div><div class="form-feedback" id="messageFeedback"></div></div><div class="game-panel"><span class="kicker">PRÉVIA DA MENSAGEM</span><h3>Conferir antes de enviar</h3><div class="whatsapp-preview" id="messagePreview">Selecione um destinatário e um modelo para gerar a prévia.</div><div class="warning-note">Abrir o WhatsApp não significa que a mensagem foi enviada, entregue ou lida. O sistema só registra confirmação manual quando o administrador informar.</div></div></div></section>
+          -      <section class="page" id="page-admin-team"><div class="page-intro"><div><span class="kicker">CONTROLE DE ACESSO</span><h1>Equipe & <em>permissões.</em></h1><p>Princípio do menor privilégio. Contas de equipe são criadas pelo OWNER.</p></div></div><div class="admin-split"><form id="staffForm" class="form-card"><span class="kicker">CONVIDAR USUÁRIO</span><h3>Criar acesso</h3><label>Nome *<input name="name" required maxlength="60"></label><label>Nome de usuário *<input name="username" required minlength="3" maxlength="24" autocomplete="username"></label><label>Senha *<input name="password" type="password" required minlength="6" maxlength="128" autocomplete="new-password"></label><label>Papel<select name="role" id="staffRole"><option value="MEMBER">Membro</option><option value="ADMIN">Administrador</option></select></label><label id="staffMemberLink">Vincular ao membro (opcional para ADMIN; obrigatório para MEMBER)<select name="memberId" id="staffMemberSelect"><option value="">Selecione um membro ativo</option></select></label><button class="btn btn-yellow btn-block" type="submit">CRIAR CONTA</button><div id="staffFeedback" class="form-feedback"></div><p class="form-caption">O OWNER é a única função que pode administrar outros administradores e permissões críticas. Senhas nunca são exibidas após a criação.</p></form><div id="staffList" class="admin-list"></div></div><div class="game-panel sp-password-panel" id="passwordAccountsPanel" style="display:none"><div class="panel-head"><div><span class="kicker">SOMENTE A CONTA DONA</span><h3>Senhas das contas</h3></div></div><p class="form-caption">Gere uma senha temporária fácil de ditar para um membro ou administrador que perdeu a senha. A senha atual da pessoa para de funcionar na hora; ela entra com a temporária e o site pede para trocar por uma nova. A conta dona não aparece aqui.</p><div id="temporaryPasswordResult" class="sp-temp-result" hidden></div><div id="passwordAccountList" class="admin-list"></div></div></section>
+          +      <section class="page" id="page-admin-messages"><div class="page-intro"><div><span class="kicker">COMUNICAÇÃO INDIVIDUAL</span><h1>Mensagens <em>individuais.</em></h1><p>Prepare mensagens personalizadas. O envio é sempre manual pela administração.</p></div></div><div class="message-workbench"><div class="form-card"><label>Destinatário<select id="messageRecipient"><option value="">Selecione candidato ou membro</option></select></label><label>Modelo<select id="messageTemplate"><option value="welcome">Recebimento de candidatura</option><option value="approved">Aprovação</option><option value="rejected">Rejeição</option><option value="info">Solicitação de informação</option><option value="whatsapp">Convite para o grupo</option><option value="active">Confirmação de entrada</option><option value="general">Comunicação individual</option><option value="admin">Comunicado administrativo</option></select></label><label>Mensagem editável<textarea id="messageBody" rows="9"></textarea></label><div class="message-actions"><button class="btn btn-outline" id="copyMessage" type="button">COPIAR TEXTO</button><button class="btn btn-green" id="openWhatsApp" type="button">ABRIR WHATSAPP ↗</button><button class="btn btn-outline" id="recordMessageSent" type="button">REGISTRAR ENVIO MANUAL</button></div><div class="form-feedback" id="messageFeedback"></div></div><div class="game-panel"><span class="kicker">PRÉVIA DA MENSAGEM</span><h3>Conferir antes de enviar</h3><div class="whatsapp-preview" id="messagePreview">Selecione um destinatário e um modelo para gerar a prévia.</div><div class="warning-note">Abrir o WhatsApp não significa que a mensagem foi enviada, entregue ou lida. O sistema só registra confirmação manual quando a administração informar.</div></div></div></section>
+          +      <section class="page" id="page-admin-team"><div class="page-intro"><div><span class="kicker">CONTROLE DE ACESSO</span><h1>Equipe & <em>permissões.</em></h1><p>Princípio do menor privilégio. Contas de equipe são criadas pela Propriedade.</p></div></div><div class="admin-split"><form id="staffForm" class="form-card"><span class="kicker">CONVIDAR USUÁRIO</span><h3>Criar acesso</h3><label>Nome *<input name="name" required maxlength="60"></label><label>Nome de usuário *<input name="username" required minlength="3" maxlength="24" autocomplete="username"></label><label>Senha *<input name="password" type="password" required minlength="6" maxlength="128" autocomplete="new-password"></label><label>Papel<select name="role" id="staffRole"><option value="MEMBER">Membro</option><option value="ADMIN">Administração</option></select></label><label id="staffMemberLink">Vincular ao membro (opcional para a administração; obrigatório para membro)<select name="memberId" id="staffMemberSelect"><option value="">Selecione um membro ativo</option></select></label><button class="btn btn-yellow btn-block" type="submit">CRIAR CONTA</button><div id="staffFeedback" class="form-feedback"></div><p class="form-caption">A Propriedade é o único cargo que pode administrar as outras contas da administração e as permissões críticas. Senhas nunca são exibidas após a criação.</p></form><div id="staffList" class="admin-list"></div></div><div class="game-panel sp-password-panel" id="passwordAccountsPanel" style="display:none"><div class="panel-head"><div><span class="kicker">SOMENTE PROPRIEDADE</span><h3>Senhas das contas</h3></div></div><p class="form-caption">Gere uma senha temporária fácil de ditar para um membro ou pessoa da administração que perdeu a senha. A senha atual da pessoa para de funcionar na hora; ela entra com a temporária e o site pede para trocar por uma nova. A conta principal não aparece aqui.</p><div id="temporaryPasswordResult" class="sp-temp-result" hidden></div><div id="passwordAccountList" class="admin-list"></div></div><div class="sp-owner-panel" id="ownerPromotionPanel" hidden>
+          +<div class="sp-owner-hero"><span class="sp-owner-star" aria-hidden="true">★</span><div class="sp-owner-hero-copy"><span class="sp-owner-kicker">PROPRIEDADE DA CASA</span><h3>Promoção a <em>Propriedade</em></h3><p>Tudo da Propriedade, depois de 3 dias de espera.</p></div></div>
+          +<div class="sp-owner-body">
+          +<ul class="sp-owner-rules"><li><span aria-hidden="true">★</span>7 dias de Administração e ativo</li><li><span aria-hidden="true">★</span>Espera de 3 dias, com cronômetro</li><li><span aria-hidden="true">★</span>Só a conta principal pula a espera</li></ul>
+          +<div id="ownerPromotionPending"></div>
+          +<form id="ownerPromotionForm" class="sp-owner-form">
+          +<div class="sp-owner-form-head"><h4>Nova promoção</h4><p>Escolha quem já está pronto.</p></div>
+          +<label>Administração<select id="ownerPromotionSelect" required></select></label>
+          +<p class="sp-owner-eligibility" id="ownerPromotionEligibility" aria-live="polite"></p>
+          +<div class="sp-owner-confirm"><label>Confirmação<input id="ownerPromotionPhrase" placeholder="PROMOVER A PROPRIEDADE" autocomplete="off" required></label><label>Sua senha<input id="ownerPromotionPassword" type="password" autocomplete="current-password" required></label></div>
+          +<button class="btn btn-yellow btn-block sp-owner-cta" type="submit">INICIAR PROMOÇÃO <span aria-hidden="true">★</span></button>
+          +<div id="ownerPromotionFeedback" class="form-feedback" aria-live="polite"></div>
+          +</form>
+          +<form id="ownerDemotionForm" class="sp-owner-form sp-owner-demote" hidden>
+          +<div class="sp-owner-form-head"><h4>Rebaixar Propriedade</h4><p>Volta para a Administração e encerra as sessões.</p></div>
+          +<label>Propriedade promovida<select id="ownerDemotionSelect"></select></label>
+          +<div class="sp-owner-confirm"><label>Confirmação<input id="ownerDemotionPhrase" placeholder="REBAIXAR PROPRIEDADE" autocomplete="off"></label><label>Sua senha<input id="ownerDemotionPassword" type="password" autocomplete="current-password"></label></div>
+          +<button class="btn btn-outline btn-block" type="submit">REBAIXAR PARA A ADMINISTRAÇÃO</button>
+          +</form>
+          +</div></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.6</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.7</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -191,8 +210,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.6.6" defer></script>
+          -<script src="starpark-next.js?v=7.6.6" defer></script>
+          -<script src="/starpark-7.js?v=7.6.6" defer></script>
+          -<script src="/replay-7-2.js?v=7.6.6" defer></script>
+          +<script src="app.js?v=7.6.7" defer></script>
+          +<script src="starpark-next.js?v=7.6.7" defer></script>
+          +<script src="/starpark-7.js?v=7.6.7" defer></script>
+          +<script src="/replay-7-2.js?v=7.6.7" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index 273be6a..3df0dff 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -134,8 +134,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.6';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.6';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.7';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.7';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          diff --git a/public/starpark-next.js b/public/starpark-next.js
+          index 277d541..ef3cedb 100644
+          --- a/public/starpark-next.js
+          +++ b/public/starpark-next.js
+          @@ -265,7 +265,7 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
+                 const members = (data.members||[]).filter(item=>item.status==='ACTIVE'&&approvedIds.has(item.applicationId));
+                 const memberOptions = members.map(item=>`<option value="${esc(item.id)}">${esc(item.displayName)} · ${esc(window.starParkTagLabel?.(item.playerTag)||item.playerTag)}</option>`).join('');
+                 const userOptions = users.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${esc(window.starParkStatusLabel?.(item.role)||item.role)} · ${esc(item.username?'@'+item.username:'usuário pendente')}</option>`).join('');
+          -      panel.innerHTML = `<div class="panel-head"><div><span class="kicker">IDENTIDADE ÚNICA</span><h3>Vincular administrador ao perfil de membro</h3></div></div><p>Consolida os dois espaços em um login. A conta administrativa escolhida mantém suas credenciais; a antiga conta MEMBER, quando selecionada, é desativada e preservada no histórico.</p><form id="spIdentityLinkForm" class="sp-identity-link-form"><label>Conta administrativa<select name="userId" required><option value="">Selecione</option>${userOptions}</select></label><label>Membro aprovado<select name="memberId" required><option value="">Selecione</option>${memberOptions}</select></label><label>Conta MEMBER antiga (opcional)<select name="mergeFromUserId"><option value="">Não consolidar outra conta</option></select></label><button type="submit" class="btn btn-yellow">VINCULAR IDENTIDADE</button><div id="spIdentityLinkFeedback" class="form-feedback" role="status"></div></form>${users.length&&members.length?'':'<div class="empty-box">Para vincular, é necessário haver uma conta administrativa sem perfil de membro e um membro ativo com candidatura aprovada.</div>'}`;
+          +      panel.innerHTML = `<div class="panel-head"><div><span class="kicker">IDENTIDADE ÚNICA</span><h3>Vincular conta da administração ao perfil de membro</h3></div></div><p>Consolida os dois espaços em um login. A conta administrativa escolhida mantém suas credenciais; a antiga conta de membro, quando selecionada, é desativada e preservada no histórico.</p><form id="spIdentityLinkForm" class="sp-identity-link-form"><label>Conta administrativa<select name="userId" required><option value="">Selecione</option>${userOptions}</select></label><label>Membro aprovado<select name="memberId" required><option value="">Selecione</option>${memberOptions}</select></label><label>Conta de membro antiga (opcional)<select name="mergeFromUserId"><option value="">Não consolidar outra conta</option></select></label><button type="submit" class="btn btn-yellow">VINCULAR IDENTIDADE</button><div id="spIdentityLinkFeedback" class="form-feedback" role="status"></div></form>${users.length&&members.length?'':'<div class="empty-box">Para vincular, é necessário haver uma conta administrativa sem perfil de membro e um membro ativo com candidatura aprovada.</div>'}`;
+                 const form = $('#spIdentityLinkForm',panel); if(!form)return;
+                 form.elements.memberId.addEventListener('change',()=>{
+                   const selected = form.elements.memberId.value;
+          diff --git a/public/styles.css b/public/styles.css
+          index 15071e4..3a85dcf 100644
+          --- a/public/styles.css
+          +++ b/public/styles.css
+          @@ -323,3 +323,57 @@ body.modal-open{overflow:hidden}
+           .admin-row:has(.reactivate-brawler){flex-wrap:wrap}.admin-row:has(.reactivate-brawler) .admin-row-main{min-width:170px}.admin-row:has(.reactivate-brawler) .admin-row-actions{flex:1 1 280px}.reactivate-brawler{display:grid;gap:5px;flex:1 1 100%;background:#fff4d7;border:2px solid #d8b453;border-radius:10px;padding:9px}
+           .reactivate-brawler small{font-size:8px;color:#795d1b;line-height:1.5;font-weight:700}
+           .reactivate-brawler select{width:100%;box-sizing:border-box;min-height:36px;border:2px solid var(--outline);border-radius:8px;background:#fff;font-weight:800;color:var(--ink);padding:6px}
+          +/* 7.6.7 promoção a Propriedade: hero da casa + cronômetro central (mobile primeiro) */
+          +.sp-owner-panel{margin-top:18px;border:4px solid var(--outline);border-radius:24px;overflow:hidden;background:var(--paper);box-shadow:0 8px 0 var(--outline)}
+          +.sp-owner-hero{position:relative;overflow:hidden;background:linear-gradient(115deg,#0871c9 0%,#168fe8 50%,#6852ca 100%);color:#fff;padding:26px 22px 24px;isolation:isolate}
+          +.sp-owner-hero:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 88% 12%,#ffffff59 0 3px,transparent 4px),radial-gradient(circle at 88% 12%,#ffffff26 0 64px,transparent 65px)}
+          +.sp-owner-hero:after{content:"";position:absolute;width:300px;height:300px;right:-70px;top:-150px;border:3px solid #ffffff30;border-radius:50%;box-shadow:0 0 0 20px #ffffff0d,0 0 0 42px #ffffff0d;z-index:-1}
+          +.sp-owner-star{position:absolute;right:20px;top:14px;font-size:44px;color:var(--yellow);text-shadow:0 3px #9b541a;transform:rotate(14deg)}
+          +.sp-owner-kicker{font-size:8px;font-weight:1000;letter-spacing:1.8px;color:#d7f4ff}
+          +.sp-owner-hero h3{font:400 clamp(34px,9vw,48px)/.92 'Lilita One','Fredoka',sans-serif;margin:8px 0 8px;color:#fff;text-shadow:0 3px #0d315e,2px 0 #0d315e,-2px 0 #0d315e}
+          +.sp-owner-hero h3 em{font-style:normal;color:var(--yellow);text-shadow:0 3px #98571a,2px 0 #0d315e,-2px 0 #0d315e}
+          +.sp-owner-hero p{margin:0;font-size:13px;font-weight:700;color:#e4f5ff;text-shadow:0 1px 2px #164d87}
+          +.sp-owner-body{padding:18px 16px 20px;display:grid;gap:16px;background:linear-gradient(180deg,#fffdf7,#fff6df)}
+          +.sp-owner-rules{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+          +.sp-owner-rules li{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:800;color:#2c4a6b}
+          +.sp-owner-rules span{color:#e8a10c;font-size:15px;text-shadow:0 1px #9b541a}
+          +.sp-owner-pending{border:3px solid var(--outline);border-radius:20px;background:linear-gradient(160deg,#123a6e,#3d2f7d);color:#fff;box-shadow:0 6px 0 var(--outline);padding:20px 16px 16px;position:relative;overflow:hidden}
+          +.sp-owner-pending:before{content:"★";position:absolute;right:-14px;bottom:-44px;font-size:130px;color:#ffffff14;transform:rotate(16deg);pointer-events:none}
+          +.sp-owner-pending-head{display:flex;align-items:center;gap:12px;position:relative}
+          +.sp-owner-pending-star{width:46px;height:46px;flex:none;display:grid;place-items:center;border:3px solid var(--outline);border-radius:15px;background:var(--yellow);color:#fff;font-size:25px;text-shadow:0 2px #9b541a;box-shadow:0 4px 0 var(--outline);transform:rotate(-7deg)}
+          +.sp-owner-pending-head b{display:block;font:400 24px/1 'Lilita One','Fredoka',sans-serif;text-shadow:0 2px #0d315e;overflow-wrap:anywhere}
+          +.sp-owner-pending-head small{display:block;margin-top:4px;font-size:11.5px;font-weight:800;color:#c7eaff}
+          +.sp-owner-countdown{display:flex;align-items:stretch;justify-content:center;gap:5px;margin:20px 0 12px;position:relative}
+          +.sp-owner-unit{flex:1;max-width:104px;background:#ffffff17;border:2px solid #ffffff45;border-radius:16px;padding:12px 2px 9px;text-align:center;box-shadow:inset 0 2px 0 #ffffff2e}
+          +.sp-owner-unit strong{display:block;font:400 clamp(34px,11vw,54px)/1 'Lilita One','Fredoka',sans-serif;color:#fff;text-shadow:0 3px #0d315e;font-variant-numeric:tabular-nums}
+          +.sp-owner-unit small{display:block;margin-top:6px;font-size:8px;font-weight:1000;letter-spacing:1.6px;color:#ffd83f}
+          +.sp-owner-sep{align-self:center;font:400 30px 'Lilita One',sans-serif;color:#ffffff80}
+          +.sp-owner-progress{height:12px;border:2px solid var(--outline);border-radius:99px;background:#0b2c55;overflow:hidden;position:relative}
+          +.sp-owner-progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#42c5f1,#ffd83f);transition:width 1s linear}
+          +.sp-owner-release{margin:12px 2px 0;font-size:12.5px;font-weight:700;color:#d7f4ff;text-align:center;position:relative}
+          +.sp-owner-release strong{color:#fff}
+          +.sp-owner-pending-actions{display:grid;gap:12px;margin-top:16px;position:relative}
+          +.sp-owner-skip{background:#ffffff14;border:2px solid #ffffff40;border-radius:16px;padding:14px}
+          +.sp-owner-skip p{margin:0 0 11px;font-size:12.5px;color:#e4f5ff}
+          +.sp-owner-cancel{justify-self:center;border:0;background:transparent;color:#ffc4d1;font-size:12px;font-weight:900;text-decoration:underline;text-underline-offset:3px;padding:8px}
+          +.sp-owner-form{display:grid;gap:13px;border:3px solid var(--outline);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--outline);padding:18px 16px}
+          +.sp-owner-form-head h4{font:400 25px/1 'Lilita One','Fredoka',sans-serif;margin:0;color:var(--ink)}
+          +.sp-owner-form-head p{margin:5px 0 0;font-size:12.5px;font-weight:700;color:var(--muted)}
+          +.sp-owner-form label,.sp-owner-skip label{display:grid;gap:6px;font-weight:900;font-size:11px;letter-spacing:.4px;color:var(--ink);text-transform:uppercase}
+          +.sp-owner-skip label{color:#e4f5ff}
+          +.sp-owner-form select,.sp-owner-form input,.sp-owner-skip input{width:100%;box-sizing:border-box;min-height:50px;border:2.5px solid var(--outline);border-radius:13px;background:#fff;font-weight:800;font-size:15px;color:var(--ink);padding:11px 13px;text-transform:none;letter-spacing:0}
+          +.sp-owner-form select:focus,.sp-owner-form input:focus,.sp-owner-skip input:focus{outline:3px solid var(--pink);outline-offset:2px}
+          +.sp-owner-confirm{display:grid;gap:13px}
+          +.sp-owner-eligibility{margin:-4px 2px 0;font-size:12.5px;font-weight:800;min-height:18px}
+          +.sp-owner-eligibility.is-ready{color:#12805c}
+          +.sp-owner-eligibility.is-missing{color:#b25b12}
+          +.sp-owner-cta{min-height:56px;font-size:12px;border-radius:15px}
+          +.sp-owner-cta span{color:#e85f42;font-size:17px}
+          +.sp-owner-demote{background:#fff8f8;box-shadow:0 5px 0 #d9b8c2}
+          +@media(min-width:760px){
+          + .sp-owner-body{padding:22px}
+          + .sp-owner-rules{grid-template-columns:repeat(3,1fr)}
+          + .sp-owner-confirm{grid-template-columns:1fr 1fr}
+          + .sp-owner-pending{padding:24px 24px 20px}
+          + .sp-owner-form{padding:22px}
+          +}
+          diff --git a/public/sw.js b/public/sw.js
+          index a5f6681..28255e7 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.6.6';
+          +const CACHE='star-park-public-shell-7.6.7';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index 51441a4..9a71b67 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.6.6';
+          +const APP_VERSION = '7.6.7';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -254,7 +254,9 @@ const defaultStore = () => ({
+           let store = defaultStore();
+           
+           const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2'};
+          -const nowISO = () => new Date().toISOString();
+          +const CLOCK_OFFSET_MS = Number(process.env.STAR_PARK_CLOCK_OFFSET_MS||0)||0;
+          +const nowMs = () => Date.now()+CLOCK_OFFSET_MS;
+          +const nowISO = () => new Date(nowMs()).toISOString();
+           const id = () => crypto.randomUUID();
+           const fmtError = (e) => e?.message || 'Não foi possível concluir a solicitação.';
+           const safeText = (v,max=200) => String(v ?? '').trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,max);
+          @@ -290,7 +292,7 @@ function hasPermission(user, permission){
+           }
+           function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
+           function httpError(status,message){const e=new Error(message);e.status=status;return e;}
+          -function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt};}
+          +function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt,primaryOwner:isPrimaryOwner(user),adminSince:user.adminSince||null,ownerPromotionPending:user.ownerPromotionPending?{requestedAt:user.ownerPromotionPending.requestedAt,effectiveAt:user.ownerPromotionPending.effectiveAt,requestedByName:user.ownerPromotionPending.requestedByName||null,requestedById:user.ownerPromotionPending.requestedById||null}:null,ownerPromotionEligibility:ownerPromotionEligibility(user)};}
+           function defaultPermissions(role){return rolePermissions[role]||[];}
+           
+           async function readJSON(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return fallback;}}
+          @@ -451,7 +453,7 @@ async function initStore(){
+             }
+             const legacyModerators=store.users.filter(u=>u.role==='MODERATOR');
+             if(legacyModerators.length){
+          -    await mutate(()=>{for(const account of store.users){if(account.role==='MODERATOR'){account.role='ADMIN';account.permissions=defaultPermissions('ADMIN');account.roleMigratedAt=nowISO();audit(null,'Papel legado convertido para ADMIN',account.name||account.email||account.id);}}});
+          +    await mutate(()=>{for(const account of store.users){if(account.role==='MODERATOR'){account.role='ADMIN';account.permissions=defaultPermissions('ADMIN');account.roleMigratedAt=nowISO();audit(null,'Cargo legado convertido para Administração',account.name||account.email||account.id);}}});
+               console.info(`[STAR PARK] ${legacyModerators.length} conta(s) MODERATOR convertida(s) para ADMIN.`);
+             }
+             const legacyActivatedApplications=store.applications.filter(application=>application.status==='ACTIVE'&&!applicationWasApproved(application)&&!(Array.isArray(application.history)&&application.history.some(entry=>entry?.status==='REJECTED')));
+          @@ -471,16 +473,17 @@ async function initStore(){
+             else{
+               let existingOwner=store.users.find(account=>account.role==='OWNER');
+               if(existingOwner&&OWNER_USERNAME&&!existingOwner.username){
+          -      await mutate(()=>{const current=store.users.find(account=>account.id===existingOwner.id);if(current&&!current.username){if(store.users.some(account=>account.id!==current.id&&account.username===OWNER_USERNAME))throw new Error('STAR_PARK_OWNER_USERNAME já pertence a outra conta.');current.username=OWNER_USERNAME;delete current.legacyLoginEmail;current.usernameSetupRequired=false;audit(null,'Migração do usuário OWNER','Nome de usuário administrativo configurado por variável de ambiente.');}});
+          +      await mutate(()=>{const current=store.users.find(account=>account.id===existingOwner.id);if(current&&!current.username){if(store.users.some(account=>account.id!==current.id&&account.username===OWNER_USERNAME))throw new Error('STAR_PARK_OWNER_USERNAME já pertence a outra conta.');current.username=OWNER_USERNAME;delete current.legacyLoginEmail;current.usernameSetupRequired=false;audit(null,'Migração da conta principal','Nome de usuário administrativo configurado por variável de ambiente.');}});
+               }else if(!existingOwner){
+                 const salt=crypto.randomBytes(16).toString('hex');
+                 const hash=await scrypt(OWNER_PASSWORD,salt,64);
+          -      const owner={id:id(),name:'Owner da Star Park',username:OWNER_USERNAME||null,legacyLoginEmail:OWNER_USERNAME?null:OWNER_EMAIL||null,usernameSetupRequired:!OWNER_USERNAME,role:'OWNER',permissions:['*'],salt,passwordHash:hash.toString('hex'),createdAt:nowISO(),disabled:false};
+          +      const owner={id:id(),name:'Conta principal da Star Park',username:OWNER_USERNAME||null,legacyLoginEmail:OWNER_USERNAME?null:OWNER_EMAIL||null,usernameSetupRequired:!OWNER_USERNAME,role:'OWNER',primaryOwner:true,permissions:['*'],salt,passwordHash:hash.toString('hex'),createdAt:nowISO(),disabled:false};
+                 await mutate(()=>{if(!store.users.some(account=>account.role==='OWNER'&&(account.username===OWNER_USERNAME||(OWNER_EMAIL&&account.legacyLoginEmail===OWNER_EMAIL))))store.users.push(owner);});
+                 console.log('[STAR PARK] Conta OWNER inicial verificada/criada sem expor e-mail no perfil público.');
+               }
+             }
+           }
+          +  await ensurePrimaryOwnerMark().catch(error=>console.error('[STAR PARK] Falha ao marcar conta principal:',fmtError(error)));
+           }
+           function stableKey(name){return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
+           function safeAssetUrl(value){
+          @@ -602,7 +605,7 @@ async function officialFetch(endpoint, options = {}) {
+                     headers: {
+                       Authorization: 'Bearer ' + API_TOKEN,
+                       Accept: 'application/json',
+          -            'User-Agent': 'StarPark/7.6.6 API-Resilience'
+          +            'User-Agent': 'StarPark/7.6.7 API-Resilience'
+                     },
+                     signal: AbortSignal.timeout(15000),
+                     cache: 'no-store'
+          @@ -802,6 +805,83 @@ function memberInHouseClub(member){
+             const statsClubTag=cleanTag(member.playerStats?.club?.tag);
+             return Boolean(statsClubTag&&clubTags.has(statsClubTag));
+           }
+          +
+          +// 7.6.7: promoção de administrador a owner. A conta principal é a owner
+          +// original, marcada com primaryOwner:true na migração; se a marca ainda não
+          +// existir (base antiga), a owner mais antiga é tratada como principal para a
+          +// dona nunca ficar trancada fora da própria conta.
+          +const OWNER_PROMOTION_WAIT_MS = 3*24*60*60*1000;
+          +const OWNER_PROMOTION_MIN_ADMIN_MS = 7*24*60*60*1000;
+          +const OWNER_PROMOTION_PHRASE = 'PROMOVER A PROPRIEDADE';
+          +const OWNER_DEMOTION_PHRASE = 'REBAIXAR PROPRIEDADE';
+          +function primaryOwnerAccount(){
+          +  const owners=(store.users||[]).filter(account=>account.role==='OWNER'||accountRoles(account).includes('OWNER'));
+          +  if(!owners.length)return null;
+          +  return owners.find(account=>account.primaryOwner===true)
+          +    || owners.slice().sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')))[0];
+          +}
+          +function isPrimaryOwner(user){
+          +  if(!user)return false;
+          +  const primary=primaryOwnerAccount();
+          +  return Boolean(primary&&primary.id===user.id);
+          +}
+          +function adminSinceOf(account){
+          +  const raw=account?.adminSince||account?.roleUpdatedAt||account?.createdAt;
+          +  const time=raw?Date.parse(raw):NaN;
+          +  return Number.isFinite(time)?time:null;
+          +}
+          +function ownerPromotionEligibility(account){
+          +  if(!account||!(account.role==='ADMIN'||accountRoles(account).includes('ADMIN')))return null;
+          +  const missing=[];
+          +  if(account.disabled)missing.push('a conta está bloqueada');
+          +  const since=adminSinceOf(account);
+          +  const adminDays=since==null?0:Math.floor((nowMs()-since)/86400000);
+          +  if(since==null||nowMs()-since<OWNER_PROMOTION_MIN_ADMIN_MS)missing.push(`precisa estar na administração há pelo menos 7 dias (hoje: ${Math.max(adminDays,0)} dia(s))`);
+          +  const member=account.memberId?(store.members||[]).find(item=>item.id===account.memberId):null;
+          +  if(account.memberId&&(!member||member.status!=='ACTIVE'||member.hiddenAt))missing.push('o membro vinculado não está ativo');
+          +  else if(member&&(store.clubs||[]).some(club=>!club.archivedAt)&&!memberInHouseClub(member))missing.push('o membro vinculado não está em um clube da casa');
+          +  if(account.ownerPromotionPending)missing.push('já existe uma promoção em espera');
+          +  return {eligible:missing.length===0,missing,adminDays:Math.max(adminDays,0)};
+          +}
+          +function applyOwnerPromotion(account,actor,how){
+          +  const member=account.memberId?(store.members||[]).find(item=>item.id===account.memberId&&item.status==='ACTIVE'&&!item.hiddenAt):null;
+          +  account.role='OWNER';
+          +  account.roles=member?['OWNER','ADMIN','MEMBER']:['OWNER','ADMIN'];
+          +  account.permissions=['*'];
+          +  account.ownerSince=nowISO();
+          +  account.ownerPromotedBy=actor?.id||null;
+          +  delete account.ownerPromotionPending;
+          +  audit(actor,'Conta promovida a Propriedade',`${account.name||account.username||account.id} • @${account.username||'sem-usuario'} • ${how}`);
+          +}
+          +async function effectivateDueOwnerPromotions(){
+          +  const due=(store.users||[]).filter(account=>account.ownerPromotionPending&&Date.parse(account.ownerPromotionPending.effectiveAt)<=nowMs());
+          +  if(!due.length)return 0;
+          +  await mutate(()=>{
+          +    for(const account of store.users){
+          +      if(account.ownerPromotionPending&&Date.parse(account.ownerPromotionPending.effectiveAt)<=nowMs()){
+          +        applyOwnerPromotion(account,null,'espera de 3 dias concluída');
+          +      }
+          +    }
+          +  });
+          +  return due.length;
+          +}
+          +async function ensurePrimaryOwnerMark(){
+          +  const primary=primaryOwnerAccount();
+          +  if(!primary||primary.primaryOwner===true)return;
+          +  await mutate(()=>{
+          +    const current=store.users.find(account=>account.id===primary.id);
+          +    if(current&&current.primaryOwner!==true){
+          +      current.primaryOwner=true;
+          +      audit(null,'Conta principal marcada','A conta original foi marcada como conta principal para a promoção da administração a Propriedade.');
+          +    }
+          +    for(const account of store.users){
+          +      if((account.role==='ADMIN'||accountRoles(account).includes('ADMIN'))&&!account.adminSince){
+          +        const since=adminSinceOf(account);
+          +        if(since!=null)account.adminSince=new Date(since).toISOString();
+          +      }
+          +    }
+          +  });
+          +}
+           function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);if(!s||!cookies.sp_csrf||req.headers['x-csrf-token']!==cookies.sp_csrf||cookies.sp_csrf!==s.csrf)throw httpError(403,'Verificação de segurança inválida. Atualize a página e tente novamente.');}
+           function rateLimit(req,bucket,limit,windowMs){if(requestWindows.size>5000){const cutoff=Date.now()-15*60*1000;for(const [k,v] of requestWindows){if(!v.length||v[v.length-1]<cutoff)requestWindows.delete(k);}}const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
+           async function bodyJSON(req,max=40000){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>max)throw httpError(413,'O envio é grande demais para salvar. Reduza os textos e tente de novo.');chunks.push(chunk);}const raw=Buffer.concat(chunks).toString('utf8');let parsed;try{parsed=raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw httpError(400,'Formato de dados inválido.');return parsed;}
+          @@ -1321,8 +1401,8 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                   scheduleBaselineCapture(member);
+                 }
+                 else if(action==='set-limits'){
+          -        if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode ajustar os limites do Gateway.');
+          -        for(const [key,min] of [['reads',100],['writes',100],['deletes',50]]){if(body[key]!=null&&(!Number.isFinite(Number(body[key]))||Number(body[key])<min))throw httpError(400,`Limite inválido para ${key}. Informe um número a partir de ${min}.`);}setFirestoreGatewayLimits({reads:body.reads,writes:body.writes,deletes:body.deletes},{by:user.name||user.username||'OWNER'});
+          +        if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode ajustar os limites do Gateway.');
+          +        for(const [key,min] of [['reads',100],['writes',100],['deletes',50]]){if(body[key]!=null&&(!Number.isFinite(Number(body[key]))||Number(body[key])<min))throw httpError(400,`Limite inválido para ${key}. Informe um número a partir de ${min}.`);}setFirestoreGatewayLimits({reads:body.reads,writes:body.writes,deletes:body.deletes},{by:user.name||user.username||'Propriedade'});
+                   await flushFirestoreGatewayState();
+                 }
+                 else throw httpError(400,'Ação do Gateway desconhecida.');
+          @@ -1450,7 +1530,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                   const club={id:id(),...latest,createdAt:capturedAt,updatedAt:capturedAt,lastSyncedAt:capturedAt,lastAttemptAt:capturedAt,lastSyncError:null,
+                     trophyHistory:validNumber(latest.trophies)?[{trophies:Number(latest.trophies),capturedAt,delta:null,direction:'initial'}]:[]};
+                   await mutate(()=>{
+          -          if((store.clubs||[]).some(item=>cleanTag(item.tag)===tag))throw httpError(409,'Este clube já foi cadastrado por outro administrador.');
+          +          if((store.clubs||[]).some(item=>cleanTag(item.tag)===tag))throw httpError(409,'Este clube já foi cadastrado por outra conta da administração.');
+                     store.clubs.unshift(club);
+                     audit(user,'Clube adicionado à Rede de Clubes',`${club.name} • #${club.tag} • ${club.memberCount}/30`);
+                   });
+          @@ -1526,7 +1606,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                 const statsClubTag=normalizeTag(member.playerStats?.club?.tag);
+                 const houseClub=houseClubs.find(club=>(memberTag&&(Array.isArray(club.members)?club.members:[]).some(player=>normalizeTag(player?.tag)===memberTag))||(statsClubTag&&normalizeTag(club.tag)===statsClubTag))||null;
+                 const account=(store.users||[]).find(candidate=>candidate.memberId===member.id&&!candidate.disabled)||null;
+          -      const roleLabel=!account?'Membro':accountRoles(account).includes('OWNER')?'Dona (OWNER)':accountRoles(account).includes('ADMIN')?'Administrador':accountRoles(account).includes('MODERATOR')?'Moderador':'Membro';
+          +      const roleLabel=!account?'Membro':account.primaryOwner?'Conta principal':accountRoles(account).includes('OWNER')?'Propriedade':accountRoles(account).includes('ADMIN')||accountRoles(account).includes('MODERATOR')?'Administração':'Membro';
+                 return {
+                   id:member.id,
+                   displayName:safeText(member.displayName,80)||'Nome não informado',
+          @@ -1566,7 +1646,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                 if(req.method==='GET'&&url.pathname==='/api/admin/events'){requirePermission(user,'events.write');return sendJSON(res,200,{items:store.events});}
+                 if(req.method==='GET'&&url.pathname==='/api/admin/announcements'){requirePermission(user,'announcements.write');return sendJSON(res,200,{items:store.announcements});}
+                 if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
+          -      if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');return sendJSON(res,200,{items:store.users.map(publicUser)});}
+          +      if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');await effectivateDueOwnerPromotions();return sendJSON(res,200,{items:store.users.map(publicUser)});}
+           
+           // 7.6.2: só a conta dona (OWNER) gera senha temporária para membros e
+           // administradores. A temporária aparece uma única vez na resposta; no banco
+          @@ -1574,19 +1654,21 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+           const temporaryPasswordRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/temporary-password$/);
+           if(req.method==='POST'&&temporaryPasswordRoute){
+             checkCsrf(req);
+          -  if(user?.role!=='OWNER')throw httpError(403,'Somente a conta dona (OWNER) pode gerar senha temporária.');
+          +  if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode gerar senha temporária.');
+             const targetId=decodeURIComponent(temporaryPasswordRoute[1]);
+             const target=store.users.find(item=>item.id===targetId);
+             if(!target)throw httpError(404,'Conta não encontrada.');
+             if(target.id===user.id)throw httpError(409,'Por segurança, você não pode gerar senha temporária para a sua própria conta por aqui.');
+          -  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida e não pode ter a senha trocada por aqui.');
+          +  if(isPrimaryOwner(target))throw httpError(403,'A conta principal é protegida e não pode ter a senha trocada por aqui.');
+          +  if((target.role==='OWNER'||accountRoles(target).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode gerar senha temporária para outra conta de Propriedade.');
+             if(target.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
+             const temporaryPassword=generateTemporaryPassword();
+             const {salt,passwordHash}=await hashPassword(temporaryPassword);
+             await mutate(()=>{
+               const current=store.users.find(item=>item.id===targetId);
+               if(!current)throw httpError(404,'Conta não encontrada.');
+          -    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida.');
+          +    if(isPrimaryOwner(current))throw httpError(403,'A conta principal é protegida.');
+          +    if((current.role==='OWNER'||accountRoles(current).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode gerar senha temporária para outra conta de Propriedade.');
+               if(current.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
+               current.salt=salt;current.passwordHash=passwordHash;
+               current.mustChangePassword=true;
+          @@ -1599,11 +1681,99 @@ if(req.method==='POST'&&temporaryPasswordRoute){
+             return sendJSON(res,200,{ok:true,temporaryPassword,user:publicUser(updated),revokedSessions});
+           }
+           
+          +
+          +// 7.6.7: promoção de administrador a owner, só pela conta principal, com
+          +// espera de 3 dias (cronômetro na tela), pulo de espera só da principal e
+          +// proteção total da conta principal contra owners promovidos.
+          +const ownerPromotionRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(promote-owner|promote-owner\/cancel|promote-owner\/skip-wait|promote-owner\/effectivate|demote-owner)$/);
+          +if(req.method==='POST'&&ownerPromotionRoute){
+          +  checkCsrf(req);
+          +  const targetId=decodeURIComponent(ownerPromotionRoute[1]);
+          +  const action=ownerPromotionRoute[2];
+          +  const body=await bodyJSON(req,3000);
+          +  const target=store.users.find(item=>item.id===targetId);
+          +  if(!target)throw httpError(404,'Conta não encontrada.');
+          +  const requirePrimary=()=>{if(!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode fazer isso.');};
+          +  const requireStrongConfirmation=async(phrase)=>{
+          +    if(safeText(body.confirmation,60)!==phrase)throw httpError(400,`Digite exatamente "${phrase}" para confirmar.`);
+          +    if(!(await passwordMatches(String(body.password||''),user)))throw httpError(403,'Senha da conta principal incorreta.');
+          +  };
+          +  if(action==='promote-owner'){
+          +    if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode iniciar a promoção de alguém da administração.');
+          +    if(target.id===user.id)throw httpError(409,'Você já é Propriedade.');
+          +    if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(409,'Esta conta já é Propriedade.');
+          +    const eligibility=ownerPromotionEligibility(target);
+          +    if(!eligibility)throw httpError(409,'Somente contas da administração podem ser promovidas a Propriedade.');
+          +    if(!eligibility.eligible)throw httpError(409,`Ainda não dá para promover: ${eligibility.missing.join('; ')}.`);
+          +    await requireStrongConfirmation(OWNER_PROMOTION_PHRASE);
+          +    const requestedAt=nowISO();
+          +    const effectiveAt=new Date(nowMs()+OWNER_PROMOTION_WAIT_MS).toISOString();
+          +    await mutate(()=>{
+          +      const current=store.users.find(item=>item.id===targetId);
+          +      const nowEligibility=ownerPromotionEligibility(current);
+          +      if(!nowEligibility?.eligible)throw httpError(409,`Ainda não dá para promover: ${(nowEligibility?.missing||['conta mudou']).join('; ')}.`);
+          +      current.ownerPromotionPending={requestedAt,effectiveAt,requestedById:user.id,requestedByName:user.name||user.username||'Conta principal'};
+          +      audit(user,'Promoção a Propriedade iniciada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'} • espera de 3 dias até ${effectiveAt}`);
+          +    });
+          +    const updated=store.users.find(item=>item.id===targetId);
+          +    return sendJSON(res,200,{ok:true,user:publicUser(updated),effectiveAt});
+          +  }
+          +  if(action==='promote-owner/cancel'){
+          +    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+          +    if(!isPrimaryOwner(user)&&target.ownerPromotionPending.requestedById!==user.id)throw httpError(403,'Somente a conta principal ou quem iniciou a promoção pode cancelar.');
+          +    await mutate(()=>{
+          +      const current=store.users.find(item=>item.id===targetId);
+          +      if(!current?.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+          +      delete current.ownerPromotionPending;
+          +      audit(user,'Promoção a Propriedade cancelada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'}`);
+          +    });
+          +    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+          +  }
+          +  if(action==='promote-owner/skip-wait'){
+          +    requirePrimary();
+          +    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+          +    await requireStrongConfirmation(OWNER_PROMOTION_PHRASE);
+          +    await mutate(()=>{
+          +      const current=store.users.find(item=>item.id===targetId);
+          +      if(!current?.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+          +      audit(user,'Espera de promoção a Propriedade pulada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'} • somente a conta principal pode pular`);
+          +      applyOwnerPromotion(current,user,'espera pulada pela conta principal');
+          +    });
+          +    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+          +  }
+          +  if(action==='promote-owner/effectivate'){
+          +    if(user?.role!=='OWNER'&&target.id!==user?.id)throw httpError(403,'Sem permissão para efetivar esta promoção.');
+          +    if(!target.ownerPromotionPending)throw httpError(409,'Não há promoção em espera para esta conta.');
+          +    if(Date.parse(target.ownerPromotionPending.effectiveAt)>nowMs())throw httpError(409,'A espera de 3 dias ainda não acabou.');
+          +    await effectivateDueOwnerPromotions();
+          +    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+          +  }
+          +  if(action==='demote-owner'){
+          +    requirePrimary();
+          +    if(isPrimaryOwner(target))throw httpError(403,'A conta principal não pode ser rebaixada.');
+          +    if(!(target.role==='OWNER'||accountRoles(target).includes('OWNER')))throw httpError(409,'Esta conta não é Propriedade.');
+          +    await requireStrongConfirmation(OWNER_DEMOTION_PHRASE);
+          +    await mutate(()=>{
+          +      const current=store.users.find(item=>item.id===targetId);
+          +      if(isPrimaryOwner(current))throw httpError(403,'A conta principal não pode ser rebaixada.');
+          +      const member=current.memberId?store.members.find(item=>item.id===current.memberId&&item.status==='ACTIVE'&&!item.hiddenAt):null;
+          +      current.role='ADMIN';
+          +      current.roles=member?['ADMIN','MEMBER']:['ADMIN'];
+          +      current.permissions=defaultPermissions('ADMIN');
+          +      current.adminSince=nowISO();
+          +      delete current.ownerSince;delete current.ownerPromotedBy;delete current.ownerPromotionPending;
+          +      audit(user,'Propriedade rebaixada à administração',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'}`);
+          +    });
+          +    revokeUserSessions(targetId);
+          +    return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===targetId))});
+          +  }
+          +}
+          +
+           // STAR_PARK_OWNER_ACCOUNT_SECURITY_V1
+           const manageUser=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(suspend|reactivate|role)$/);
+           if(req.method==='POST'&&manageUser){
+             checkCsrf(req);
+          -  if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode alterar cargos ou bloquear contas.');
+          +  if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode alterar cargos ou bloquear contas.');
+             const targetId=manageUser[1];
+             const action=manageUser[2];
+             const body=await bodyJSON(req,3000);
+          @@ -1611,14 +1781,16 @@ if(req.method==='POST'&&manageUser){
+             if(reason.length<5)throw httpError(400,'Informe uma justificativa com pelo menos 5 caracteres.');
+             const target=store.users.find(item=>item.id===targetId);
+             if(!target)throw httpError(404,'Conta não encontrada.');
+          -  if(target.id===user.id)throw httpError(409,'Por segurança, o OWNER não pode alterar o próprio acesso por esta tela.');
+          -  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida e não pode ser alterada por este recurso.');
+          +  if(target.id===user.id)throw httpError(409,'Por segurança, uma conta de Propriedade não pode alterar o próprio acesso por esta tela.');
+          +  if(isPrimaryOwner(target))throw httpError(403,'A conta principal é protegida e não pode ser alterada por este recurso.');
+          +  if((target.role==='OWNER'||accountRoles(target).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode alterar outra conta de Propriedade.');
+             if(action==='role'&&!['ADMIN','REMOVE_ADMIN'].includes(body.role))throw httpError(400,'Ação de cargo inválida.');
+           
+             await mutate(()=>{
+               const current=store.users.find(item=>item.id===targetId);
+               if(!current)throw httpError(404,'Conta não encontrada.');
+          -    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta OWNER é protegida.');
+          +    if(isPrimaryOwner(current))throw httpError(403,'A conta principal é protegida.');
+          +    if((current.role==='OWNER'||accountRoles(current).includes('OWNER'))&&!isPrimaryOwner(user))throw httpError(403,'Somente a conta principal pode alterar outra conta de Propriedade.');
+               const changedAt=nowISO();
+           
+               if(action==='suspend'){
+          @@ -1627,7 +1799,7 @@ if(req.method==='POST'&&manageUser){
+                 current.disabledAt=changedAt;
+                 current.disabledBy=user.id;
+                 current.disabledReason=reason;
+          -      audit(user,'Conta bloqueada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+          +      audit(user,'Conta bloqueada pela Propriedade',`${current.name||current.username||current.email} • ${reason}`);
+               }else if(action==='reactivate'){
+                 if(!current.disabled)throw httpError(409,'Esta conta já está ativa.');
+                 current.disabled=false;
+          @@ -1637,7 +1809,7 @@ if(req.method==='POST'&&manageUser){
+                 delete current.disabledAt;
+                 delete current.disabledBy;
+                 delete current.disabledReason;
+          -      audit(user,'Conta reativada pelo OWNER',`${current.name||current.username||current.email} • ${reason}`);
+          +      audit(user,'Conta reativada pela Propriedade',`${current.name||current.username||current.email} • ${reason}`);
+               }else{
+                 if(current.disabled)throw httpError(409,'Reative a conta antes de alterar seu cargo.');
+                 if(body.role==='ADMIN'){
+          @@ -1647,22 +1819,24 @@ if(req.method==='POST'&&manageUser){
+                   current.role='ADMIN';
+                   current.roles=keepMember?['ADMIN','MEMBER']:['ADMIN'];
+                   current.permissions=defaultPermissions('ADMIN');
+          +        current.adminSince=changedAt;
+                   current.roleUpdatedAt=changedAt;
+                   current.roleUpdatedBy=user.id;
+                   current.roleChangeReason=reason;
+          -        audit(user,'Conta promovida a ADMIN',`${current.name||current.username||current.email} • ${reason}`);
+          +        audit(user,'Conta promovida à administração',`${current.name||current.username||current.email} • ${reason}`);
+                 }else{
+          -        if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não possui o cargo ADMIN.');
+          +        if(current.role!=='ADMIN'&&!accountRoles(current).includes('ADMIN'))throw httpError(409,'Esta conta não está na administração.');
+                   const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
+                   const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
+                   current.role=keepMember?'MEMBER':null;
+                   current.roles=keepMember?['MEMBER']:[];
+                   current.permissions=keepMember?defaultPermissions('MEMBER'):[];
+          +        delete current.adminSince;delete current.ownerPromotionPending;
+                   if(!keepMember)current.memberId=null;
+                   current.roleUpdatedAt=changedAt;
+                   current.roleUpdatedBy=user.id;
+                   current.roleChangeReason=reason;
+          -        audit(user,'Cargo ADMIN removido',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
+          +        audit(user,'Conta removida da administração',`${current.name||current.username||current.email} • ${keepMember?'acesso de membro preservado':'conta convertida em acesso público'} • ${reason}`);
+                 }
+               }
+             });
+          @@ -1839,7 +2013,7 @@ if(req.method==='POST'&&manageUser){
+                 const archiveAnnouncement=url.pathname.match(/^\/api\/admin\/announcements\/([^/]+)\/archive$/);if(req.method==='POST'&&archiveAnnouncement){checkCsrf(req);requirePermission(user,'announcements.write');const a=store.announcements.find(x=>x.id===archiveAnnouncement[1]);if(!a)throw httpError(404,'Comunicado não encontrado.');await mutate(()=>{a.status='ARCHIVED';a.archivedAt=nowISO();audit(user,'Comunicado arquivado',a.title);});return sendJSON(res,200,{ok:true});}
+                 const deleteAnnouncement=url.pathname.match(/^\/api\/admin\/announcements\/([^/]+)$/);if(req.method==='DELETE'&&deleteAnnouncement){checkCsrf(req);requirePermission(user,'announcements.write');await mutate(()=>{const a=store.announcements.find(x=>x.id===deleteAnnouncement[1]);if(!a)throw httpError(404,'Comunicado não encontrado.');store.announcements=store.announcements.filter(x=>x.id!==deleteAnnouncement[1]);audit(user,'Comunicado removido',a.title);});return sendJSON(res,200,{ok:true});}
+                  if(req.method==='POST'&&url.pathname==='/api/admin/users'){
+          -        checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode criar contas e convites.');
+          +        checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode criar contas e convites.');
+                   const body=await bodyJSON(req),name=safeText(body.name,60),username=safeText(body.username,24).toLowerCase(),password=String(body.password||''),role=safeText(body.role,20),memberId=safeText(body.memberId,80)||null;
+                   if(!name||!/^[a-z0-9._-]{3,24}$/.test(username)||password.length<6||password.length>128||!['MEMBER','ADMIN'].includes(role))throw httpError(400,'Informe nome, usuário válido, senha de pelo menos 6 caracteres e papel permitido.');
+                   if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');
+          @@ -1847,15 +2021,16 @@ if(req.method==='POST'&&manageUser){
+                   let linkedMember=null;
+                   if(memberId){linkedMember=store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt);if(!linkedMember||!memberAccountEligible(linkedMember,store.applications))throw httpError(409,'Só é possível vincular uma conta a um membro ativo com candidatura aprovada.');if(store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER')))throw httpError(409,'Este membro já possui uma conta vinculada.');}
+                   const salt=crypto.randomBytes(16).toString('hex'),passwordHash=(await scrypt(password,salt,64)).toString('hex');
+          -        const created={id:id(),name,username,role,roles:role==='ADMIN'&&memberId?['ADMIN','MEMBER']:[role],memberId,permissions:defaultPermissions(role),salt,passwordHash,createdAt:nowISO(),disabled:false};
+          +        const created={id:id(),name,username,role,roles:role==='ADMIN'&&memberId?['ADMIN','MEMBER']:[role],memberId,permissions:defaultPermissions(role),salt,passwordHash,createdAt:nowISO(),disabled:false,...(role==='ADMIN'?{adminSince:nowISO()}:{})};
+                   await mutate(()=>{if(store.users.some(account=>account.username===username))throw httpError(409,'Este nome de usuário já existe.');if(memberId&&(!memberAccountEligible(store.members.find(member=>member.id===memberId&&member.status==='ACTIVE'&&!member.hiddenAt),store.applications)||store.users.some(account=>account.memberId===memberId&&accountRoles(account).includes('MEMBER'))))throw httpError(409,'O membro ou a conta vinculada mudou. Atualize a tela.');store.users.push(created);audit(user,'Conta criada',`@${username} • ${role}${memberId?' + MEMBER':''}`);});
+                   return sendJSON(res,201,{ok:true,user:publicUser(created)});
+                 }
+                  const linkMember=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/link-member$/);
+                  if(req.method==='POST'&&linkMember){
+          -         checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente o OWNER pode consolidar identidades.');
+          +         checkCsrf(req);if(user?.role!=='OWNER')throw httpError(403,'Somente uma conta de Propriedade pode consolidar identidades.');
+                    const body=await bodyJSON(req,4000);const memberId=safeText(body.memberId,80),mergeFromUserId=safeText(body.mergeFromUserId,80);const target=store.users.find(u=>u.id===linkMember[1]&&!u.disabled);const member=store.members.find(m=>m.id===memberId&&m.status==='ACTIVE');
+                    if(!target||!['ADMIN','OWNER'].includes(target.role))throw httpError(404,'Conta administrativa de destino não encontrada.');
+          +         if(isPrimaryOwner(target)&&user.id!==target.id)throw httpError(403,'A conta principal é protegida.');
+                    if(!member||!memberAccountEligible(member,store.applications))throw httpError(409,'O membro precisa ter entrada ativa e candidatura aprovada.');
+                    if(target.memberId&&target.memberId!==member.id)throw httpError(409,'Esta conta já está vinculada a outro membro.');
+                    const other=store.users.find(u=>u.id!==target.id&&u.memberId===member.id&&accountRoles(u).includes('MEMBER')&&!u.disabled);
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index 2cad491..53235ad 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.6/);
+          -  assert.match(html, /app\.js\?v=7\.6\.6/);
+          -  assert.match(sw, /7\.6\.6/);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.6');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.7/);
+          +  assert.match(html, /app\.js\?v=7\.6\.7/);
+          +  assert.match(sw, /7\.6\.7/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.7');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index 70d076d..27ccad3 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -18,10 +18,10 @@ test('7.6.3 lista dos administradores na Gestão de membros, candidato na Gestã
+             const html = await read('public/index.html');
+             const members = section(html, 'admin-members');
+             const brawlers = section(html, 'admin-brawlers');
+          -  assert.match(members, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+          +  assert.match(members, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
+             assert.match(members, /id="adminListFeedback"/);
+             assert.doesNotMatch(brawlers, /copyBrawlerAdminList/);
+          -  assert.doesNotMatch(brawlers, /COPIAR LISTA \(ADMINISTRADORES\)/);
+          +  assert.doesNotMatch(brawlers, /COPIAR LISTA \(ADMINISTRAÇÃO\)/);
+             assert.match(brawlers, /id="copyBrawlerCandidateList"[^>]*>COPIAR LISTA \(CANDIDATO\)/);
+             assert.doesNotMatch(members, /copyBrawlerCandidateList/);
+           });
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.6.6');
+          +  assert.equal(version, '7.6.7');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index ae7a8d5..6f59c60 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.6');
+          +  assert.equal(health.appVersion, '7.6.7');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 861d2e2..25a143f 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.6');
+          +  assert.equal(health.appVersion, '7.6.7');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          @@ -147,7 +147,7 @@ test('7.6.2 exportação traz inClub (lista do clube e playerStats) e telefone c
+           test('7.6.2 botões, seção de senhas e tela de troca existem na interface', async () => {
+             const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
+             const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          -  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+          +  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
+             assert.match(html, /id="copyBrawlerCandidateList"[^>]*>COPIAR LISTA \(CANDIDATO\)/);
+             assert.match(html, /id="passwordAccountsPanel"/);
+             assert.match(html, /Senhas das contas/);
+          @@ -243,8 +243,10 @@ test('7.6.2 administrador e membro NÃO geram senha temporária', async () => {
+           });
+           
+           test('7.6.2 alvo dona, própria conta, bloqueada e inexistente são recusados', async () => {
+          +  // 7.6.7: a conta principal pode gerar senha temporária de outro owner
+          +  // (promovido); a proteção total é só da conta principal.
+             const ownerTarget = await call(ownerAuth, '/api/admin/users/u-owner2/temporary-password', {});
+          -  assert.equal(ownerTarget.status, 403);
+          +  assert.equal(ownerTarget.status, 200);
+             const self = await call(ownerAuth, '/api/admin/users/u-owner/temporary-password', {});
+             assert.equal(self.status, 409);
+             const disabled = await call(ownerAuth, '/api/admin/users/u-disabled/temporary-password', {});
+          @@ -256,7 +258,7 @@ test('7.6.2 alvo dona, própria conta, bloqueada e inexistente são recusados',
+           test('7.6.2 auditoria registra sem senha e nada em texto puro no disco', async () => {
+             const audit = await (await get(ownerAuth, '/api/admin/audit')).json();
+             const entries = audit.items.filter(e => e.action === 'Senha temporária gerada');
+          -  assert.equal(entries.length, 2);
+          +  assert.equal(entries.length, 3);
+             const auditText = JSON.stringify(audit.items);
+             assert.ok(!auditText.includes(memberTemp) && !auditText.includes(adminTemp), 'auditoria sem a senha');
+             const onDisk = await fs.readFile(path.join(tempData, 'store.json'), 'utf8');
+          diff --git a/tests/pdf-bonito-7-6-5.test.mjs b/tests/pdf-bonito-7-6-5.test.mjs
+          index 2b6dd4c..40f6727 100644
+          --- a/tests/pdf-bonito-7-6-5.test.mjs
+          +++ b/tests/pdf-bonito-7-6-5.test.mjs
+          @@ -44,7 +44,7 @@ const base = {
+             playerTag: 'ABC123', phone: '+55 91 90000-0000', ageRange: '15-17',
+             inClub: true, clubName: 'STAR PARK ⭐', currentTrophies: 52340,
+             baselineTrophies: 48120, joinedAt: '2026-11-02T12:00:00Z',
+          -  applicationLinked: true, username: 'mello.teste', roleLabel: 'Administrador',
+          +  applicationLinked: true, username: 'mello.teste', roleLabel: 'Administração',
+           };
+           
+           test('7.6.5 PDF com fontes embutidas e nomes decorados completos', () => {
+          @@ -84,7 +84,7 @@ test('7.6.5 PDF com todas as informações do membro', () => {
+               'Tag: #ABC123', 'Telefone: +55 91 90000-0000', 'Faixa etária: 15-17',
+               'Clube da casa:', 'Sim — STAR PARK', 'Troféus atuais: 52.340',
+               'Baseline (entrada): 48.120', 'Entrou em: 02/11/2026',
+          -    'Candidatura vinculada: Sim', 'Conta: @mello.teste', 'Cargo: Administrador',
+          +    'Candidatura vinculada: Sim', 'Conta: @mello.teste', 'Cargo: Administração',
+               '1 no clube da casa', '3 ocultos fora', 'Documento interno', 'Página 1 de',
+             ]) {
+               assert.ok(text.includes(trecho), `PDF contém "${trecho}"`);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index 361bc1c..48b368a 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.6');
+          +  assert.equal(health.appVersion, '7.6.7');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -61,7 +61,7 @@ test('7.6.4 sem COPIAR RELAÇÃO EM TEXTO e PDF como link direto de download', a
+             assert.match(pdfClick, /setFeedback\('#memberRosterExportFeedback'/);
+             assert.doesNotMatch(pdfClick, /preventDefault/);
+             // O que continua: lista dos administradores e cópia robusta.
+          -  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+          +  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
+             assert.match(app, /function copyMemberRosterText/);
+             assert.match(app, /api\('\/api\/admin\/member-roster-export'\)/);
+           });
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.6/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.6.6`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.6.7`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/STAR-PARK-767-owner/tests/promover-owner-7-6-7.test.mjs b/tests/promover-owner-7-6-7.test.mjs
+          new file mode 100644
+          index 0000000..3378491
+          --- /dev/null
+          +++ b/tests/promover-owner-7-6-7.test.mjs
+          @@ -0,0 +1,221 @@
+          +import test, { before, after } from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import { spawn } from 'node:child_process';
+          +import net from 'node:net';
+          +import os from 'node:os';
+          +import path from 'node:path';
+          +import fs from 'node:fs/promises';
+          +import crypto from 'node:crypto';
+          +import { promisify } from 'node:util';
+          +import { fileURLToPath } from 'node:url';
+          +
+          +// 7.6.7 — Promoção de administrador a owner.
+          +// Regras da Zilene: qualquer owner inicia (pré-requisitos: administrador há
+          +// pelo menos 7 dias + ativo; confirmação forte frase+senha); espera de 3 dias
+          +// com cronômetro; só a conta principal pula a espera; cancelar = quem iniciou
+          +// ou a principal; principal protegida; principal rebaixa promovidos.
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +const scrypt = promisify(crypto.scrypt);
+          +let child, base, tempData, port;
+          +const DAY = 86400000;
+          +const daysAgo = n => new Date(Date.now() - n * DAY).toISOString();
+          +const passwords = {
+          +  principal: 'Principal!Forte2026',
+          +  velho: 'AdminVelho!2026',
+          +  novo: 'AdminNovo!2026',
+          +  sete: 'AdminSete!2026',
+          +  membro: 'MembroComum!2026',
+          +};
+          +
+          +async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+          +async function waitHealth() { for (let i = 0; i < 80; i++) { try { const r = await fetch(`${base}/api/health`); if (r.ok) return; } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error('Servidor de teste não iniciou.'); }
+          +async function startServer(extraEnv = {}) {
+          +  child = spawn(process.execPath, ['server.mjs'], {
+          +    cwd: ROOT,
+          +    env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'principal', STAR_PARK_OWNER_PASSWORD: passwords.principal, STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1', ...extraEnv },
+          +    stdio: 'ignore',
+          +  });
+          +  await waitHealth();
+          +}
+          +async function stopServer() { if (child && !child.killed) { child.kill('SIGTERM'); await new Promise(r => setTimeout(r, 250)); } }
+          +async function login(username, password) {
+          +  const r = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) });
+          +  assert.equal(r.status, 200, `login ${username}`);
+          +  const cookies = r.headers.getSetCookie();
+          +  const csrf = decodeURIComponent(cookies.find(c => c.startsWith('sp_csrf='))?.split(';')[0].split('=')[1] || '');
+          +  assert.ok(csrf);
+          +  return { cookie: cookies.map(c => c.split(';')[0]).join('; '), csrf, user: (await r.json()).user };
+          +}
+          +async function post(session, url, body) {
+          +  return fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: session.cookie, 'x-csrf-token': session.csrf }, body: JSON.stringify(body || {}) });
+          +}
+          +async function getUsers(session) {
+          +  const r = await fetch(`${base}/api/admin/users`, { headers: { cookie: session.cookie } });
+          +  assert.equal(r.status, 200);
+          +  return (await r.json()).items;
+          +}
+          +const byUsername = (items, username) => items.find(u => u.username === username);
+          +
+          +let principal, promovido;
+          +
+          +before(async () => {
+          +  port = await freePort(); base = `http://127.0.0.1:${port}`;
+          +  tempData = await fs.mkdtemp(path.join(os.tmpdir(), 'starpark-owner767-'));
+          +  const mkUser = async (id, name, username, role, password, extra = {}) => {
+          +    const salt = crypto.randomBytes(16).toString('hex');
+          +    return { id, name, username, role, roles: extra.roles || [role], memberId: extra.memberId || null, permissions: role === 'OWNER' ? ['*'] : [], salt, passwordHash: (await scrypt(password, salt, 64)).toString('hex'), createdAt: extra.createdAt || daysAgo(60), disabled: false, ...(extra.adminSince ? { adminSince: extra.adminSince } : {}) };
+          +  };
+          +  const member = (id, displayName, playerTag) => ({ id, displayName, gameNickname: displayName, playerTag, status: 'ACTIVE', joinedAt: daysAgo(50), representedBrawlerKey: 'shelly', representedBrawlerName: 'Shelly', baselineTrophies: 9000, baselineStatus: 'CAPTURED', currentTrophies: 10000, trophyHistory: [], brawlers: [], battleHistory: [] });
+          +  const store = {
+          +    users: [
+          +      // Principal SEM a marca primaryOwner: a migração tem que marcar a owner mais antiga.
+          +      await mkUser('u-principal', 'Dona Principal', 'principal', 'OWNER', passwords.principal, { createdAt: daysAgo(300) }),
+          +      await mkUser('u-velho', 'Admin Velho', 'velho', 'ADMIN', passwords.velho, { memberId: 'm-velho', roles: ['ADMIN', 'MEMBER'], adminSince: daysAgo(40) }),
+          +      await mkUser('u-novo', 'Admin Novo', 'novo', 'ADMIN', passwords.novo, { adminSince: daysAgo(3) }),
+          +      await mkUser('u-sete', 'Admin Sete', 'sete', 'ADMIN', passwords.sete, { memberId: 'm-sete', roles: ['ADMIN', 'MEMBER'], adminSince: daysAgo(8) }),
+          +      await mkUser('u-membro', 'Membro Comum', 'membro', 'MEMBER', passwords.membro, {}),
+          +    ],
+          +    applications: [], members: [member('m-velho', 'Admin Velho', 'PYLQG'), member('m-sete', 'Admin Sete', 'QRGPL')],
+          +    events: [], announcements: [], weeklyJournal: [], audit: [], privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [],
+          +    clubs: [{ id: 'clube-1', name: 'Clube da Casa', tag: '2PP0', members: [{ tag: 'PYLQG' }, { tag: 'QRGPL' }] }],
+          +    clubExitArchive: [], settings: { recruitmentOpen: true },
+          +  };
+          +  await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+          +  await startServer();
+          +  principal = await login('principal', passwords.principal);
+          +});
+          +after(async () => { await stopServer(); if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
+          +
+          +test('7.6.7 migração marca a owner mais antiga como conta principal', async () => {
+          +  assert.equal(principal.user.primaryOwner, true);
+          +  const items = await getUsers(principal);
+          +  assert.equal(byUsername(items, 'principal').primaryOwner, true);
+          +  assert.equal(byUsername(items, 'velho').ownerPromotionEligibility.eligible, true);
+          +  assert.equal(byUsername(items, 'novo').ownerPromotionEligibility.eligible, false);
+          +});
+          +
+          +test('7.6.7 pré-requisito de 7 dias barra administrador novo', async () => {
+          +  const r = await post(principal, '/api/admin/users/u-novo/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 409);
+          +  assert.match((await r.json()).error, /7 dias/);
+          +});
+          +
+          +test('7.6.7 confirmação forte errada barra a promoção', async () => {
+          +  let r = await post(principal, '/api/admin/users/u-velho/promote-owner', { confirmation: 'promover', password: passwords.principal });
+          +  assert.equal(r.status, 400);
+          +  r = await post(principal, '/api/admin/users/u-velho/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: 'senha-errada' });
+          +  assert.equal(r.status, 403);
+          +});
+          +
+          +test('7.6.7 promoção entra em espera de 3 dias e não efetiva antes da hora', async () => {
+          +  const before = Date.now();
+          +  const r = await post(principal, '/api/admin/users/u-velho/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  const data = await r.json();
+          +  const wait = Date.parse(data.effectiveAt) - before;
+          +  assert.ok(wait > 3 * DAY - 60000 && wait < 3 * DAY + 60000, `espera de 3 dias: ${wait}`);
+          +  const pending = byUsername(await getUsers(principal), 'velho');
+          +  assert.ok(pending.ownerPromotionPending, 'pendente visível');
+          +  assert.equal(pending.ownerPromotionPending.effectiveAt, data.effectiveAt);
+          +  const early = await post(principal, '/api/admin/users/u-velho/promote-owner/effectivate', {});
+          +  assert.equal(early.status, 409);
+          +  assert.match((await early.json()).error, /3 dias/);
+          +});
+          +
+          +test('7.6.7 principal cancela e depois pula a espera com confirmação forte', async () => {
+          +  let r = await post(principal, '/api/admin/users/u-velho/promote-owner/cancel', {});
+          +  assert.equal(r.status, 200);
+          +  assert.equal(byUsername(await getUsers(principal), 'velho').ownerPromotionPending, null);
+          +  r = await post(principal, '/api/admin/users/u-velho/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  r = await post(principal, '/api/admin/users/u-velho/promote-owner/skip-wait', { confirmation: 'PROMOVER A PROPRIEDADE', password: 'errada' });
+          +  assert.equal(r.status, 403);
+          +  r = await post(principal, '/api/admin/users/u-velho/promote-owner/skip-wait', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  const promotedUser = byUsername(await getUsers(principal), 'velho');
+          +  assert.equal(promotedUser.role, 'OWNER');
+          +  assert.ok(promotedUser.roles.includes('OWNER'));
+          +  assert.equal(promotedUser.primaryOwner, false);
+          +  promovido = await login('velho', passwords.velho);
+          +  assert.equal(promovido.user.role, 'OWNER');
+          +});
+          +
+          +test('7.6.7 owner promovido inicia promoção, mas não pula a espera; quem iniciou cancela', async () => {
+          +  let r = await post(promovido, '/api/admin/users/u-sete/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.velho });
+          +  assert.equal(r.status, 200, 'promovido inicia');
+          +  r = await post(promovido, '/api/admin/users/u-sete/promote-owner/skip-wait', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.velho });
+          +  assert.equal(r.status, 403, 'promovido não pula');
+          +  assert.match((await r.json()).error, /principal/);
+          +  r = await post(promovido, '/api/admin/users/u-sete/promote-owner/cancel', {});
+          +  assert.equal(r.status, 200, 'quem iniciou cancela');
+          +  // Principal inicia; promovido (que não iniciou) não cancela; principal cancela.
+          +  r = await post(principal, '/api/admin/users/u-sete/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  r = await post(promovido, '/api/admin/users/u-sete/promote-owner/cancel', {});
+          +  assert.equal(r.status, 403, 'terceiro não cancela');
+          +  r = await post(principal, '/api/admin/users/u-sete/promote-owner/cancel', {});
+          +  assert.equal(r.status, 200, 'principal cancela');
+          +});
+          +
+          +test('7.6.7 promovido não mexe na principal, mas usa Senhas das contas nos outros', async () => {
+          +  let r = await post(promovido, '/api/admin/users/u-principal/temporary-password', {});
+          +  assert.equal(r.status, 403);
+          +  r = await post(promovido, '/api/admin/users/u-principal/suspend', { reason: 'tentativa de teste' });
+          +  assert.equal(r.status, 403);
+          +  r = await post(promovido, '/api/admin/users/u-principal/demote-owner', { confirmation: 'REBAIXAR PROPRIEDADE', password: passwords.velho });
+          +  assert.equal(r.status, 403);
+          +  r = await post(promovido, '/api/admin/users/u-membro/temporary-password', {});
+          +  assert.equal(r.status, 200, 'promovido gera senha temporária de membro');
+          +  assert.ok((await r.json()).temporaryPassword);
+          +});
+          +
+          +test('7.6.7 principal gera senha do promovido e rebaixa promovido a administrador', async () => {
+          +  let r = await post(principal, '/api/admin/users/u-velho/temporary-password', {});
+          +  assert.equal(r.status, 200, 'principal gera senha do promovido');
+          +  r = await post(principal, '/api/admin/users/u-velho/demote-owner', { confirmation: 'REBAIXAR PROPRIEDADE', password: 'errada' });
+          +  assert.equal(r.status, 403);
+          +  r = await post(principal, '/api/admin/users/u-velho/demote-owner', { confirmation: 'REBAIXAR PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  const demoted = byUsername(await getUsers(principal), 'velho');
+          +  assert.equal(demoted.role, 'ADMIN');
+          +  // Auditoria completa do ciclo.
+          +  const auditRes = await fetch(`${base}/api/admin/audit`, { headers: { cookie: principal.cookie } });
+          +  const actions = (await auditRes.json()).items.map(a => a.action);
+          +  for (const expected of ['Promoção a Propriedade iniciada', 'Promoção a Propriedade cancelada', 'Espera de promoção a Propriedade pulada', 'Conta promovida a Propriedade', 'Propriedade rebaixada à administração', 'Conta principal marcada']) {
+          +    assert.ok(actions.includes(expected), `auditoria: ${expected}`);
+          +  }
+          +});
+          +
+          +test('7.6.7 espera vencida efetiva sozinha na consulta (relógio adiantado 3 dias)', async () => {
+          +  let r = await post(principal, '/api/admin/users/u-sete/promote-owner', { confirmation: 'PROMOVER A PROPRIEDADE', password: passwords.principal });
+          +  assert.equal(r.status, 200);
+          +  await stopServer();
+          +  await startServer({ STAR_PARK_CLOCK_OFFSET_MS: String(3 * DAY + 60000) });
+          +  principal = await login('principal', passwords.principal);
+          +  const sete = byUsername(await getUsers(principal), 'sete');
+          +  assert.equal(sete.role, 'OWNER', 'efetivou após os 3 dias');
+          +  assert.equal(sete.ownerPromotionPending, null);
+          +});
+          +
+          +test('7.6.7 tela tem painel, cronômetro segundo a segundo e textos das regras', async () => {
+          +  const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
+          +  const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          +  assert.match(html, /Promoção a <em>Propriedade<\/em>/);
+          +  assert.match(html, /PROMOVER A PROPRIEDADE/);
+          +  assert.match(html, /REBAIXAR PROPRIEDADE/);
+          +  assert.doesNotMatch(app, /DONA PRINCIPAL|PROMOÇÃO EM ESPERA|ownerBadge/);
+          +  assert.match(app, /Conta principal/);
+          +  assert.match(app, /Propriedade/);
+          +  assert.match(app, /Administração/);
+          +  assert.match(html, /Só a conta principal pula a espera/);
+          +  assert.match(html, /sp-owner-hero/);
+          +  assert.match(app, /ownerCountdownParts/);
+          +  assert.match(app, /data-owner-unit/);
+          +  assert.match(app, /sp-owner-progress/);
+          +  const css = await fs.readFile(path.join(ROOT, 'public/styles.css'), 'utf8');
+          +  assert.match(css, /\.sp-owner-countdown/);
+          +  assert.match(css, /linear-gradient\(115deg,#0871c9/);
+          +  assert.match(app, /data-owner-countdown/);
+          +  assert.match(app, /setInterval\(tick,1000\)/);
+          +  assert.match(app, /formatOwnerCountdown/);
+          +});
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index 95cc635..c2c4932 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.6');
+          +  assert.equal(health.appVersion, '7.6.7');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index 9ba343c..3c1aa8a 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -125,8 +125,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.6/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.6\.6/);
+          -  assert.match(html, /app\.js\?v=7\.6\.6/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6.7/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.6.7/);
+          +  assert.match(html, /app\.js\?v=7\.6.7/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 75aac6e..284abbf 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.6');
+          -  assert.match(server, /APP_VERSION = '7\.6\.6'/);
+          -  assert.match(html, /\?v=7\.6\.6/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.7');
+          +  assert.match(server, /APP_VERSION = '7\.6\.7'/);
+          +  assert.match(html, /\?v=7\.6\.7/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.6/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index c3ee53d..997abd9 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.6');
+          -  assert.match(server, /APP_VERSION = '7\.6\.6'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.6/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.7');
+          +  assert.match(server, /APP_VERSION = '7\.6\.7'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.7/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-6-7-promover-owner.patch
+          git apply /tmp/star-park-7-6-7-promover-owner.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/sw.js
+          node --check server.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.6.7 — promoção da administração a Propriedade"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.7 — promoção da administração a Propriedade" --body "Aprovado pela Zilene: qualquer conta owner pode iniciar a promoção de um administrador a owner (tudo da conta owner, inclusive Senhas das contas), com pré-requisitos (administrador há pelo menos 7 dias e ativo), confirmação forte (frase + senha) e espera de 3 dias com cronômetro ao vivo segundo a segundo na Equipe. Só a conta principal pode pular a espera; quem iniciou ou a principal pode cancelar. A conta principal é protegida: nenhum owner promovido pode rebaixá-la, bloqueá-la ou trocar sua senha; a principal pode rebaixar um promovido de volta a administrador. Início, cancelamento, pulo, efetivação e rebaixamento ficam na auditoria. Testes locais 159/159 (149 antes + 10 novos), prévia com dados fictícios conferida e patch conferido sobre o main atual (cbd3f0d). Sem merge e sem deploy automáticos."
