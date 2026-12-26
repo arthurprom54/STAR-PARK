@@ -16,7 +16,7 @@ import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} fr
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.1';
+const APP_VERSION = '7.6.2';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -287,7 +287,7 @@ function hasPermission(user, permission){
 }
 function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
 function httpError(status,message){const e=new Error(message);e.status=status;return e;}
-function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),permissions:[...permissions],createdAt:user.createdAt};}
+function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt};}
 function defaultPermissions(role){return rolePermissions[role]||[];}
 
 async function readJSON(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return fallback;}}
@@ -774,6 +774,32 @@ function revokeUserSessions(userId){
   }
   return revoked;
 }
+// 7.6.2: senha temporária fácil de ditar/digitar (palavra simples + 4 dígitos).
+const TEMPORARY_PASSWORD_WORDS=['parque','estrela','arena','clube','festa','praia','bola','jogo','casa','flor','verde','azul','rosa','gato','sol','lua','rio','mar','ceu','nuvem','vento','chuva','terra','fogo','gelo','ouro','prata','doce','mel','uva','pera','limao','manga','banana','morango','pipoca','balao','trem','barco','aviao'];
+function generateTemporaryPassword(){
+  const word=TEMPORARY_PASSWORD_WORDS[crypto.randomInt(TEMPORARY_PASSWORD_WORDS.length)];
+  return `${word}${crypto.randomInt(1000,10000)}`;
+}
+async function hashPassword(password){
+  const salt=crypto.randomBytes(16).toString('hex');
+  return {salt,passwordHash:(await scrypt(password,salt,64)).toString('hex')};
+}
+async function passwordMatches(password,user){
+  if(!user?.passwordHash||!user?.salt)return false;
+  const saved=Buffer.from(user.passwordHash,'hex');
+  const hash=await scrypt(String(password||''),user.salt,64);
+  return saved.length===hash.length&&crypto.timingSafeEqual(hash,saved);
+}
+// 7.6.2: ✅ na lista dos administradores = membro em clube cadastrado da house.
+function memberInHouseClub(member){
+  const clubs=(store.clubs||[]).filter(club=>!club.archivedAt);
+  if(!clubs.length||!member)return false;
+  const clubTags=new Set(clubs.map(club=>cleanTag(club.tag)).filter(Boolean));
+  const playerTag=cleanTag(member.playerTag);
+  if(playerTag&&clubs.some(club=>(Array.isArray(club.members)?club.members:[]).some(player=>cleanTag(player?.tag)===playerTag)))return true;
+  const statsClubTag=cleanTag(member.playerStats?.club?.tag);
+  return Boolean(statsClubTag&&clubTags.has(statsClubTag));
+}
 function checkCsrf(req){const s=getSession(req);const cookies=parseCookies(req);if(!s||!cookies.sp_csrf||req.headers['x-csrf-token']!==cookies.sp_csrf||cookies.sp_csrf!==s.csrf)throw httpError(403,'Verificação de segurança inválida. Atualize a página e tente novamente.');}
 function rateLimit(req,bucket,limit,windowMs){const key=`${bucket}:${req.socket.remoteAddress||'unknown'}`;const now=Date.now();const hits=(requestWindows.get(key)||[]).filter(t=>now-t<windowMs);if(hits.length>=limit)throw httpError(429,'Muitas tentativas. Aguarde um pouco e tente novamente.');hits.push(now);requestWindows.set(key,hits);}
 async function bodyJSON(req,max=40000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>max)throw httpError(413,'O envio é grande demais para salvar. Reduza os textos e tente de novo.');}try{return raw?JSON.parse(raw):{};}catch{throw httpError(400,'Formato de dados inválido.');}}
@@ -1216,6 +1242,41 @@ if(req.method==='POST'&&url.pathname==='/api/login'){
 if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req);const session=getSession(req);return sendJSON(res,200,{authenticated:Boolean(user),user:user?publicUser(user):null,csrf:session?.csrf||null});}
     if(req.method==='POST'&&url.pathname==='/api/logout'){checkCsrf(req);const cookies=parseCookies(req);sessions.delete(String(cookies.sp_session||'').split('.')[0]);persistVaultSoon();clearCookie(res,'sp_session');clearCookie(res,'sp_csrf');return sendJSON(res,200,{ok:true});}
     const user=currentUser(req);
+    // 7.6.2: quem entrou com senha temporária só pode trocar a senha (ou sair,
+    // rota tratada acima) até concluir a troca. Não confia só no frontend.
+    if(user?.mustChangePassword&&url.pathname.startsWith('/api/')&&!(req.method==='POST'&&url.pathname==='/api/account/password')){
+      const error=httpError(403,'Troque sua senha para continuar.');
+      error.code='MUST_CHANGE_PASSWORD';
+      throw error;
+    }
+    if(req.method==='POST'&&url.pathname==='/api/account/password'){
+      checkCsrf(req);if(!user)throw httpError(401,'Faça login para continuar.');
+      rateLimit(req,'password-change',12,15*60*1000);
+      const body=await bodyJSON(req,3000);
+      const currentPassword=String(body.currentPassword||''),newPassword=String(body.newPassword||'');
+      if(newPassword.length<6||newPassword.length>128)throw httpError(400,'A nova senha precisa ter entre 6 e 128 caracteres.');
+      if(newPassword===currentPassword)throw httpError(400,'A nova senha precisa ser diferente da senha atual.');
+      if(!await passwordMatches(currentPassword,user))throw httpError(401,'A senha atual está incorreta.');
+      const {salt,passwordHash}=await hashPassword(newPassword);
+      const wasTemporary=Boolean(user.mustChangePassword);
+      await mutate(()=>{
+        const current=store.users.find(item=>item.id===user.id&&!item.disabled);
+        if(!current)throw httpError(401,'Conta não encontrada.');
+        current.salt=salt;current.passwordHash=passwordHash;
+        current.mustChangePassword=false;
+        current.passwordChangedAt=nowISO();
+        audit(current,'Senha alterada',`@${current.username||current.name||current.id} • ${wasTemporary?'troca obrigatória após senha temporária':'troca voluntária'}`);
+      });
+      // Mantém a pessoa logada, com sessão nova (a antiga deixa de valer).
+      const cookies=parseCookies(req);
+      sessions.delete(String(cookies.sp_session||'').split('.')[0]);
+      const sessionId=crypto.randomBytes(32).toString('hex'),csrf=crypto.randomBytes(24).toString('hex');
+      sessions.set(sessionId,{userId:user.id,csrf,expiresAt:Date.now()+12*60*60*1000});
+      persistVaultSoon();
+      setCookie(res,'sp_session',`${sessionId}.${sessionSignature(sessionId)}`,{httpOnly:true});
+      setCookie(res,'sp_csrf',csrf,{httpOnly:false});
+      return sendJSON(res,200,{ok:true,user:publicUser(store.users.find(item=>item.id===user.id)),csrf});
+    }
     if(req.method==='POST'&&url.pathname==='/api/account/username'){
   checkCsrf(req);if(!user)throw httpError(401,'Faça login para continuar.');
   const body=await bodyJSON(req,3000),username=safeText(body.username,24).toLowerCase();
@@ -1445,7 +1506,8 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       status:member.status,
       brawlerName:safeText(member.representedBrawlerName,80)||'Não informado',
       gameNickname:safeText(member.gameNickname,40)||safeText(application?.gameNickname,40)||null,
-      phone:safeText(application?.phone,32)||null
+      phone:safeText(application?.phone,32)||null,
+      inClub:memberInHouseClub(member)
     };
   }).sort((a,b)=>a.displayName.localeCompare(b.displayName,'pt-BR')||a.status.localeCompare(b.status));
   return sendJSON(res,200,{generatedAt:nowISO(),items});
@@ -1455,6 +1517,37 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       if(req.method==='GET'&&url.pathname==='/api/admin/announcements'){requirePermission(user,'announcements.write');return sendJSON(res,200,{items:store.announcements});}
       if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
       if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');return sendJSON(res,200,{items:store.users.map(publicUser)});}
+
+// 7.6.2: só a conta dona (OWNER) gera senha temporária para membros e
+// administradores. A temporária aparece uma única vez na resposta; no banco
+// fica só salt+hash, com troca obrigatória no próximo login.
+const temporaryPasswordRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/temporary-password$/);
+if(req.method==='POST'&&temporaryPasswordRoute){
+  checkCsrf(req);
+  if(user?.role!=='OWNER')throw httpError(403,'Somente a conta dona (OWNER) pode gerar senha temporária.');
+  const targetId=decodeURIComponent(temporaryPasswordRoute[1]);
+  const target=store.users.find(item=>item.id===targetId);
+  if(!target)throw httpError(404,'Conta não encontrada.');
+  if(target.id===user.id)throw httpError(409,'Por segurança, você não pode gerar senha temporária para a sua própria conta por aqui.');
+  if(target.role==='OWNER'||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida e não pode ter a senha trocada por aqui.');
+  if(target.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
+  const temporaryPassword=generateTemporaryPassword();
+  const {salt,passwordHash}=await hashPassword(temporaryPassword);
+  await mutate(()=>{
+    const current=store.users.find(item=>item.id===targetId);
+    if(!current)throw httpError(404,'Conta não encontrada.');
+    if(current.role==='OWNER'||accountRoles(current).includes('OWNER'))throw httpError(403,'A conta dona (OWNER) é protegida.');
+    if(current.disabled)throw httpError(409,'Esta conta está bloqueada. Reative a conta antes de gerar uma senha temporária.');
+    current.salt=salt;current.passwordHash=passwordHash;
+    current.mustChangePassword=true;
+    current.passwordResetAt=nowISO();current.passwordResetBy=user.id;
+    audit(user,'Senha temporária gerada',`${current.name||current.username||current.id} • @${current.username||'sem-usuario'} • ${current.role||'MEMBER'}`);
+  });
+  const revokedSessions=revokeUserSessions(targetId);
+  persistVaultSoon();
+  const updated=store.users.find(item=>item.id===targetId);
+  return sendJSON(res,200,{ok:true,temporaryPassword,user:publicUser(updated),revokedSessions});
+}
 
 // STAR_PARK_OWNER_ACCOUNT_SECURITY_V1
 const manageUser=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/(suspend|reactivate|role)$/);
@@ -1734,6 +1827,6 @@ if(req.method==='POST'&&manageUser){
     const playerMatch=url.pathname.match(/^\/api\/player\/([^/]+)$/);if(req.method==='GET'&&playerMatch){rateLimit(req,'player',30,5*60*1000);const result=await fetchPlayer(playerMatch[1],url.searchParams.get('fresh')==='1');return sendJSON(res,200,result);}
     if(url.pathname.startsWith('/api/'))return sendJSON(res,404,{error:'Rota de API inexistente.'});
     return serveStatic(req,res,url);
-  }catch(error){const status=Number(error.status)||500;return sendJSON(res,status,{error:fmtError(error)});}
+  }catch(error){const status=Number(error.status)||500;return sendJSON(res,status,{error:fmtError(error),...(error.code?{code:error.code}:{})});}
 });
 server.listen(PORT,'0.0.0.0',()=>{console.log(`STAR PARK pronta na porta ${PORT}`);console.log(`Catálogo: ${roster.length} Brawlers (${rosterSource}).`);if(!API_TOKEN_VALID)console.log('API Brawl Stars desativada: configure BRAWL_STARS_API_TOKEN no .env.');if(!SESSION_SECRET||!(OWNER_USERNAME||OWNER_EMAIL)||!OWNER_PASSWORD)console.log('Login administrativo desativado: configure STAR_PARK_OWNER_USERNAME, STAR_PARK_OWNER_PASSWORD e STAR_PARK_SESSION_SECRET.');});

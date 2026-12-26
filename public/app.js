@@ -18,7 +18,7 @@ let roster=[],summary={},members=[],events=[],announcements=[],auth={user:null,c
 let currentArea='public',currentPage='home',currentRank='trophies',rankingPage=0,toastTimer;
 let clubData={items:[],summary:{},siteMembersWithoutClub:[],exitHistory:[],sync:{}};
 function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200);}
-async function api(url,options={}){const method=(options.method||'GET').toUpperCase();const headers={...(options.headers||{})};if(options.body&&!headers['Content-Type'])headers['Content-Type']='application/json';if(!['GET','HEAD'].includes(method)&&auth.csrf)headers['X-CSRF-Token']=auth.csrf;const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error||`Erro ${response.status}`);return payload;}
+async function api(url,options={}){const method=(options.method||'GET').toUpperCase();const headers={...(options.headers||{})};if(options.body&&!headers['Content-Type'])headers['Content-Type']='application/json';if(!['GET','HEAD'].includes(method)&&auth.csrf)headers['X-CSRF-Token']=auth.csrf;const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok){if(payload.code==='MUST_CHANGE_PASSWORD'&&auth.user){auth.user.mustChangePassword=true;void showMustChangePassword();}throw new Error(payload.error||`Erro ${response.status}`);}return payload;}
 function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
 function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
 window.starParkHasRole=userHasRole;
@@ -61,7 +61,11 @@ async function login(form,feedback,expectedRole){
   const result=await api('/api/login',{method:'POST',body:JSON.stringify(values)});
   if(!result.csrf)throw new Error('O servidor não retornou o token de segurança da sessão. Tente novamente.');
   auth.user=result.user;auth.csrf=result.csrf;
-  if(result.user?.usernameSetupRequired){
+  if(result.user?.mustChangePassword){
+   const changed=await showMustChangePassword();
+   if(!changed)throw new Error('Troque sua senha para continuar.');
+  }
+  if(auth.user?.usernameSetupRequired){
    const chosen=prompt('Sua conta antiga precisa de um nome de usuário para concluir a migração. Escolha de 3 a 24 caracteres (letras, números, ponto, hífen ou sublinhado):');
    if(chosen===null)throw new Error('Defina seu nome de usuário para continuar.');
    const migrated=await api('/api/account/username',{method:'POST',body:JSON.stringify({username:chosen})});
@@ -87,6 +91,40 @@ $('#memberAccountRequestForm').addEventListener('submit',async e=>{
  finally{button.disabled=false;}
 });
 
+// 7.6.2: tela obrigatória de troca de senha (senha temporária).
+let mustChangeResolver=null;
+function showMustChangePassword(){
+ const modal=$('#mustChangePasswordModal');
+ if(!modal)return Promise.resolve(false);
+ if(!modal.hidden&&mustChangeResolver)return new Promise(resolve=>{const previous=mustChangeResolver;mustChangeResolver=changed=>{previous(changed);resolve(changed);};});
+ modal.hidden=false;document.body.classList.add('modal-open');
+ setFeedback('#mustChangePasswordFeedback','');
+ $('#mustChangePasswordForm')?.reset();
+ setTimeout(()=>$('#mustChangeCurrentPassword')?.focus(),50);
+ return new Promise(resolve=>{mustChangeResolver=resolve;});
+}
+function closeMustChangePassword(changed){
+ const modal=$('#mustChangePasswordModal');
+ if(modal)modal.hidden=true;
+ document.body.classList.remove('modal-open');
+ const resolve=mustChangeResolver;mustChangeResolver=null;
+ if(resolve)resolve(changed);
+}
+$('#mustChangePasswordForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget,body=Object.fromEntries(new FormData(form));
+ if(body.newPassword!==body.confirmPassword){setFeedback('#mustChangePasswordFeedback','A confirmação não é igual à nova senha. Confira e tente de novo.',true);return;}
+ const button=form.querySelector('button[type="submit"]');button.disabled=true;
+ try{
+  const result=await api('/api/account/password',{method:'POST',body:JSON.stringify({currentPassword:body.currentPassword,newPassword:body.newPassword})});
+  auth.user=result.user;if(result.csrf)auth.csrf=result.csrf;
+  form.reset();closeMustChangePassword(true);
+  setIdentity();applyNavigation();
+  toast('Senha trocada. Bem-vindo(a) de volta!');
+ }catch(error){setFeedback('#mustChangePasswordFeedback',error.message,true);}
+ finally{button.disabled=false;}
+});
+$('#mustChangeLogout')?.addEventListener('click',async()=>{closeMustChangePassword(false);await logout();});
 async function logout(){try{await api('/api/logout',{method:'POST',body:'{}'});}catch{}auth={user:null,csrf:null};setIdentity();applyNavigation();setPage('home');toast('Sessão encerrada.');}
 function slugKey(value){return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
 function safeImageUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&['cdn.brawlify.com','cdn-misc.brawlify.com','cdn.brawlhub.gg'].includes(u.hostname)?u.href:null;}catch{return null;}}
@@ -852,9 +890,9 @@ $('#clubRosterExport').addEventListener('click',async()=>{
  }catch(error){setFeedback('#clubRosterExportFeedback',error.message,true);}
 });
 
-function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
+function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
 
-function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
+function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#applicationTotal').textContent=(admin.applications||[]).length;$('#adminMemberCount').textContent=(admin.members||[]).filter(m=>m.status==='ACTIVE').length;$('#rosterCount').textContent=(admin.members||[]).length;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role))}. Ações são verificadas no servidor.</div>`;renderApplications();renderAdminMembers();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
 function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Aguardando informação',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativa',REJECTED:'Rejeitada',CANCELLED:'Cancelada'}[s]||s);}
 function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>${esc(tagLabel(a.playerTag))} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(genericStatusLabel(a.apiLookupStatus))} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(cleanDisplayName(a.clubAtApplication)||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
 $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
@@ -930,6 +968,61 @@ $('#copyMemberRoster')?.addEventListener('click',async event=>{
  }
 });
 
+// 7.6.2 listas de Brawlers (inicio)
+function brawlerListParts(members,rosterList){
+ const active=(members||[]).filter(member=>member.status==='ACTIVE');
+ const unavailable=[];const seen=new Set();
+ for(const member of active){
+  const name=member.representedBrawlerName;
+  if(!name||seen.has(name))continue;
+  seen.add(name);unavailable.push({name,member});
+ }
+ for(const brawler of rosterList||[]){
+  if(brawler.status==='RESERVED'&&!seen.has(brawler.name)){seen.add(brawler.name);unavailable.push({name:brawler.name,member:null});}
+ }
+ const available=[];
+ for(const brawler of rosterList||[]){
+  if(brawler.status==='AVAILABLE'&&!seen.has(brawler.name)){seen.add(brawler.name);available.push(brawler.name);}
+ }
+ return {unavailable,available};
+}
+function buildBrawlerAdminListText(members,exportItems,rosterList){
+ const byId=new Map((exportItems||[]).map(item=>[item.id,item]));
+ const {unavailable,available}=brawlerListParts(members,rosterList);
+ const items=unavailable.map((entry,index)=>{
+  if(!entry.member)return `${index+1}. ${entry.name} - sem número cadastrado`;
+  const info=byId.get(entry.member.id)||{};
+  const phone=info.phone||'sem número cadastrado';
+  const nickname=info.gameNickname||entry.member.gameNickname||info.displayName||entry.member.displayName||'Sem nickname';
+  return `${index+1}. ${entry.name} - ${phone}\n${nickname} - Clube: ${info.inClub?'✅':'❌'}`;
+ });
+ return ['Brawlers indisponíveis:',items.join('\n\n'),'','Brawlers disponíveis: '+available.join(', ')].join('\n');
+}
+function buildBrawlerCandidateListText(members,rosterList){
+ const {unavailable,available}=brawlerListParts(members,rosterList);
+ return ['Brawlers indisponíveis:',...unavailable.map(entry=>`- ${entry.name}`),'','Brawlers disponíveis: '+available.join(', ')].join('\n');
+}
+// 7.6.2 listas de Brawlers (fim)
+async function copyBrawlerList(kind,button){
+ const original=button.textContent;
+ button.disabled=true;button.textContent='MONTANDO LISTA...';
+ try{
+  let text;
+  if(kind==='admin'){
+   const result=await api('/api/admin/member-roster-export');
+   text=buildBrawlerAdminListText(admin.members,Array.isArray(result.items)?result.items:[],roster);
+  }else{
+   text=buildBrawlerCandidateListText(admin.members,roster);
+  }
+  await copyMemberRosterText(text);
+  setFeedback('#brawlerListFeedback',kind==='admin'?'Lista dos administradores copiada, com número, nickname e clube. Cole no grupo dos ADMs.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
+  toast('Lista copiada.');
+ }catch(error){setFeedback('#brawlerListFeedback',error.message,true);}
+ finally{button.disabled=false;button.textContent=original;}
+}
+$('#copyBrawlerAdminList')?.addEventListener('click',event=>copyBrawlerList('admin',event.currentTarget));
+$('#copyBrawlerCandidateList')?.addEventListener('click',event=>copyBrawlerList('candidate',event.currentTarget));
+
 $('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;button.disabled=true;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Candidatura registrada e aprovada pela administração. Membro ativo e vinculado à candidatura. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Candidatura e membro registrados.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}finally{button.disabled=false;}});
 function renderAdminMembers(){const allMembers=admin.members;const list=allMembers.slice(0,80);$('#adminMemberList').innerHTML=list.length?list.map(m=>{const app=admin.applications.find(item=>item.id===m.applicationId);const decision=Array.isArray(app?.history)?app.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status)):null;const tagA=String(app?.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase(),tagM=String(m.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const linked=app?.status==='ACTIVE'&&decision?.status==='APPROVED'&&tagA===tagM;return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>${esc(tagLabel(m.playerTag))} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(genericStatusLabel(m.baselineStatus))} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span>${linked?'':'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
 $('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const ageRange=prompt('Faixa etária do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;await api(`/api/admin/members/${b.dataset.registerApplication}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast('Candidatura aprovada e vinculada ao membro.');}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason})});toast('Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
@@ -988,6 +1081,45 @@ $('#staffList').addEventListener('click',async e=>{
  }catch(error){toast(error.message);button.disabled=false;}
 });
 
+// 7.6.2: senhas temporárias, só para a conta dona (OWNER).
+function renderPasswordAccounts(){
+ const panel=$('#passwordAccountsPanel'),host=$('#passwordAccountList');
+ if(!panel||!host)return;
+ const owner=userHasRole('OWNER');
+ panel.style.display=owner?'':'none';
+ if(!owner){host.innerHTML='';return;}
+ const accounts=(admin.users||[])
+  .filter(u=>u.role!=='OWNER'&&!(Array.isArray(u.roles)&&u.roles.includes('OWNER'))&&u.id!==auth.user?.id)
+  .slice()
+  .sort((a,b)=>((b.role==='ADMIN')-(a.role==='ADMIN'))||String(a.name||a.username||'').localeCompare(String(b.name||b.username||''),'pt-BR'));
+ host.innerHTML=accounts.length?accounts.map(u=>{
+  const roles=(Array.isArray(u.roles)?u.roles:[u.role]).filter(Boolean);
+  const roleLabel=[...new Set(roles.map(roleName))].join(' + ')||'Sem cargo';
+  return `<article class="admin-row"><span class="player-avatar">${esc(initials(u.name))}</span><div class="admin-row-main"><b>${esc(u.name||u.username||'Conta sem nome')}</b><small>${u.username?'@'+esc(u.username):'Usuário pendente de definição'} · ${esc(roleLabel)}${u.mustChangePassword?' · aguardando troca da senha temporária':''}</small><span class="status-tag ${u.disabled?'warn':'good'}">${u.disabled?'BLOQUEADA':'ATIVA'}</span></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-temp-password="${esc(u.id)}" ${u.disabled?'disabled title="Reative a conta antes"':''}>GERAR SENHA TEMPORÁRIA</button></div></article>`;
+ }).join(''):'<div class="empty-box"><b>Nenhuma conta de membro ou administrador.</b></div>';
+}
+$('#passwordAccountList')?.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-temp-password]');
+ if(!button||button.disabled||!userHasRole('OWNER'))return;
+ const target=(admin.users||[]).find(item=>item.id===button.dataset.tempPassword);
+ if(!target)return;
+ const label=`${target.name||target.username||'conta selecionada'}${target.username?' (@'+target.username+')':''}`;
+ if(!confirm(`Gerar uma senha temporária para ${label}?\n\nA senha atual dessa pessoa para de funcionar na hora, e as sessões dela são encerradas. Ela entra com a senha temporária e o site pede para trocar.`))return;
+ button.disabled=true;
+ try{
+  const result=await api(`/api/admin/users/${encodeURIComponent(target.id)}/temporary-password`,{method:'POST',body:'{}'});
+  const box=$('#temporaryPasswordResult');
+  if(box){
+   box.hidden=false;
+   box.innerHTML=`<b>Senha temporária de ${esc(label)}</b><div class="sp-temp-password">${esc(result.temporaryPassword)}</div><p>Envie essa senha para a pessoa agora. Ela só aparece esta vez aqui; quando a pessoa entrar com ela, o site pede para trocar por uma senha nova.</p><div class="row-actions"><button type="button" class="btn btn-yellow" id="copyTemporaryPassword">COPIAR SENHA</button><button type="button" class="btn btn-outline" id="closeTemporaryPassword">FECHAR</button></div>`;
+   $('#copyTemporaryPassword')?.addEventListener('click',async()=>{try{await copyMemberRosterText(result.temporaryPassword);toast('Senha temporária copiada.');}catch(error){toast(error.message);}});
+   $('#closeTemporaryPassword')?.addEventListener('click',()=>{box.hidden=true;box.innerHTML='';});
+   box.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  toast('Senha temporária gerada.');
+  await loadAdminData();
+ }catch(error){toast(error.message);button.disabled=false;}
+});
 function renderAccountRequests(){
  const list=admin.accountRequests||[];const pending=list.filter(r=>r.status==='PENDING');
  $('#pendingAccountCount').textContent=pending.length;$('#pendingAccountCount').title=`${pending.length} aguardando análise de ${list.length} pedidos`;$('#accountRequestTotal').textContent=list.length;$('#accountRequestPending').textContent=pending.length;
@@ -1463,7 +1595,7 @@ async function refreshLiveData(){
 }
 setInterval(()=>refreshLiveData(),300_000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLiveData();});
-async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();setPage(location.hash==='#brawlers'?'brawlers':'home');await loadPublic();}updateRecruitFormState();}
+async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(auth.user?.mustChangePassword)await showMustChangePassword();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();setPage(location.hash==='#brawlers'?'brawlers':'home');await loadPublic();}updateRecruitFormState();}
 
 // Sinal de atividade humana: no máximo uma chamada por minuto, sem escritas/leituras no Firestore.
 let lastActivityReportAt=0;

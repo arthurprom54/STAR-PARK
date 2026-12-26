@@ -1,4 +1,10 @@
-# STAR PARK 7.6.1
+# STAR PARK 7.6.2
+
+## Listas de Brawlers e senha temporária (7.6.2)
+
+- Gestão de Brawlers (admin) ganha dois botões de copiar lista: **administradores** (numerada, com telefone como cadastrado, nickname e Clube ✅/❌, para o grupo dos ADMs) e **candidato** (só nomes dos Brawlers, sem telefone/nickname/clube).
+- Equipe & permissões ganha, só para a conta dona (OWNER), a seção **Senhas das contas**: gera senha temporária fácil de ditar (palavra + 4 dígitos) para membros e administradores. A senha atual para de funcionar, as sessões da pessoa são encerradas e, ao entrar com a temporária, o site obriga a trocar por uma senha nova antes de liberar qualquer área.
+- A temporária aparece uma única vez para a dona enviar; no banco fica só o hash. A conta dona não pode ser resetada por essa tela.
 
 ## Jornal revogado, Replay continua (7.6.1)
 
