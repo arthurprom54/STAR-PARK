@@ -44,7 +44,7 @@ const base = {
   playerTag: 'ABC123', phone: '+55 91 90000-0000', ageRange: '15-17',
   inClub: true, clubName: 'STAR PARK ⭐', currentTrophies: 52340,
   baselineTrophies: 48120, joinedAt: '2026-11-02T12:00:00Z',
-  applicationLinked: true, username: 'mello.teste', roleLabel: 'Administrador',
+  applicationLinked: true, username: 'mello.teste', roleLabel: 'Administração',
 };
 
 test('7.6.5 PDF com fontes embutidas e nomes decorados completos', () => {
@@ -84,7 +84,7 @@ test('7.6.5 PDF com todas as informações do membro', () => {
     'Tag: #ABC123', 'Telefone: +55 91 90000-0000', 'Faixa etária: 15-17',
     'Clube da casa:', 'Sim — STAR PARK', 'Troféus atuais: 52.340',
     'Baseline (entrada): 48.120', 'Entrou em: 02/11/2026',
-    'Candidatura vinculada: Sim', 'Conta: @mello.teste', 'Cargo: Administrador',
+    'Candidatura vinculada: Sim', 'Conta: @mello.teste', 'Cargo: Administração',
     '1 no clube da casa', '3 ocultos fora', 'Documento interno', 'Página 1 de',
   ]) {
     assert.ok(text.includes(trecho), `PDF contém "${trecho}"`);

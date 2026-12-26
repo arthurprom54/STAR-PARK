@@ -71,7 +71,7 @@ before(async () => {
   await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
   child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
   const health = await wait();
-  assert.equal(health.appVersion, '7.6.6');
+  assert.equal(health.appVersion, '7.6.7');
   const ownerLogin = await login('dona', 'SenhaDaDona!2026');
   assert.equal(ownerLogin.response.status, 200);
   assert.equal(ownerLogin.body.user.mustChangePassword, false);
@@ -147,7 +147,7 @@ test('7.6.2 exportação traz inClub (lista do clube e playerStats) e telefone c
 test('7.6.2 botões, seção de senhas e tela de troca existem na interface', async () => {
   const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
   const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
   assert.match(html, /id="copyBrawlerCandidateList"[^>]*>COPIAR LISTA \(CANDIDATO\)/);
   assert.match(html, /id="passwordAccountsPanel"/);
   assert.match(html, /Senhas das contas/);
@@ -243,8 +243,10 @@ test('7.6.2 administrador e membro NÃO geram senha temporária', async () => {
 });
 
 test('7.6.2 alvo dona, própria conta, bloqueada e inexistente são recusados', async () => {
+  // 7.6.7: a conta principal pode gerar senha temporária de outro owner
+  // (promovido); a proteção total é só da conta principal.
   const ownerTarget = await call(ownerAuth, '/api/admin/users/u-owner2/temporary-password', {});
-  assert.equal(ownerTarget.status, 403);
+  assert.equal(ownerTarget.status, 200);
   const self = await call(ownerAuth, '/api/admin/users/u-owner/temporary-password', {});
   assert.equal(self.status, 409);
   const disabled = await call(ownerAuth, '/api/admin/users/u-disabled/temporary-password', {});
@@ -256,7 +258,7 @@ test('7.6.2 alvo dona, própria conta, bloqueada e inexistente são recusados', 
 test('7.6.2 auditoria registra sem senha e nada em texto puro no disco', async () => {
   const audit = await (await get(ownerAuth, '/api/admin/audit')).json();
   const entries = audit.items.filter(e => e.action === 'Senha temporária gerada');
-  assert.equal(entries.length, 2);
+  assert.equal(entries.length, 3);
   const auditText = JSON.stringify(audit.items);
   assert.ok(!auditText.includes(memberTemp) && !auditText.includes(adminTemp), 'auditoria sem a senha');
   const onDisk = await fs.readFile(path.join(tempData, 'store.json'), 'utf8');

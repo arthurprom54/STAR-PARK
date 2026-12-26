@@ -1,4 +1,12 @@
-# STAR PARK 7.6.6
+# STAR PARK 7.6.7
+
+## Promoção da administração a Propriedade (7.6.7)
+
+- Qualquer conta de Propriedade pode iniciar a promoção de alguém da administração a Propriedade (tudo da conta de Propriedade), com pré-requisitos (administração há pelo menos 7 dias e ativo), confirmação forte (frase PROMOVER A PROPRIEDADE + senha) e espera de 3 dias com cronômetro ao vivo segundo a segundo na Equipe. Cargos em português neutro: Conta principal, Propriedade, Administração e Membro, sem selos novos.
+- Só a conta principal pode pular a espera. Quem iniciou a promoção ou a conta principal pode cancelar.
+- A conta principal é protegida: nenhuma conta promovida pode rebaixá-la, bloqueá-la ou trocar sua senha. A principal pode rebaixar uma conta promovida de volta à administração (frase REBAIXAR PROPRIEDADE).
+- Tudo fica na auditoria: início, cancelamento, pulo de espera, efetivação e rebaixamento.
+
 
 ## Reativar membro sem beco sem saída (7.6.6)
 
