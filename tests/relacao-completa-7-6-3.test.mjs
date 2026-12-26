@@ -66,7 +66,7 @@ before(async () => {
     stdio: 'ignore',
   });
   const health = await wait();
-  assert.equal(health.appVersion, '7.6.3');
+  assert.equal(health.appVersion, '7.6.4');
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
   assert.equal(login.status, 200);
   const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
@@ -90,24 +90,14 @@ test('7.6.3 relação completa: telefone da candidatura certa mesmo com duplicad
   assert.equal(byId.get('m-acentos').displayName, 'Ágata 🦇 Teste', 'acento e emoji preservados');
 });
 
-test('7.6.3 texto da relação completa monta os três grupos com os dados certos', async () => {
+test('7.6.4 relação em texto saiu: sem botão, sem handler e sem montador de texto', async () => {
+  const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
   const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
-  const start = app.indexOf('function buildMemberRosterText');
-  const end = app.indexOf('// 7.6.3: cópia robusta no celular');
-  assert.ok(start >= 0 && end > start);
-  const { buildMemberRosterText } = new Function(`${app.slice(start, end)}; return { buildMemberRosterText };`)();
-  const text = buildMemberRosterText([
-    { displayName: 'Ágata 🦇 Teste', status: 'ACTIVE', brawlerName: 'Bibi', gameNickname: 'ÁgataNick', phone: '+5511900000009' },
-    { displayName: 'Sem Fone', status: 'ACTIVE', brawlerName: 'Colt', gameNickname: null, phone: null },
-    { displayName: 'Suspenso Teste', status: 'SUSPENDED', brawlerName: 'Shade', gameNickname: 'SusNick', phone: '+5511900000010' },
-  ], '2026-12-26T16:00:00.000Z');
-  assert.match(text, /MEMBROS ATIVOS \(2\)/);
-  assert.match(text, /MEMBROS SUSPENSOS \(1\)/);
-  assert.match(text, /PARTICIPAÇÃO ENCERRADA \(0\)/);
-  assert.match(text, /Ágata 🦇 Teste/);
-  assert.match(text, /Telefone: \+5511900000009/);
-  assert.match(text, /Telefone não cadastrado/);
-  assert.match(text, /Ainda não sincronizado/);
+  assert.doesNotMatch(html, /copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+  assert.doesNotMatch(app, /buildMemberRosterText/);
+  assert.doesNotMatch(app, /\$\('#copyMemberRoster'\)/);
+  assert.match(app, /function copyMemberRosterText/);
+  assert.match(app, /api\('\/api\/admin\/member-roster-export'\)/);
 });
 
 test('7.6.3 cópia no celular: gesto preservado, reserva e cópia manual se tudo falhar', async () => {
@@ -120,10 +110,11 @@ test('7.6.3 cópia no celular: gesto preservado, reserva e cópia manual se tudo
   assert.match(app, /execCommand\('copy'\)/);
   // Se nem isso funcionar, o texto aparece numa caixa para copiar na mão.
   assert.match(app, /showCopyFallbackText/);
-  // Os três botões de lista usam a mesma cópia robusta.
-  const rosterHandler = app.slice(app.indexOf("$('#copyMemberRoster')"), app.indexOf('// 7.6.2 listas de Brawlers (inicio)'));
-  assert.match(rosterHandler, /copyMemberRosterText\(/);
-  assert.doesNotMatch(rosterHandler, /await api\('\/api\/admin\/member-roster-export'\)[^]*await copyMemberRosterText\(text\)/, 'cópia não espera o fetch terminar para começar');
+  // As listas (administradores e candidato) usam a mesma cópia robusta, e a
+  // cópia começa no clique, sem esperar o fetch terminar.
+  const listHandler = app.slice(app.indexOf('async function copyBrawlerList'), app.indexOf("$('#copyBrawlerAdminList')"));
+  assert.match(listHandler, /copyMemberRosterText\(textPromise\)/);
+  assert.doesNotMatch(listHandler, /await api\('\/api\/admin\/member-roster-export'\)[^]*await copyMemberRosterText/, 'cópia não espera o fetch terminar para começar');
 });
 
 test('7.6.3 relação completa em PDF para baixar (decisão da Zilene)', async () => {
@@ -145,6 +136,10 @@ test('7.6.3 relação completa em PDF para baixar (decisão da Zilene)', async (
   const anon = await fetch(`${base}/api/admin/member-roster.pdf`);
   assert.ok([401, 403].includes(anon.status), `sem login: ${anon.status}`);
   const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(html, /id="downloadMemberRosterPdf"[^>]*>[\s\S]{0,80}BAIXAR RELAÇÃO COMPLETA \(PDF\)/);
-  assert.match(html, /id="copyMemberRoster"[^>]*>COPIAR RELAÇÃO EM TEXTO</);
+  // 7.6.4: link direto de download (sem fetch+blob) e nada de copiar em texto.
+  assert.match(html, /<a[^>]*id="downloadMemberRosterPdf"[^>]*href="\/api\/admin\/member-roster\.pdf"[^>]*download[^>]*>[\s\S]{0,80}BAIXAR RELAÇÃO COMPLETA \(PDF\)/);
+  assert.doesNotMatch(html, /copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+  const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+  assert.doesNotMatch(app, /fetch\('\/api\/admin\/member-roster\.pdf'/, 'PDF não depende mais de fetch');
+  assert.doesNotMatch(app, /createObjectURL/, 'PDF não depende mais de blob');
 });

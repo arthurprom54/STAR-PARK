@@ -14,15 +14,17 @@ test('exportação contém apenas estados solicitados e protege os telefones',as
   assert.match(route,/withPhone\?\.phone/); // 7.6.3: telefone da melhor candidatura da tag
 });
 
-test('lista de conferência possui botão e separa os três grupos',async()=>{
+test('lista de conferência é PDF direto (sem copiar em texto) e separa os três grupos',async()=>{
   const html=await read('../public/index.html');
   const app=await read('../public/app.js');
-  assert.match(html,/id="copyMemberRoster"/);
-  assert.match(app,/MEMBROS ATIVOS/);
-  assert.match(app,/MEMBROS SUSPENSOS/);
-  assert.match(app,/PARTICIPAÇÃO ENCERRADA/);
-  assert.match(app,/Telefone não cadastrado/);
-  assert.match(app,/member-roster-export/);
+  const pdf=await read('../lib/member-roster-pdf.mjs');
+  // 7.6.4: COPIAR RELAÇÃO EM TEXTO saiu; o PDF baixa por link direto.
+  assert.doesNotMatch(html,/copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+  assert.match(html,/<a[^>]*id="downloadMemberRosterPdf"[^>]*href="\/api\/admin\/member-roster\.pdf"[^>]*download/);
+  assert.match(pdf,/MEMBROS ATIVOS/);
+  assert.match(pdf,/MEMBROS SUSPENSOS/);
+  assert.match(pdf,/PARTICIPAÇÃO ENCERRADA/);
+  assert.match(app,/member-roster-export/); // lista dos administradores continua usando
 });
 
 test('rankings usam nomes normalizados e mantêm todos os membros, sem alterar o Top 5 inicial',async()=>{
