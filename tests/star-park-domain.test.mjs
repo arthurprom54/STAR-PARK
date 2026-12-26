@@ -27,7 +27,8 @@ test('solicitação de conta exige membro ativo, candidatura vinculada e aprovad
 test('correção de tag não rompe o vínculo com a candidatura original', () => {
   const corrected = { ...activeMember, playerTag: 'NEW999', previousPlayerTags: ['ABC123'] };
   assert.equal(memberAccountEligible(corrected, [approvedApplication]), true);
-  assert.equal(memberAccountEligible({ ...corrected, previousPlayerTags: [] }, [approvedApplication]), false);
+  // 7.6.8: o vínculo é pelo applicationId; a tag da candidatura é sincronizada na correção/regularização.
+  assert.equal(memberAccountEligible({ ...corrected, previousPlayerTags: [] }, [approvedApplication]), true);
 });
 
 test('uma conta administrativa vinculada recebe também o papel de membro', () => {

@@ -1,4 +1,12 @@
-# STAR PARK 7.6.7
+# STAR PARK 7.6.8
+
+## Vínculo membro-candidatura corrigido (7.6.8)
+
+- Corrigir a tag de um membro sincroniza também a tag da candidatura vinculada, na mesma operação e com registro na auditoria.
+- A Gestão de membros reconhece o vínculo pelo cadastro apontado ou pela mesma tag, mesmo se a candidatura ainda estiver com a tag antiga; nesse caso aparece o botão SINCRONIZAR TAG DA CANDIDATURA.
+- REGULARIZAR CANDIDATURA ficou inteligente: se já existe candidatura da pessoa (mesma tag, cadastro apontado ou tag antiga do histórico de correções), vincula essa mesma candidatura, preservando idade, telefone e nickname dela, sem criar duplicada. Só cria candidatura nova quando não existe nenhuma, pedindo a faixa etária e o telefone reais.
+- Mesmo Brawler sozinho não vincula ninguém, e candidatura já vinculada a outro membro nunca é tomada.
+
 
 ## Promoção da administração a Propriedade (7.6.7)
 
