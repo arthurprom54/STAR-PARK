@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-// 7.6.9 — Botão CORRIGIR por membro (substitui o antigo botão de tag).
+// 7.6.10 — Botão CORRIGIR por membro (substitui o antigo botão de tag).
 // Página própria com nome, nickname, telefone, faixa etária, Brawler
 // representante, observação e tag (fluxo atual, sincronizando a
 // candidatura). Telefone/idade/observação vivem na candidatura vinculada.
@@ -95,7 +95,7 @@ before(async () => {
 });
 after(async () => { if (child && !child.killed) { child.kill('SIGTERM'); await new Promise(r => setTimeout(r, 250)); } if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
 
-test('7.6.9 corrige telefone com dígitos trocados, idade, nome e nickname na candidatura vinculada', async () => {
+test('7.6.10 corrige telefone com dígitos trocados, idade, nome e nickname na candidatura vinculada', async () => {
   const r = await post('/api/admin/members/m-murilo/correct', {
     displayName: 'Murilo S.', gameNickname: 'murilo.carl',
     phone: '(91) 9207-7904', ageRange: '15-17', motivation: 'Telefone conferido no grupo.',
@@ -115,7 +115,7 @@ test('7.6.9 corrige telefone com dígitos trocados, idade, nome e nickname na ca
   assert.equal(m.applicationId, 'app-murilo', 'vínculo preservado');
 });
 
-test('7.6.9 auditoria registra cada correção com telefone mascarado', async () => {
+test('7.6.10 auditoria registra cada correção com telefone mascarado', async () => {
   const audit = await getItems('/api/admin/audit');
   const phoneEntry = audit.find(a => a.action === 'Correção de membro: telefone');
   assert.ok(phoneEntry, 'auditoria do telefone');
@@ -125,7 +125,7 @@ test('7.6.9 auditoria registra cada correção com telefone mascarado', async ()
   assert.ok(audit.some(a => a.action === 'Correção de membro: nome'));
 });
 
-test('7.6.9 validações recusam sem salvar nada', async () => {
+test('7.6.10 validações recusam sem salvar nada', async () => {
   for (const [body, pattern] of [
     [{ phone: '123' }, /Telefone inválido/],
     [{ phone: '(00) 98765-4321' }, /Telefone inválido/],
@@ -143,7 +143,7 @@ test('7.6.9 validações recusam sem salvar nada', async () => {
   assert.equal(apps.find(a => a.id === 'app-murilo').phone, '+559192077904', 'nada foi salvo nas recusas');
 });
 
-test('7.6.9 troca o Brawler representante para um livre e sincroniza a candidatura', async () => {
+test('7.6.10 troca o Brawler representante para um livre e sincroniza a candidatura', async () => {
   const brawlers = await (await fetch(`${base}/api/brawlers`)).json();
   const free = brawlers.items.find(b => b.status === 'AVAILABLE' && !['carl', 'bo', 'shelly', 'poco'].includes(b.key));
   assert.ok(free, 'existe Brawler livre no catálogo');
@@ -158,7 +158,7 @@ test('7.6.9 troca o Brawler representante para um livre e sincroniza a candidatu
   assert.ok(audit.some(a => a.action === 'Correção de membro: Brawler representante'));
 });
 
-test('7.6.9 sem candidatura vinculada: telefone/idade pedem regularização, nome corrige', async () => {
+test('7.6.10 sem candidatura vinculada: telefone/idade pedem regularização, nome corrige', async () => {
   const blocked = await post('/api/admin/members/m-sem-vinculo/correct', { phone: '(85) 98765-4321', ageRange: '18-24' });
   assert.equal(blocked.status, 409);
   const blockedBody = await blocked.json();
@@ -168,7 +168,7 @@ test('7.6.9 sem candidatura vinculada: telefone/idade pedem regularização, nom
   assert.equal(ok.status, 200);
 });
 
-test('7.6.9 permissão: membro não corrige e administração sem telefone não mexe em telefone', async () => {
+test('7.6.10 permissão: membro não corrige e administração sem telefone não mexe em telefone', async () => {
   const asMember = await post('/api/admin/members/m-murilo/correct', { displayName: 'Invadido' }, memberSession);
   assert.equal(asMember.status, 403);
   // A migração do sistema concede applications.phone a toda a Administração;
@@ -179,12 +179,12 @@ test('7.6.9 permissão: membro não corrige e administração sem telefone não 
   assert.equal(asLimitedName.status, 200, 'quem já podia corrigir continua podendo');
 });
 
-test('7.6.9 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
+test('7.6.10 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.6.9');
+  assert.equal(health.appVersion, '7.6.10');
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /id="page-admin-member-correct"/);
-  const js = await (await fetch(`${base}/app.js?v=7.6.9`)).text();
+  const js = await (await fetch(`${base}/app.js?v=7.6.10`)).text();
   assert.match(js, /data-correct-member/);
   assert.match(js, />CORRIGIR<\/button>/);
   assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');

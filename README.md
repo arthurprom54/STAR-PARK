@@ -1,4 +1,8 @@
-# STAR PARK 7.6.9
+# STAR PARK 7.6.10
+
+## Pacote Mestre da Conta principal (7.6.10)
+
+- Área "Conta principal" no painel, invisível para Propriedade/Administração/Membro e recusada pelo servidor: congelar a casa, backup/restauração, transferir a Conta principal (3 dias de espera), derrubar sessões, auditoria completa com desfazer, limites do Gateway e emergência, exportar/apagar dados antigos, aviso supremo, modo fantasma somente leitura, alertas silenciosos, mapa de acessos e botão de pânico.
 
 ## Botão CORRIGIR por membro (7.6.9)
 
