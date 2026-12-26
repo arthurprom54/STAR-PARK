@@ -392,3 +392,26 @@ body.modal-open{overflow:hidden}
 .sp-correct-form input:focus,.sp-correct-form select:focus,.sp-correct-form textarea:focus{outline:3px solid var(--pink);outline-offset:2px}
 .sp-correct-form input:disabled,.sp-correct-form select:disabled,.sp-correct-form textarea:disabled{background:#f1ead8;color:#8a7d5c}
 @media(min-width:760px){.sp-correct-body{padding:22px}.sp-correct-form{padding:22px}}
+
+/* 7.6.10 Pacote Mestre da Conta principal */
+.sp-supreme-bar{margin:12px 0;padding:14px 16px;border:3px solid var(--outline);border-radius:16px;background:linear-gradient(90deg,#0871c9,#6852ca);color:#fff;font-weight:900;box-shadow:0 5px 0 var(--outline)}
+.sp-ghost-bar{margin:12px 0;padding:12px 16px;border:3px dashed var(--outline);border-radius:16px;background:#fff4d7;color:var(--ink);font-weight:800;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.sp-master-hero{display:flex;gap:16px;align-items:center;border:4px solid var(--outline);border-radius:24px;padding:22px 18px;background:linear-gradient(135deg,#0871c9,#168fe8 55%,#6852ca);color:#fff;box-shadow:0 8px 0 var(--outline);margin-bottom:18px}
+.sp-master-hero h1{font:400 40px/1 'Lilita One','Fredoka',sans-serif;margin:4px 0}
+.sp-master-hero h1 em{color:#ffd23f;font-style:normal}
+.sp-master-hero p{margin:0;font-weight:700;opacity:.95}
+.sp-master-star{font-size:54px;color:#ffd23f;line-height:1}
+.sp-master-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px}
+.sp-master-card{border:3px solid var(--outline);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--outline);padding:18px 16px;display:grid;gap:12px;align-content:start}
+.sp-master-card h3{font:400 24px/1.1 'Lilita One','Fredoka',sans-serif;margin:0;color:var(--ink)}
+.sp-master-card p{margin:0;font-size:14px;font-weight:700;line-height:1.5;color:#444}
+.sp-master-card label{display:grid;gap:6px;font-weight:900;font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--ink)}
+.sp-master-card input,.sp-master-card select{width:100%;box-sizing:border-box;min-height:48px;border:2.5px solid var(--outline);border-radius:13px;background:#fff;font-weight:800;font-size:16px;padding:10px 12px;text-transform:none;letter-spacing:0;font-family:inherit}
+.sp-master-danger{background:#e23b3b;color:#fff;border:3px solid var(--outline);border-radius:14px;min-height:52px;font-weight:900;box-shadow:0 5px 0 var(--outline)}
+.sp-master-frozen{border:4px solid var(--outline);border-radius:20px;background:#fff4d7;box-shadow:0 6px 0 var(--outline);padding:18px 16px;display:grid;gap:12px;margin-bottom:16px}
+.sp-master-frozen label{display:grid;gap:6px;font-weight:900;font-size:11px;text-transform:uppercase}
+.sp-master-frozen input{min-height:48px;border:2.5px solid var(--outline);border-radius:13px;font-size:16px;font-weight:800;padding:10px 12px}
+.sp-master-row{display:grid;gap:3px;padding:10px 0;border-bottom:1.5px solid #eee}
+.sp-master-row.is-unread{background:#fff4d7;border-radius:10px;padding:10px}
+.sp-master-row small{color:#666;font-weight:700}
+@media(max-width:560px){.sp-master-hero h1{font-size:32px}.sp-master-star{font-size:40px}}

@@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
   assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
   assert.match(appJs, /app\.id===m\.applicationId\|\|tagA===tagM/);
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.6.9');
+  assert.equal(health.appVersion, '7.6.10');
 });
