@@ -56,7 +56,7 @@ before(async () => {
   child = spawn(process.execPath, ['server.mjs'], {
     cwd: ROOT,
     env: {
-      ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData,
+      ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1',
       BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'owner-teste',
       STAR_PARK_OWNER_PASSWORD: 'senha-owner-teste', STAR_PARK_SESSION_SECRET: 'segredo-de-teste',
     },

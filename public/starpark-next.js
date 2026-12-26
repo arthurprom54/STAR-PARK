@@ -78,14 +78,14 @@ show('Não foi possível consultar agora', `${error.message || 'A API está temp
       const box = document.createElement('section');
       box.id = 'spApplicationConfirmation';
       box.className = 'sp-application-confirmation';
-      const protocol = String(result.applicationId || '').slice(0, 8).toUpperCase() || 'REGISTRADO';
+      const protocol = String(result.protocol || 'REGISTRADO');
       box.innerHTML = `<div class="sp-confirm-icon" aria-hidden="true">✓</div><span class="kicker">CANDIDATURA RECEBIDA</span><h2>Seu pedido chegou à Star Park!</h2><p class="sp-confirm-protocol">Protocolo <strong>${esc(protocol)}</strong></p><p>A equipe ainda fará a análise da sua candidatura. Entrar no WhatsApp não significa que a candidatura foi aprovada.</p><p>${safeUrl?'Entre na comunidade pelo botão abaixo enquanto aguarda a análise.':'A administração enviará as orientações da comunidade pelos canais oficiais.'} Depois da aprovação, a equipe confirmará sua entrada e você poderá solicitar sua conta de membro pelo fluxo separado.</p>`;
       const link = document.createElement('a');
       link.className = 'sp-whatsapp-cta'; link.href = safeUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
       link.textContent = 'ENTRAR NA COMUNIDADE DO WHATSAPP';
       const foot = document.createElement('small'); foot.textContent = 'Guarde seu protocolo para consultar a candidatura com a administração.';
       if(safeUrl)box.append(link); box.append(foot);
-      layout.replaceChildren(box);
+      layout.prepend(box); if(form)form.hidden=true;
     });
   }
 
@@ -153,7 +153,7 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
     };
     refresh();
     setTimeout(refresh, 2500);
-    setInterval(() => { if (document.visibilityState === 'visible' && document.querySelector('#page-member-home:not([hidden])')) refresh(); }, 60000);
+    setInterval(() => { if (document.visibilityState === 'visible' && document.querySelector('#page-member-home.active')) refresh(); }, 60000);
   }
 
   function setupGoals() {
@@ -349,7 +349,7 @@ await safeApi(`/api/admin/applications/${row.dataset.spApplication}/transition`,
     $('#spMonitorRefresh')?.addEventListener('click',load);window.addEventListener('starpark:auth-change',load);load();
   }
   async function setupHiddenArchiveRefresh(){
-    const host=$('#spHiddenArchiveContent');if(!host)return;
+    const host=$('#spHiddenArchiveContent');if(!host||!window.starParkHasRole?.('ADMIN'))return;
     try{const data=await safeApi('/api/admin/hidden');const rows=[];
       for(const item of data.members||[])rows.push(`<article class="admin-row"><div class="admin-row-main"><b>${esc(item.displayName)} · ${esc(item.representedBrawlerName||'Brawler não informado')}</b><small>${esc(window.starParkStatusLabel?.(item.status)||item.status)} · oculto em ${esc(date(item.hiddenAt||item.statusUpdatedAt||item.joinedAt))} · ${esc(window.starParkTagLabel?.(item.playerTag)||'Tag não informada')}</small></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-restore-member="${esc(item.id)}">RESTAURAR</button><button type="button" class="mini-action danger" data-delete-member="${esc(item.id)}">EXCLUIR PERMANENTEMENTE</button></div></article>`);
       for(const item of data.applications||[])rows.push(`<article class="admin-row"><div class="admin-row-main"><b>Candidatura · ${esc(item.displayName)}</b><small>${esc(window.starParkStatusLabel?.(item.status)||item.status)} · arquivada em ${esc(date(item.archivedAt))} · ${esc(window.starParkTagLabel?.(item.playerTag)||'Tag não informada')}</small></div><div class="admin-row-actions"><button type="button" class="mini-action primary" data-restore-application="${esc(item.id)}">RESTAURAR</button><button type="button" class="mini-action danger" data-delete-application="${esc(item.id)}">EXCLUIR PERMANENTEMENTE</button></div></article>`);

@@ -42,8 +42,8 @@
   function route(name, area='public'){
     if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name)){const nav=$('[data-page="brawlers"]');if(nav)nav.click();return;}
     if(name==='member-representative'){const nav=$('[data-page="member-profile"]');if(nav)nav.click();return;}
-    if(area==='member'&&!hasRole('MEMBER')){const gate=$('[data-page="member-gate"]');if(gate)gate.click();return;}
-    if(area==='admin'&&!hasRole('ADMIN')){const gate=$('[data-page="admin-gate"]');if(gate)gate.click();return;}
+    if(area==='member'&&!hasRole('MEMBER')){const gate=$('[data-go="member-gate"]');if(gate)gate.click();return;}
+    if(area==='admin'&&!hasRole('ADMIN')){const gate=$('[data-go="admin-gate"]');if(gate)gate.click();return;}
     const page=$('#page-'+name);if(!page)return;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
     $$('.page').forEach(item=>item.classList.toggle('active',item===page));
     $$('.nav-item').forEach(item=>item.classList.toggle('active',item.dataset.spRoute===name||item.dataset.page===name));
@@ -96,6 +96,7 @@
       await new Promise(resolve=>{
         const finish=()=>resolve();
         window.addEventListener('starpark:public-data',finish,{once:true});
+        setTimeout(finish,8000);
         if(window.starPark7GetPublicSnapshot?.().ready)resolve();
       });
       snapshot=window.starPark7GetPublicSnapshot?.();
@@ -123,6 +124,7 @@
     $('#sp7-unread-number')?.replaceChildren(document.createTextNode(String(unread.length)));
   }
   function markAnnouncementsRead(){
+    if(!state.announcements.length)return;
     localStorage.setItem('sp7-read-announcements',JSON.stringify(state.announcements.map(item=>item.id)));
     renderUnreadCount();notify('Comunicados marcados como lidos.');
   }
@@ -132,8 +134,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.2';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.2';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.3';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.3';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
@@ -383,7 +385,7 @@
     if(!state.clubsLoaded){state.clubsLoaded=true;api('/api/public/clubs').then(data=>{state.clubs=data.items||[];if($('#sp7-global-search')?.value.trim())globalSearch();}).catch(()=>{state.clubsLoaded=false;});}
     for(const m of state.members.filter(x=>(x.displayName+' '+(x.gameNickname||'')+' '+(x.representedBrawlerName||'')).toLowerCase().includes(q)).slice(0,5))results.push({type:'JOGADOR',name:m.displayName,detail:m.representedBrawlerName||'Perfil público',action:'player',id:m.id});
     for(const b of state.brawlers.filter(x=>(x.name+' '+(typeof x.class==='object'?x.class?.name:x.class||'')).toLowerCase().includes(q)).slice(0,5))results.push({type:'BRAWLER',name:b.name,detail:window.starParkClassLabel?.(typeof b.class==='object'?b.class?.name:b.class)||'Catálogo',action:'brawler',id:b.id});
-    for(const c of state.clubs.filter(x=>String(x.name||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'CLUBE',name:window.starParkCleanDisplayName?.(c.name)||c.name,detail:'Rede de Clubes',action:'clubs',id:c.id});
+    for(const c of state.clubs.filter(x=>String(x.name||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'CLUBE',name:window.starParkCleanDisplayName?.(c.name)||c.name,detail:'Rede de Clubes',action:'admin-clubs',id:c.id});
     for(const e of state.events.filter(x=>String(x.title||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'EVENTO',name:e.title,detail:date(e.date),action:'events'});
     for(const n of state.announcements.filter(x=>String(x.title||'').toLowerCase().includes(q)).slice(0,3))results.push({type:'COMUNICADO',name:n.title,detail:n.category||'Mural',action:'announcements'});
     panel.hidden=false;panel.innerHTML=results.length?results.map((r,i)=>`<button type="button" class="sp7-search-result" data-sp-search-action="${r.action}" data-sp-search-id="${esc(r.id||'')}"><small>${esc(r.type)}</small><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></button>`).join(''):'<p class="sp7-search-none">Nenhum resultado encontrado.</p>';
@@ -410,9 +412,9 @@
     new MutationObserver(apply).observe(list,{childList:true,subtree:true});
   }
   function showCandidateCredentials(data){
-    const form=$('#applicationForm');if(!form)return;
+    const form=$('#applicationForm');const anchor=form||$('#spApplicationConfirmation')||$('.recruit-layout');if(!anchor)return;
     let host=$('#sp7-new-credentials');
-    if(!host){host=document.createElement('section');host.id='sp7-new-credentials';host.className='sp7-panel sp7-credentials';form.insertAdjacentElement('afterend',host);}
+    if(!host){host=document.createElement('section');host.id='sp7-new-credentials';host.className='sp7-panel sp7-credentials';anchor.insertAdjacentElement('afterend',host);}
     host.innerHTML=`<span class="sp7-kicker">CANDIDATURA RECEBIDA</span><h2>Guarde seus dados de acompanhamento.</h2><p>O código é mostrado uma única vez. A STAR PARK guarda somente uma versão criptográfica para conferir o acesso.</p><div><small>PROTOCOLO</small><b>${esc(data.protocol)}</b><button type="button" data-sp-copy="${esc(data.protocol)}">COPIAR</button></div><div><small>CÓDIGO PRIVADO</small><b>${esc(data.accessCode)}</b><button type="button" data-sp-copy="${esc(data.accessCode)}">COPIAR</button></div>${data.whatsappCommunityUrl?`<p>Entre na comunidade pelo WhatsApp após salvar os dois dados.</p><a class="sp7-button" href="${esc(data.whatsappCommunityUrl)}" target="_blank" rel="noopener noreferrer">ABRIR COMUNIDADE NO WHATSAPP</a>`:'<p>A administração enviará as orientações da comunidade pelos canais oficiais.</p>'}`;
     host.scrollIntoView({behavior:'smooth',block:'center'});
   }
@@ -483,7 +485,6 @@
       if(event.target.id==='sp7-track-form')trackCandidate(event);
     });
     document.addEventListener('click',event=>{
-      if(event.target.closest('#page-announcements'))markAnnouncementsRead();
       if(!event.target.closest('.sp7-search-wrap')){$('#sp7-search-results')?.setAttribute('hidden','');}
     });
   }
@@ -497,5 +498,5 @@
     if(duel){route('compare');setTimeout(compare,500);}
     window.addEventListener('starpark:auth-change',()=>loadSession().then(()=>{if(hasRole('ADMIN'))addBrawlerManagementFilter();}));
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>init().catch(()=>{}),{once:true});else init().catch(()=>{});
 })();

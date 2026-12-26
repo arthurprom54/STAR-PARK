@@ -1,4 +1,9 @@
-# STAR PARK 7.6.2
+# STAR PARK 7.6.3
+
+## Auditoria completa e lista dos administradores no lugar certo (7.6.3)
+
+- O botão **COPIAR LISTA (ADMINISTRADORES)** saiu da Gestão de Brawlers e foi para a **Gestão de membros**, junto da conferência do grupo. Na Gestão de Brawlers ficou só o **COPIAR LISTA (CANDIDATO)**. Os formatos das listas não mudaram.
+- Auditoria de todo o código (servidor, telas e testes) com correção dos erros encontrados; a lista completa está no relatório da 7.6.3.
 
 ## Listas de Brawlers e senha temporária (7.6.2)
 
@@ -6,7 +11,7 @@
 - Equipe & permissões ganha, só para a conta dona (OWNER), a seção **Senhas das contas**: gera senha temporária fácil de ditar (palavra + 4 dígitos) para membros e administradores. A senha atual para de funcionar, as sessões da pessoa são encerradas e, ao entrar com a temporária, o site obriga a trocar por uma senha nova antes de liberar qualquer área.
 - A temporária aparece uma única vez para a dona enviar; no banco fica só o hash. A conta dona não pode ser resetada por essa tela.
 
-## Jornal revogado, Replay continua (7.6.1)
+## Jornal revogado, Replay continua (7.6.0)
 
 - O Jornal da Arena saiu da plataforma: sem cartão na home, sem página pública, sem editor admin e sem compartilhamento do Jornal. Link antigo cai numa página limpa: “O Jornal saiu do site; seu Replay continua.”
 - `/api/public/journal` e `/api/admin/journal` respondem 410 (encerrado). `/api/member/journal` (Meu Replay) e a Temporada continuam no mesmo palco.

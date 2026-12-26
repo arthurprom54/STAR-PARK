@@ -6,12 +6,12 @@ const read=path=>fs.readFile(new URL(path,import.meta.url),'utf8');
 
 test('exportação contém apenas estados solicitados e protege os telefones',async()=>{
   const server=await read('../server.mjs');
-  const route=server.slice(server.indexOf("url.pathname==='/api/admin/member-roster-export'"),server.indexOf("url.pathname==='/api/admin/members'"));
+  const route=server.slice(server.indexOf("const memberRosterExportData"),server.indexOf("url.pathname==='/api/admin/members'")); // 7.6.3: dados compartilhados entre JSON e PDF
   assert.match(route,/requirePermission\(user,'members\.read'\)/);
   assert.match(route,/requirePermission\(user,'applications\.phone'\)/);
   assert.match(route,/\['ACTIVE','SUSPENDED','LEFT'\]/);
   assert.match(route,/!member\.hiddenAt/);
-  assert.match(route,/application\?\.phone/);
+  assert.match(route,/withPhone\?\.phone/); // 7.6.3: telefone da melhor candidatura da tag
 });
 
 test('lista de conferência possui botão e separa os três grupos',async()=>{

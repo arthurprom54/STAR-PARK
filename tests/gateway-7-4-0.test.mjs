@@ -175,7 +175,7 @@ function bootServer(port, dataDir, extraEnv = {}) {
     cwd: ROOT,
     env: {
       ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: dataDir,
-      STAR_PARK_STORAGE_DRIVER: 'json', STAR_PARK_DISABLE_CATALOG_SYNC: '1',
+      STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1',
       BRAWL_STARS_API_TOKEN: '', ...extraEnv,
     },
     stdio: 'ignore',
