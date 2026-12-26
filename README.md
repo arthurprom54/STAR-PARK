@@ -1,4 +1,8 @@
-# STAR PARK 7.6.5
+# STAR PARK 7.6.6
+
+## Reativar membro sem beco sem saída (7.6.6)
+
+- Restaurar um membro encerrado volta como suspenso; ao reativar, se o Brawler representante foi tomado ou reservado enquanto a pessoa estava fora, a Gestão de membros mostra o aviso e um seletor só com Brawlers livres, e reativa já com o novo representante (troca registrada na auditoria). Se o Brawler estiver livre, reativa direto como antes.
 
 ## PDF bonito, com caracteres completos e todas as informações (7.6.5)
 

@@ -66,7 +66,7 @@ before(async () => {
     stdio: 'ignore',
   });
   const health = await wait();
-  assert.equal(health.appVersion, '7.6.5');
+  assert.equal(health.appVersion, '7.6.6');
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
   assert.equal(login.status, 200);
   const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
