@@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.4';
+const APP_VERSION = '7.6.5';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -602,7 +602,7 @@ async function officialFetch(endpoint, options = {}) {
           headers: {
             Authorization: 'Bearer ' + API_TOKEN,
             Accept: 'application/json',
-            'User-Agent': 'StarPark/7.6.4 API-Resilience'
+            'User-Agent': 'StarPark/7.6.5 API-Resilience'
           },
           signal: AbortSignal.timeout(15000),
           cache: 'no-store'
@@ -1521,6 +1521,12 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       const candidates=[linked,...sameTag].filter((candidate,index,list)=>candidate&&list.indexOf(candidate)===index);
       const withPhone=candidates.find(candidate=>safeText(candidate.phone,32));
       const withNickname=candidates.find(candidate=>safeText(candidate.gameNickname,40));
+      // 7.6.5: relação completa com tudo o que o sistema sabe do membro.
+      const houseClubs=(store.clubs||[]).filter(club=>!club.archivedAt);
+      const statsClubTag=normalizeTag(member.playerStats?.club?.tag);
+      const houseClub=houseClubs.find(club=>(memberTag&&(Array.isArray(club.members)?club.members:[]).some(player=>normalizeTag(player?.tag)===memberTag))||(statsClubTag&&normalizeTag(club.tag)===statsClubTag))||null;
+      const account=(store.users||[]).find(candidate=>candidate.memberId===member.id&&!candidate.disabled)||null;
+      const roleLabel=!account?'Membro':accountRoles(account).includes('OWNER')?'Dona (OWNER)':accountRoles(account).includes('ADMIN')?'Administrador':accountRoles(account).includes('MODERATOR')?'Moderador':'Membro';
       return {
         id:member.id,
         displayName:safeText(member.displayName,80)||'Nome não informado',
@@ -1528,7 +1534,16 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         brawlerName:safeText(member.representedBrawlerName,80)||'Não informado',
         gameNickname:safeText(member.gameNickname,40)||safeText(withNickname?.gameNickname,40)||null,
         phone:safeText(withPhone?.phone,32)||safeText(member.phone,32)||null,
-        inClub:memberInHouseClub(member)
+        inClub:Boolean(houseClub),
+        playerTag:memberTag||null,
+        ageRange:safeText(candidates.find(candidate=>safeText(candidate.ageRange,8))?.ageRange,8)||null,
+        clubName:houseClub?safeText(houseClub.name,80):safeText(member.playerStats?.club?.name,80)||null,
+        currentTrophies:validNumber(member.currentTrophies)?Number(member.currentTrophies):null,
+        baselineTrophies:validNumber(member.baselineTrophies)?Number(member.baselineTrophies):null,
+        joinedAt:member.joinedAt||member.createdAt||null,
+        applicationLinked:Boolean(linked),
+        username:account?.username||null,
+        roleLabel
       };
     }).sort((a,b)=>a.displayName.localeCompare(b.displayName,'pt-BR')||a.status.localeCompare(b.status));
     return {generatedAt:nowISO(),items,hiddenCount,withoutPhone:items.filter(item=>!item.phone).length};
