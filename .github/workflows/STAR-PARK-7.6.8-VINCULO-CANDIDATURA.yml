@@ -1,0 +1,811 @@
+name: STAR PARK 7.6.8 — vínculo membro-candidatura corrigido (arquivo único)
+
+# Uma única execução sobre a 7.6.7. Aprovado pela Zilene em 26/12/2026:
+# corrigir a tag do membro sincroniza a tag da candidatura vinculada;
+# a Gestão de membros reconhece o vínculo mesmo com tag antiga na
+# candidatura (botão SINCRONIZAR TAG DA CANDIDATURA); REGULARIZAR
+# CANDIDATURA vincula a candidatura que já existe da pessoa, preservando
+# idade/telefone/nickname dela, sem duplicar — e só cria uma nova, pedindo
+# faixa etária e telefone reais, quando não existe nenhuma. Mesmo Brawler
+# sozinho não vincula; candidatura de outro membro nunca é tomada.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos: aprovação separada da Zilene.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.6.8 em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_VINCULO_7_6_8"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-6-8-vinculo-candidatura
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.6.8, testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_VINCULO_7_6_8' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-6-8-vinculo-candidatura-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.6.8 de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.6.7':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.6.7, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-6-8-vinculo-candidatura.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index ff23b3a..bfb8dab 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,4 +1,12 @@
+          -# STAR PARK 7.6.7
+          +# STAR PARK 7.6.8
+          +
+          +## Vínculo membro-candidatura corrigido (7.6.8)
+          +
+          +- Corrigir a tag de um membro sincroniza também a tag da candidatura vinculada, na mesma operação e com registro na auditoria.
+          +- A Gestão de membros reconhece o vínculo pelo cadastro apontado ou pela mesma tag, mesmo se a candidatura ainda estiver com a tag antiga; nesse caso aparece o botão SINCRONIZAR TAG DA CANDIDATURA.
+          +- REGULARIZAR CANDIDATURA ficou inteligente: se já existe candidatura da pessoa (mesma tag, cadastro apontado ou tag antiga do histórico de correções), vincula essa mesma candidatura, preservando idade, telefone e nickname dela, sem criar duplicada. Só cria candidatura nova quando não existe nenhuma, pedindo a faixa etária e o telefone reais.
+          +- Mesmo Brawler sozinho não vincula ninguém, e candidatura já vinculada a outro membro nunca é tomada.
+          +
+           
+           ## Promoção da administração a Propriedade (7.6.7)
+           
+          diff --git a/lib/star-park-domain.mjs b/lib/star-park-domain.mjs
+          index 15012b3..4383e53 100644
+          --- a/lib/star-park-domain.mjs
+          +++ b/lib/star-park-domain.mjs
+          @@ -8,17 +8,85 @@ export function applicationWasApproved(application) {
+             return finalDecision?.status === 'APPROVED';
+           }
+           
+          +// 7.6.8: tags que já pertenceram ao membro (atual + correções registradas).
+          +export function memberKnownTags(member) {
+          +  return [...new Set([
+          +    normalizePlayerTag(member?.playerTag),
+          +    ...(Array.isArray(member?.previousPlayerTags) ? member.previousPlayerTags.map(normalizePlayerTag) : []),
+          +    ...(Array.isArray(member?.tagHistory) ? member.tagHistory.map(item => normalizePlayerTag(item?.playerTag)) : []),
+          +  ].filter(Boolean))];
+          +}
+          +
+          +const LINKABLE_APPLICATION_STATUSES = new Set(['PENDING', 'IN_REVIEW', 'NEEDS_INFORMATION', 'APPROVED', 'AWAITING_WHATSAPP', 'ACTIVE']);
+          +
+          +// 7.6.8: encontra a candidatura que é da pessoa, sem vincular pessoa errada.
+          +// Prioridade: applicationId já apontado > mesma tag atual > tag antiga
+          +// registrada no histórico de correções do membro. Mesmo Brawler sozinho
+          +// NUNCA vincula. Candidatura arquivada, recusada/cancelada ou já vinculada a
+          +// outro membro não é candidata. Retorna {application, via}, {ambiguous:true}
+          +// quando há mais de uma no mesmo nível, ou null.
+          +export function findLinkableApplication(member, applications, members = []) {
+          +  if (!member || !Array.isArray(applications)) return null;
+          +  const currentTag = normalizePlayerTag(member.playerTag);
+          +  const previousTags = new Set(memberKnownTags(member).filter(tag => tag !== currentTag));
+          +  const linkedToOther = application => (Array.isArray(members) ? members : [])
+          +    .some(other => other && other.id !== member.id && other.applicationId === application.id && other.status === 'ACTIVE' && !other.hiddenAt);
+          +  const candidates = applications.filter(application => application
+          +    && !application.archivedAt
+          +    && LINKABLE_APPLICATION_STATUSES.has(application.status)
+          +    && !linkedToOther(application));
+          +  const levels = [
+          +    ['applicationId', application => Boolean(member.applicationId) && application.id === member.applicationId],
+          +    ['tag-atual', application => Boolean(currentTag) && normalizePlayerTag(application.playerTag) === currentTag],
+          +    ['tag-antiga', application => previousTags.has(normalizePlayerTag(application.playerTag))],
+          +  ];
+          +  for (const [via, matches] of levels) {
+          +    const found = candidates.filter(matches);
+          +    if (found.length === 1) return { application: found[0], via };
+          +    if (found.length > 1) return { ambiguous: true, via, applications: found };
+          +  }
+          +  return null;
+          +}
+          +
+          +// 7.6.8: vínculo exibido/considerado válido. applicationId apontando para
+          +// candidatura ativa e aprovada conta como vinculado mesmo se a tag dela
+          +// divergir por correção antiga (a sincronização corrige a tag). Sem
+          +// applicationId, candidatura ativa e aprovada com a mesma tag também conta.
+          +export function memberApplicationLinked(member, applications) {
+          +  if (!member || !Array.isArray(applications)) return false;
+          +  const currentTag = normalizePlayerTag(member.playerTag);
+          +  return applications.some(application => application
+          +    && !application.archivedAt
+          +    && application.status === 'ACTIVE'
+          +    && applicationWasApproved(application)
+          +    && ((member.applicationId && application.id === member.applicationId)
+          +      || (currentTag && normalizePlayerTag(application.playerTag) === currentTag)));
+          +}
+          +
+           export function memberAccountEligible(member, applications) {
+             if (!member || member.status !== 'ACTIVE' || !member.applicationId || !Array.isArray(applications)) return false;
+             const application = applications.find(item => item?.id === member.applicationId);
+          -  if (!application || application.status !== 'ACTIVE' || !applicationWasApproved(application)) return false;
+          -  const originalTag = normalizePlayerTag(application.playerTag);
+          -  const acceptedTags = new Set([
+          -    normalizePlayerTag(member.playerTag),
+          -    ...(Array.isArray(member.previousPlayerTags) ? member.previousPlayerTags.map(normalizePlayerTag) : []),
+          -    ...(Array.isArray(member.tagHistory) ? member.tagHistory.map(item => normalizePlayerTag(item?.playerTag)) : []),
+          -  ].filter(Boolean));
+          -  return Boolean(originalTag && acceptedTags.has(originalTag));
+          +  if (!application || application.archivedAt || application.status !== 'ACTIVE' || !applicationWasApproved(application)) return false;
+          +  // 7.6.8: o vínculo é pelo applicationId; tag divergente por correção antiga
+          +  // não bloqueia mais a conta (a tag da candidatura é sincronizada na
+          +  // correção/regularização).
+          +  return true;
+          +}
+          +
+          +// 7.6.8: sincroniza a tag da candidatura vinculada quando a tag do membro é
+          +// corrigida. Retorna true se sincronizou. Não toca candidatura de outra
+          +// pessoa: só a apontada pelo applicationId do membro.
+          +export function syncLinkedApplicationTag(member, applications, newTag, actorName = 'Administração STAR PARK', at = new Date().toISOString()) {
+          +  if (!member?.applicationId || !Array.isArray(applications)) return false;
+          +  const tag = normalizePlayerTag(newTag);
+          +  const application = applications.find(item => item?.id === member.applicationId && !item.archivedAt);
+          +  if (!application || !tag || normalizePlayerTag(application.playerTag) === tag) return false;
+          +  const oldTag = normalizePlayerTag(application.playerTag);
+          +  application.playerTag = tag;
+          +  application.updatedAt = at;
+          +  application.history = Array.isArray(application.history) ? application.history : [];
+          +  application.history.push({ status: application.status, at, by: actorName, reason: `Tag da candidatura sincronizada com a correção da tag do membro: #${oldTag} → #${tag} (7.6.8).` });
+          +  return true;
+           }
+           
+           export function accountRoles(user) {
+          diff --git a/package.json b/package.json
+          index 13cbd03..2ed194b 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.6.7",
+          +  "version": "7.6.8",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index 6538920..1b30e6a 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -18,7 +18,7 @@ let roster=[],summary={},members=[],events=[],announcements=[],auth={user:null,c
+           let currentArea='public',currentPage='home',currentRank='trophies',rankingPage=0,toastTimer;
+           let clubData={items:[],summary:{},siteMembersWithoutClub:[],exitHistory:[],sync:{}};
+           function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200);}
+          -async function api(url,options={}){const method=(options.method||'GET').toUpperCase();const headers={...(options.headers||{})};if(options.body&&!headers['Content-Type'])headers['Content-Type']='application/json';if(!['GET','HEAD'].includes(method)&&auth.csrf)headers['X-CSRF-Token']=auth.csrf;const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok){if(payload.code==='MUST_CHANGE_PASSWORD'&&auth.user){auth.user.mustChangePassword=true;void showMustChangePassword();}throw new Error(payload.error||`Erro ${response.status}`);}return payload;}
+          +async function api(url,options={}){const method=(options.method||'GET').toUpperCase();const headers={...(options.headers||{})};if(options.body&&!headers['Content-Type'])headers['Content-Type']='application/json';if(!['GET','HEAD'].includes(method)&&auth.csrf)headers['X-CSRF-Token']=auth.csrf;const response=await fetch(url,{...options,headers,credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok){if(payload.code==='MUST_CHANGE_PASSWORD'&&auth.user){auth.user.mustChangePassword=true;void showMustChangePassword();}const requestError=new Error(payload.error||`Erro ${response.status}`);requestError.code=payload.code||null;requestError.status=response.status;throw requestError;}return payload;}
+           function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
+           function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
+           window.starParkHasRole=userHasRole;
+          @@ -1028,8 +1028,8 @@ $('#copyBrawlerAdminList')?.addEventListener('click',event=>copyBrawlerList('adm
+           $('#copyBrawlerCandidateList')?.addEventListener('click',event=>copyBrawlerList('candidate',event.currentTarget));
+           
+           $('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;button.disabled=true;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Candidatura registrada e aprovada pela administração. Membro ativo e vinculado à candidatura. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Candidatura e membro registrados.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}finally{button.disabled=false;}});
+          -function renderAdminMembers(){const allMembers=admin.members;const list=allMembers.slice(0,80);$('#adminMemberList').innerHTML=list.length?list.map(m=>{const app=admin.applications.find(item=>item.id===m.applicationId);const decision=Array.isArray(app?.history)?app.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status)):null;const tagA=String(app?.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase(),tagM=String(m.playerTag||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const linked=app?.status==='ACTIVE'&&decision?.status==='APPROVED'&&tagA===tagM;return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>${esc(tagLabel(m.playerTag))} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(genericStatusLabel(m.baselineStatus))} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span>${linked?'':'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`${(()=>{const current=roster.find(b=>b.key===m.representedBrawlerKey);const taken=current&&current.status!=='AVAILABLE';if(!taken)return '';const free=roster.filter(b=>b.status==='AVAILABLE');return `<label class="reactivate-brawler"><small>O Brawler ${esc(m.representedBrawlerName||'atual')} já está com outra pessoa. Escolha um Brawler livre para reativar:</small><select data-reactivate-brawler="${esc(m.id)}"><option value="">Escolher Brawler livre...</option>${free.map(b=>`<option value="${esc(b.key)}">${esc(b.name)}</option>`).join('')}</select></label>`;})()}<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
+          -$('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const ageRange=prompt('Faixa etária do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;await api(`/api/admin/members/${b.dataset.registerApplication}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast('Candidatura aprovada e vinculada ao membro.');}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const select=b.closest('.admin-row')?.querySelector('[data-reactivate-brawler]');const brawlerId=select?select.value:'';if(select&&b.dataset.memberStatus==='ACTIVE'&&!brawlerId)return toast('Escolha um Brawler livre para reativar este membro.');const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason,...(brawlerId?{brawlerId}:{})})});toast(b.dataset.memberStatus==='ACTIVE'?'Membro reativado.':'Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+          +function renderAdminMembers(){const allMembers=admin.members;const list=allMembers.slice(0,80);$('#adminMemberList').innerHTML=list.length?list.map(m=>{const cleanTagUi=value=>String(value||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const tagM=cleanTagUi(m.playerTag);const approvedApp=item=>item&&!item.archivedAt&&item.status==='ACTIVE'&&Array.isArray(item.history)&&item.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status))?.status==='APPROVED';const app=admin.applications.find(item=>item.id===m.applicationId)||admin.applications.find(item=>approvedApp(item)&&cleanTagUi(item.playerTag)===tagM);const tagA=cleanTagUi(app?.playerTag);const linked=Boolean(app&&approvedApp(app)&&(app.id===m.applicationId||tagA===tagM));const tagDiverged=Boolean(linked&&tagA&&tagA!==tagM);return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>${esc(tagLabel(m.playerTag))} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(genericStatusLabel(m.baselineStatus))} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span>${linked?(tagDiverged?'<small class="rank-pending-note">Candidatura vinculada, mas com a tag antiga. Sincronize para deixar tudo igual.</small>':''):'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`${(()=>{const current=roster.find(b=>b.key===m.representedBrawlerKey);const taken=current&&current.status!=='AVAILABLE';if(!taken)return '';const free=roster.filter(b=>b.status==='AVAILABLE');return `<label class="reactivate-brawler"><small>O Brawler ${esc(m.representedBrawlerName||'atual')} já está com outra pessoa. Escolha um Brawler livre para reativar:</small><select data-reactivate-brawler="${esc(m.id)}"><option value="">Escolher Brawler livre...</option>${free.map(b=>`<option value="${esc(b.key)}">${esc(b.name)}</option>`).join('')}</select></label>`;})()}<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}${m.status==='ACTIVE'&&tagDiverged?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">SINCRONIZAR TAG DA CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
+          +$('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const memberId=b.dataset.registerApplication;try{const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:'{}'});toast(result.message||'Candidatura vinculada ao membro.');}catch(regularizeError){if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast(result.message||'Candidatura aprovada e vinculada ao membro.');}}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const select=b.closest('.admin-row')?.querySelector('[data-reactivate-brawler]');const brawlerId=select?select.value:'';if(select&&b.dataset.memberStatus==='ACTIVE'&&!brawlerId)return toast('Escolha um Brawler livre para reativar este membro.');const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason,...(brawlerId?{brawlerId}:{})})});toast(b.dataset.memberStatus==='ACTIVE'?'Membro reativado.':'Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+           
+           function renderAdminBrawlers(){const counts={AVAILABLE:roster.filter(b=>b.status==='AVAILABLE').length,RESERVED:roster.filter(b=>b.status==='RESERVED').length,UNAVAILABLE:roster.filter(b=>b.status==='UNAVAILABLE').length};$('#adminBrawlerSummary').innerHTML=`<article class="metric-card metric-blue"><div class="metric-top"><span>DISPONÍVEIS</span><b>✦</b></div><strong>${counts.AVAILABLE}</strong><small>Prontos para reserva</small></article><article class="metric-card metric-gold"><div class="metric-top"><span>RESERVADOS</span><b>⌛</b></div><strong>${counts.RESERVED}</strong><small>Candidaturas ativas</small></article><article class="metric-card metric-purple"><div class="metric-top"><span>REPRESENTADOS</span><b>♟</b></div><strong>${counts.UNAVAILABLE}</strong><small>Membros ativos</small></article>`;$('#adminBrawlerList').innerHTML=roster.map((b,index)=>`<article class="admin-row"><span class="player-avatar">${esc(initials(b.name))}</span><div class="admin-row-main"><b>${esc(b.name)}</b><small>Brawler nº ${index+1} · ${esc(rarityLabel(b.rarity))} · ${esc(classLabel(b.class))}</small></div><span class="status-tag ${b.status==='AVAILABLE'?'good':b.status==='RESERVED'?'warn':''}">${b.status==='AVAILABLE'?'Disponível':b.status==='RESERVED'?'Reservado':'Representado'}</span></article>`).join('');}
+           $('#adminEventForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body=Object.fromEntries(new FormData(f));const eventId=body.eventId;try{await api(eventId?`/api/admin/events/${eventId}`:'/api/admin/events',{method:eventId?'PUT':'POST',body:JSON.stringify(body)});f.reset();f.querySelector('.kicker').textContent='NOVO EVENTO';f.querySelector('h3').textContent='Criar atividade';f.querySelector('button[type=submit]').textContent='PUBLICAR EVENTO';setFeedback('#eventAdminFeedback',eventId?'Evento atualizado.':'Evento criado.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#eventAdminFeedback',err.message,true);}});
+          diff --git a/public/index.html b/public/index.html
+          index 58f9a06..a4228d8 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.6.7">
+          -  <link rel="stylesheet" href="styles.css?v=7.6.7"><link rel="stylesheet" href="starpark-next.css?v=7.6.7">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.6.7">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.6.7">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.6.8">
+          +  <link rel="stylesheet" href="styles.css?v=7.6.8"><link rel="stylesheet" href="starpark-next.css?v=7.6.8">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.6.8">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.6.8">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -182,7 +182,7 @@
+           </div></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.7</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.8</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -210,8 +210,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.6.7" defer></script>
+          -<script src="starpark-next.js?v=7.6.7" defer></script>
+          -<script src="/starpark-7.js?v=7.6.7" defer></script>
+          -<script src="/replay-7-2.js?v=7.6.7" defer></script>
+          +<script src="app.js?v=7.6.8" defer></script>
+          +<script src="starpark-next.js?v=7.6.8" defer></script>
+          +<script src="/starpark-7.js?v=7.6.8" defer></script>
+          +<script src="/replay-7-2.js?v=7.6.8" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index 3df0dff..d123c82 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -134,8 +134,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.7';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.7';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.8';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.8';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          diff --git a/public/sw.js b/public/sw.js
+          index 28255e7..8dd0f2c 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.6.7';
+          +const CACHE='star-park-public-shell-7.6.8';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index 9a71b67..5fe8246 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -11,13 +11,13 @@ import { initializeFirestoreGateway, beforeFirestoreOperation, getFirestoreGatew
+           import { IntelligentActivityManager } from './lib/activity-manager.mjs';
+           import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
+           import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
+          -import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
+          +import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
+           import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
+           import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.6.7';
+          +const APP_VERSION = '7.6.8';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -605,7 +605,7 @@ async function officialFetch(endpoint, options = {}) {
+                     headers: {
+                       Authorization: 'Bearer ' + API_TOKEN,
+                       Accept: 'application/json',
+          -            'User-Agent': 'StarPark/7.6.7 API-Resilience'
+          +            'User-Agent': 'StarPark/7.6.8 API-Resilience'
+                     },
+                     signal: AbortSignal.timeout(15000),
+                     cache: 'no-store'
+          @@ -1883,29 +1883,63 @@ if(req.method==='POST'&&manageUser){
+                 if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');const {journalIssues,...visibleSettings}=store.settings||{};return sendJSON(res,200,{settings:visibleSettings});}
+                 const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
+                 if(req.method==='POST'&&regularizeMember){
+          +        // 7.6.8: regularização inteligente. Se já existe candidatura da pessoa
+          +        // (applicationId, mesma tag, ou tag antiga do histórico de correções),
+          +        // vincula ESSA candidatura: sincroniza a tag dela para a atual do
+          +        // membro, preserva idade/telefone/nickname dela e registra
+          +        // aprovação/vínculo. Só cria candidatura nova quando não existe
+          +        // nenhuma — e aí exige idade/telefone/privacidade, sem inventar dado.
+                   checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
+          -        const body=await bodyJSON(req,4000),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
+          -        if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que os dados foram fornecidos pelo jogador e que ele foi informado sobre o uso dessas informações.');
+          -        if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Informe uma faixa etária válida: 12-14, 15-17, 18-24 ou 25+.');
+          -        if(!phone)throw httpError(400,'Informe um telefone válido com DDD e código do país ou um número brasileiro de 10 ou 11 dígitos.');
+          +        const body=await bodyJSON(req,4000);
+                   const member=store.members.find(item=>item.id===regularizeMember[1]&&item.status==='ACTIVE'&&!item.hiddenAt);
+                   if(!member)throw httpError(404,'Membro ativo não encontrado.');
+          -        if(memberAccountEligible(member,store.applications))throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
+                   const tag=cleanTag(member.playerTag),brawler=rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
+                   if(!tagIsValid(tag))throw httpError(400,'A tag atual do membro é inválida. Corrija a tag antes de regularizar a candidatura.');
+          -        if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
+          -        if(store.applications.some(item=>item.id!==member.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+          -          throw httpError(409,'Já existe uma candidatura ativa para esta tag. Confira a fila de candidaturas antes de criar outra.');
+          +        const found=findLinkableApplication(member,store.applications,store.members);
+          +        if(found?.ambiguous)throw httpError(409,'Existe mais de uma candidatura possível para este membro. Confira a fila de candidaturas e vincule manualmente a correta.');
+          +        if(found?.application){
+          +          const existing=found.application;
+          +          const alreadyLinked=memberApplicationLinked(member,store.applications)&&cleanTag(existing.playerTag)===tag&&member.applicationId===existing.id;
+          +          if(alreadyLinked)throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
+          +          const actor=safeText(user?.name,80)||'Administração STAR PARK';
+          +          await mutate(()=>{
+          +            const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
+          +            if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
+          +            if(cleanTag(current.playerTag)!==tag)throw httpError(409,'A tag do membro mudou durante a regularização. Atualize a tela.');
+          +            const again=findLinkableApplication(current,store.applications,store.members);
+          +            if(!again?.application||again.application.id!==existing.id)throw httpError(409,'A candidatura encontrada mudou durante a regularização. Atualize a tela.');
+          +            const application=again.application;
+          +            const oldApplicationTag=cleanTag(application.playerTag);
+          +            application.playerTag=tag;
+          +            application.status='ACTIVE';
+          +            application.updatedAt=nowISO();
+          +            application.reservationExpiresAt=null;
+          +            application.history=Array.isArray(application.history)?application.history:[];
+          +            if(!applicationWasApproved(application))application.history.push({status:'APPROVED',at:nowISO(),by:actor,reason:'Aprovação registrada na regularização do vínculo membro-candidatura (7.6.8).'});
+          +            application.history.push({status:'ACTIVE',at:nowISO(),by:actor,reason:`Candidatura vinculada ao membro existente na regularização (7.6.8)${oldApplicationTag!==tag?`; tag sincronizada de #${oldApplicationTag} para #${tag}`:''}.`});
+          +            current.applicationId=application.id;
+          +            current.applicationLinkedAt=nowISO();
+          +            current.applicationLinkedBy=user.id;
+          +            audit(user,'Candidatura existente vinculada a membro',`${current.displayName} • #${tag}${oldApplicationTag!==tag?` • tag da candidatura sincronizada de #${oldApplicationTag}`:''} • via ${again.via}`);
+          +          });
+          +          return sendJSON(res,200,{ok:true,applicationId:existing.id,status:'ACTIVE',linkedExisting:true,message:'Candidatura que já existia foi vinculada ao membro, com a tag sincronizada. Nenhuma duplicada foi criada.'});
+                   }
+          +        // Sem candidatura da pessoa: regularização cria uma nova e precisa dos
+          +        // dados reais. A tela chama primeiro sem dados; este código avisa o
+          +        // que falta para ela pedir idade/telefone à administração.
+          +        const ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
+          +        if(body.privacyAcknowledged!==true||!allowedAgeRanges.has(ageRange)||!phone){
+          +          const error=httpError(400,'Este membro ainda não tem candidatura. Para regularizar, informe a faixa etária e o telefone reais da pessoa e confirme que ela forneceu os dados.');
+          +          error.code='REGULARIZATION_DATA_REQUIRED';
+          +          throw error;
+          +        }
+          +        if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
+                   const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,phone,brawler},user);
+                   await mutate(()=>{
+                     const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
+                     if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
+                     if(cleanTag(current.playerTag)!==tag||String(current.representedBrawlerKey||current.representedBrawlerId)!==String(member.representedBrawlerKey||member.representedBrawlerId))throw httpError(409,'A tag ou o Brawler representante mudou durante a regularização. Atualize a tela.');
+          -          if(memberAccountEligible(current,store.applications))throw httpError(409,'A candidatura já foi regularizada por outra operação.');
+          -          if(store.applications.some(item=>item.id!==current.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
+          -            throw httpError(409,'Já existe uma candidatura ativa para esta tag. Atualize a lista.');
+          -          }
+          +          if(findLinkableApplication(current,store.applications,store.members)?.application)throw httpError(409,'Uma candidatura deste membro apareceu durante a regularização. Atualize a tela para vincular a existente.');
+                     store.applications.unshift(application);
+                     current.applicationId=application.id;
+                     current.applicationLinkedAt=nowISO();
+          @@ -1913,7 +1947,7 @@ if(req.method==='POST'&&manageUser){
+                     audit(user,'Candidatura administrativa vinculada a membro existente',`${current.displayName} • ${tag} • ${ageRange}`);
+                   });
+                   setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura regularizada:',fmtError(error))));
+          -        return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
+          +        return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,linkedExisting:false,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
+                 }
+           
+                 if(req.method==='POST'&&url.pathname==='/api/admin/members'){
+          @@ -1985,7 +2019,7 @@ if(req.method==='POST'&&manageUser){
+                    const api=await fetchPlayer(tag,true);const player=api.player||{};const actualName=safeText(player.name,40);if(!actualName)throw httpError(404,'A API não encontrou um perfil válido para esta tag.');
+                    if(actualName.toLocaleLowerCase('pt-BR')!==expectedName.toLocaleLowerCase('pt-BR'))throw httpError(409,`Confirmação diferente do perfil encontrado. A API retornou: ${actualName}.`);
+                    const capturedAt=api.fetchedAt||nowISO();const trophies=validNumber(player.trophies)?Number(player.trophies):null;const battleRecords=extractBattleRecords(api.battlelog,tag,member.id);const newBrawlers=normalizeOwnedBrawlers(player.brawlers);
+          -         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}`);});
+          +         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
+                    playerCache.delete(tag);return sendJSON(res,200,{ok:true,playerTag:tag,gameNickname:actualName,currentTrophies:trophies,baselineStatus:trophies===null?'PENDING_CAPTURE':'CAPTURED'});
+                  }
+                 const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index 53235ad..6f93a5e 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.7/);
+          -  assert.match(html, /app\.js\?v=7\.6\.7/);
+          -  assert.match(sw, /7\.6\.7/);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.7');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.8/);
+          +  assert.match(html, /app\.js\?v=7\.6\.8/);
+          +  assert.match(sw, /7\.6\.8/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.8');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index 27ccad3..2d8e0ee 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.6.7');
+          +  assert.equal(version, '7.6.8');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index 6f59c60..11aa969 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.7');
+          +  assert.equal(health.appVersion, '7.6.8');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 25a143f..32e537d 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.7');
+          +  assert.equal(health.appVersion, '7.6.8');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index 48b368a..4202a9d 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.7');
+          +  assert.equal(health.appVersion, '7.6.8');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.6.7`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.6.8`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index c2c4932..b45c8db 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.7');
+          +  assert.equal(health.appVersion, '7.6.8');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index 3c1aa8a..f4013f4 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -125,8 +125,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6.7/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.6.7/);
+          -  assert.match(html, /app\.js\?v=7\.6.7/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.8/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.6\.8/);
+          +  assert.match(html, /app\.js\?v=7\.6\.8/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 284abbf..30e334b 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.7');
+          -  assert.match(server, /APP_VERSION = '7\.6\.7'/);
+          -  assert.match(html, /\?v=7\.6\.7/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.8');
+          +  assert.match(server, /APP_VERSION = '7\.6\.8'/);
+          +  assert.match(html, /\?v=7\.6\.8/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/star-park-domain-6-1-0.test.mjs b/tests/star-park-domain-6-1-0.test.mjs
+          index 05fbf83..96c0242 100644
+          --- a/tests/star-park-domain-6-1-0.test.mjs
+          +++ b/tests/star-park-domain-6-1-0.test.mjs
+          @@ -23,8 +23,8 @@ test('membro sem candidatura vinculada não pode solicitar conta',()=>{
+             assert.equal(memberAccountEligible({...activeMember,applicationId:null},[approvedApplication]),false);
+           });
+           
+          -test('tag diferente da candidatura não libera conta',()=>{
+          -  assert.equal(memberAccountEligible({...activeMember,playerTag:'QRGPL'},[approvedApplication]),false);
+          +test('7.6.8: tag divergente por correção antiga não rompe o vínculo pelo applicationId',()=>{
+          +  assert.equal(memberAccountEligible({...activeMember,playerTag:'QRGPL'},[approvedApplication]),true);
+           });
+           
+           test('candidatura rejeitada não libera conta mesmo com histórico anterior de aprovação',()=>{
+          diff --git a/tests/star-park-domain.test.mjs b/tests/star-park-domain.test.mjs
+          index 8bc8b06..916a93a 100644
+          --- a/tests/star-park-domain.test.mjs
+          +++ b/tests/star-park-domain.test.mjs
+          @@ -27,7 +27,8 @@ test('solicitação de conta exige membro ativo, candidatura vinculada e aprovad
+           test('correção de tag não rompe o vínculo com a candidatura original', () => {
+             const corrected = { ...activeMember, playerTag: 'NEW999', previousPlayerTags: ['ABC123'] };
+             assert.equal(memberAccountEligible(corrected, [approvedApplication]), true);
+          -  assert.equal(memberAccountEligible({ ...corrected, previousPlayerTags: [] }, [approvedApplication]), false);
+          +  // 7.6.8: o vínculo é pelo applicationId; a tag da candidatura é sincronizada na correção/regularização.
+          +  assert.equal(memberAccountEligible({ ...corrected, previousPlayerTags: [] }, [approvedApplication]), true);
+           });
+           
+           test('uma conta administrativa vinculada recebe também o papel de membro', () => {
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index 997abd9..f600aaf 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.7');
+          -  assert.match(server, /APP_VERSION = '7\.6\.7'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.7/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.7/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.8');
+          +  assert.match(server, /APP_VERSION = '7\.6\.8'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.8/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          diff --git a/tests/vinculo-candidatura-7-6-8.test.mjs b/tests/vinculo-candidatura-7-6-8.test.mjs
+          new file mode 100644
+          index 0000000..121dcf7
+          --- /dev/null
+          +++ b/tests/vinculo-candidatura-7-6-8.test.mjs
+          @@ -0,0 +1,181 @@
+          +import test, { before, after } from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import { spawn } from 'node:child_process';
+          +import net from 'node:net';
+          +import os from 'node:os';
+          +import path from 'node:path';
+          +import fs from 'node:fs/promises';
+          +import crypto from 'node:crypto';
+          +import { fileURLToPath } from 'node:url';
+          +import { findLinkableApplication, memberApplicationLinked, syncLinkedApplicationTag } from '../lib/star-park-domain.mjs';
+          +
+          +// 7.6.8 — Vínculo membro↔candidatura.
+          +// Casos reais (dados fictícios equivalentes):
+          +// - Karol: tag do membro corrigida, candidatura ficou com a tag antiga.
+          +// - Rick: candidatura idêntica, mas sem vínculo/aprovação localizada.
+          +// - Pereira: nenhuma candidatura; regularização pede idade/telefone reais.
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +let child, base, tempData, session;
+          +const ownerPassword = 'Principal!Forte2026';
+          +
+          +async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+          +async function waitHealth() { for (let i = 0; i < 80; i++) { try { const r = await fetch(`${base}/api/health`); if (r.ok) return; } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error('Servidor de teste não iniciou.'); }
+          +async function post(url, body) {
+          +  return fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: session.cookie, 'x-csrf-token': session.csrf }, body: JSON.stringify(body || {}) });
+          +}
+          +async function getItems(url) {
+          +  const r = await fetch(`${base}${url}`, { headers: { cookie: session.cookie } });
+          +  assert.equal(r.status, 200, url);
+          +  return (await r.json()).items;
+          +}
+          +const member = (id, displayName, playerTag, extra = {}) => ({
+          +  id, displayName, gameNickname: extra.gameNickname || displayName, playerTag, status: 'ACTIVE',
+          +  joinedAt: '2026-11-25T19:22:00.000Z', representedBrawlerId: extra.brawlerId || 'bo',
+          +  representedBrawlerKey: extra.brawlerKey || 'bo', representedBrawlerName: extra.brawlerName || 'Bo',
+          +  baselineTrophies: 30000, baselineStatus: 'CAPTURED', currentTrophies: 30959,
+          +  trophyHistory: [], brawlers: [], battleHistory: [], ...extra.fields,
+          +});
+          +const application = (id, displayName, playerTag, extra = {}) => ({
+          +  id, displayName, gameNickname: extra.gameNickname || displayName, playerTag,
+          +  ageRange: extra.ageRange || '18-24', phone: extra.phone || '+5585987654321',
+          +  desiredBrawlerId: extra.brawlerKey || 'bo', desiredBrawlerKey: extra.brawlerKey || 'bo',
+          +  desiredBrawlerName: extra.brawlerName || 'Bo', status: extra.status || 'ACTIVE',
+          +  submittedAt: '2026-11-25T19:22:00.000Z', createdAt: '2026-11-25T19:22:00.000Z',
+          +  history: extra.history || [{ status: 'PENDING' }, { status: 'APPROVED' }, { status: 'ACTIVE' }],
+          +});
+          +
+          +before(async () => {
+          +  const port = await freePort(); base = `http://127.0.0.1:${port}`;
+          +  tempData = await fs.mkdtemp(path.join(os.tmpdir(), 'starpark-vinculo768-'));
+          +  const salt = crypto.randomBytes(16).toString('hex');
+          +  const { promisify } = await import('node:util');
+          +  const passwordHash = (await promisify(crypto.scrypt)(ownerPassword, salt, 64)).toString('hex');
+          +  const store = {
+          +    users: [{ id: 'u-principal', name: 'Conta Principal', username: 'principal', role: 'OWNER', roles: ['OWNER'], memberId: null, permissions: ['*'], salt, passwordHash, createdAt: '2026-01-01T00:00:00.000Z', disabled: false, primaryOwner: true }],
+          +    members: [
+          +      // Karol: membro já corrigido para 2902RPRLY, candidatura com R902RPRLY.
+          +      member('m-karol', 'Karol', '2902RPRLY', { gameNickname: 'karolda.aulas', fields: { applicationId: 'app-karol', previousPlayerTags: ['R902RPRLY'] } }),
+          +      // Rick: sem applicationId; candidatura idêntica sem aprovação no histórico.
+          +      member('m-rick', 'Rick', '2UCG92P9V2', { brawlerId: '8-bit', brawlerKey: '8-bit', brawlerName: '8-Bit' }),
+          +      // Pereira: sem candidatura nenhuma.
+          +      member('m-pereira', 'Pereira', 'RV9V9L9UG', { brawlerId: 'chester', brawlerKey: 'chester', brawlerName: 'Chester' }),
+          +      // Outra pessoa com o mesmo Brawler do Pereira (não pode vincular).
+          +      member('m-outra', 'Outra Pessoa', 'PYLQG', { brawlerId: 'chester', brawlerKey: 'chester', brawlerName: 'Chester', fields: { applicationId: 'app-outra' } }),
+          +      // Membro cuja tag bate com candidatura já vinculada a outra pessoa.
+          +      member('m-sem-roubo', 'Sem Roubo', 'QRGPL', { brawlerId: 'colt', brawlerKey: 'colt', brawlerName: 'Colt' }),
+          +      member('m-dona-app', 'Dona da Candidatura', 'JY2P9', { brawlerId: 'shelly', brawlerKey: 'shelly', brawlerName: 'Shelly', fields: { applicationId: 'app-qr' } }),
+          +    ],
+          +    applications: [
+          +      application('app-karol', 'Karol', 'R902RPRLY', { gameNickname: 'ryota', phone: '+5585999990001' }),
+          +      application('app-rick', 'Rick', '2UCG92P9V2', { brawlerKey: '8-bit', brawlerName: '8-Bit', phone: '+5585999990002', history: [{ status: 'PENDING' }, { status: 'ACTIVE' }] }),
+          +      application('app-outra', 'Outra Pessoa', 'PYLQG', { brawlerKey: 'chester', brawlerName: 'Chester' }),
+          +      application('app-qr', 'Dona da Candidatura', 'QRGPL', { brawlerKey: 'shelly', brawlerName: 'Shelly' }),
+          +    ],
+          +    events: [], announcements: [], weeklyJournal: [], audit: [], privacyRequests: [], snapshots: [],
+          +    messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],
+          +    settings: { recruitmentOpen: true },
+          +  };
+          +  await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+          +  child = spawn(process.execPath, ['server.mjs'], {
+          +    cwd: ROOT,
+          +    env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'principal', STAR_PARK_OWNER_PASSWORD: ownerPassword, STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' },
+          +    stdio: 'ignore',
+          +  });
+          +  await waitHealth();
+          +  const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'principal', password: ownerPassword }) });
+          +  assert.equal(login.status, 200, 'login principal');
+          +  const cookies = login.headers.getSetCookie();
+          +  session = { cookie: cookies.map(c => c.split(';')[0]).join('; '), csrf: decodeURIComponent(cookies.find(c => c.startsWith('sp_csrf='))?.split(';')[0].split('=')[1] || '') };
+          +  assert.ok(session.csrf);
+          +});
+          +after(async () => { if (child && !child.killed) { child.kill('SIGTERM'); await new Promise(r => setTimeout(r, 250)); } if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
+          +
+          +test('7.6.8 Karol: regularizar vincula a candidatura existente e sincroniza a tag, sem duplicar nem pedir dado', async () => {
+          +  const beforeApps = await getItems('/api/admin/applications');
+          +  const r = await post('/api/admin/members/m-karol/register-application', {});
+          +  assert.equal(r.status, 200);
+          +  const body = await r.json();
+          +  assert.equal(body.linkedExisting, true);
+          +  assert.equal(body.applicationId, 'app-karol');
+          +  const apps = await getItems('/api/admin/applications');
+          +  assert.equal(apps.length, beforeApps.length, 'nenhuma candidatura duplicada');
+          +  const app = apps.find(a => a.id === 'app-karol');
+          +  assert.equal(app.playerTag, '2902RPRLY', 'tag da candidatura sincronizada');
+          +  assert.equal(app.ageRange, '18-24', 'idade preservada');
+          +  assert.equal(app.phone, '+5585999990001', 'telefone preservado');
+          +  assert.equal(app.gameNickname, 'ryota', 'nickname da candidatura preservado');
+          +  const members = await getItems('/api/admin/members');
+          +  const karol = members.find(m => m.id === 'm-karol');
+          +  assert.equal(memberApplicationLinked(karol, apps), true, 'vínculo reconhecido');
+          +  // Repetir não faz nada de novo.
+          +  const again = await post('/api/admin/members/m-karol/register-application', {});
+          +  assert.equal(again.status, 409);
+          +});
+          +
+          +test('7.6.8 Rick: candidatura idêntica sem vínculo é vinculada e ganha aprovação registrada', async () => {
+          +  const r = await post('/api/admin/members/m-rick/register-application', {});
+          +  assert.equal(r.status, 200);
+          +  assert.equal((await r.json()).linkedExisting, true);
+          +  const apps = await getItems('/api/admin/applications');
+          +  const app = apps.find(a => a.id === 'app-rick');
+          +  assert.ok(app.history.some(h => h.status === 'APPROVED'), 'aprovação registrada no histórico');
+          +  assert.equal(app.phone, '+5585999990002', 'telefone preservado');
+          +  const members = await getItems('/api/admin/members');
+          +  const rick = members.find(m => m.id === 'm-rick');
+          +  assert.equal(rick.applicationId, 'app-rick');
+          +  assert.equal(memberApplicationLinked(rick, apps), true);
+          +});
+          +
+          +test('7.6.8 Pereira: sem candidatura, regularização pede idade/telefone e não inventa dado', async () => {
+          +  const r = await post('/api/admin/members/m-pereira/register-application', {});
+          +  assert.equal(r.status, 400);
+          +  assert.equal((await r.json()).code, 'REGULARIZATION_DATA_REQUIRED');
+          +  const appsBefore = await getItems('/api/admin/applications');
+          +  assert.ok(!appsBefore.some(a => a.playerTag === 'RV9V9L9UG'), 'nada criado sem dados');
+          +  const ok = await post('/api/admin/members/m-pereira/register-application', { ageRange: '15-17', phone: '85988887777', privacyAcknowledged: true });
+          +  assert.equal(ok.status, 201);
+          +  const apps = await getItems('/api/admin/applications');
+          +  const app = apps.find(a => a.playerTag === 'RV9V9L9UG');
+          +  assert.ok(app, 'candidatura criada com os dados informados');
+          +  assert.equal(app.ageRange, '15-17');
+          +  const members = await getItems('/api/admin/members');
+          +  assert.equal(members.find(m => m.id === 'm-pereira').applicationId, app.id);
+          +});
+          +
+          +test('7.6.8 não vincula pessoa errada: mesmo Brawler sozinho não vincula e candidatura de outra pessoa não é roubada', async () => {
+          +  // app-qr tem a tag do m-sem-roubo, mas já é da m-dona-app.
+          +  const r = await post('/api/admin/members/m-sem-roubo/register-application', {});
+          +  assert.equal(r.status, 400);
+          +  assert.equal((await r.json()).code, 'REGULARIZATION_DATA_REQUIRED');
+          +  const members = await getItems('/api/admin/members');
+          +  assert.notEqual(members.find(m => m.id === 'm-sem-roubo').applicationId, 'app-qr');
+          +  // Domínio: mesmo Brawler, tag e nome diferentes => nenhum vínculo.
+          +  const found = findLinkableApplication(
+          +    { id: 'x', playerTag: 'RV9V9L9UG', representedBrawlerKey: 'chester' },
+          +    [{ id: 'app-outra', playerTag: 'PYLQG', desiredBrawlerKey: 'chester', status: 'ACTIVE' }],
+          +    [],
+          +  );
+          +  assert.equal(found, null);
+          +});
+          +
+          +test('7.6.8 correção de tag sincroniza a candidatura vinculada (e só ela)', () => {
+          +  const apps = [
+          +    { id: 'app-1', playerTag: 'R902RPRLY', status: 'ACTIVE', history: [] },
+          +    { id: 'app-2', playerTag: 'PYLQG', status: 'ACTIVE', history: [] },
+          +  ];
+          +  const synced = syncLinkedApplicationTag({ id: 'm-1', applicationId: 'app-1', playerTag: '2902RPRLY' }, apps, '2902RPRLY', 'Conta Principal', '2026-12-26T21:00:00.000Z');
+          +  assert.equal(synced, true);
+          +  assert.equal(apps[0].playerTag, '2902RPRLY');
+          +  assert.ok(apps[0].history.some(h => /sincronizada/.test(h.reason)));
+          +  assert.equal(apps[1].playerTag, 'PYLQG', 'candidatura de outra pessoa intacta');
+          +  assert.equal(syncLinkedApplicationTag({ id: 'm-2', applicationId: null }, apps, 'QRGPL'), false);
+          +});
+          +
+          +test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sincronizar tag divergente', async () => {
+          +  const appJs = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          +  assert.match(appJs, /SINCRONIZAR TAG DA CANDIDATURA/);
+          +  assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
+          +  assert.match(appJs, /app\.id===m\.applicationId\|\|tagA===tagM/);
+          +  const health = await (await fetch(`${base}/api/health`)).json();
+          +  assert.equal(health.appVersion, '7.6.8');
+          +});
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-6-8-vinculo-candidatura.patch
+          git apply /tmp/star-park-7-6-8-vinculo-candidatura.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/sw.js
+          node --check server.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.6.8 — vínculo membro-candidatura corrigido"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.8 — vínculo membro-candidatura corrigido" --body "Aprovado pela Zilene: corrigir a tag do membro sincroniza a tag da candidatura vinculada; a Gestão de membros reconhece o vínculo mesmo com a tag antiga na candidatura (botão SINCRONIZAR TAG DA CANDIDATURA); REGULARIZAR CANDIDATURA vincula a candidatura que já existe da pessoa, preservando idade, telefone e nickname dela, sem criar duplicada — só cria uma nova, pedindo faixa etária e telefone reais, quando não existe nenhuma. Mesmo Brawler sozinho não vincula e candidatura de outro membro nunca é tomada. Resolve os casos Karol (tag antiga na candidatura), Rick (candidatura idêntica sem vínculo) e Pereira (sem candidatura: regularização pede os dados reais). Testes locais 165/165 (159 antes + 6 novos), patch conferido sobre o main atual (9629bff). Sem merge e sem deploy automáticos."
