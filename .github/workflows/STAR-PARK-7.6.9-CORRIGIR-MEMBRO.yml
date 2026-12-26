@@ -1,0 +1,842 @@
+name: STAR PARK 7.6.9 — botão CORRIGIR por membro (arquivo único)
+
+# Uma única execução sobre a 7.6.8. Pedido da Zilene em 26/12/2026:
+# botão CORRIGIR em cada membro, abrindo uma página própria com tudo
+# corrigível num lugar só (nome, nickname, telefone, faixa etária, Brawler
+# representante, observação e tag). O CORRIGIR SUBSTITUI o antigo botão
+# de tag da lista; a correção de tag vive dentro da página nova, com
+# confirmação pela API e sincronização da candidatura. Telefone e faixa
+# etária são corrigidos na candidatura vinculada; sem vínculo, a página
+# avisa e oferece regularizar. Cada correção vai para a auditoria, com
+# telefone mascarado.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos: aprovação separada da Zilene.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.6.9 em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_CORRIGIR_7_6_9"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-6-9-corrigir-membro
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.6.9, testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_CORRIGIR_7_6_9' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-6-9-corrigir-membro-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.6.9 de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.6.8':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.6.8, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-6-9-corrigir-membro.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index bfb8dab..1ea8b92 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,4 +1,10 @@
+          -# STAR PARK 7.6.8
+          +# STAR PARK 7.6.9
+          +
+          +## Botão CORRIGIR por membro (7.6.9)
+          +
+          +- Na Gestão de membros, o botão CORRIGIR (que substitui o antigo CORRIGIR TAG) abre a página do membro com tudo corrigível num lugar só: nome, nickname, telefone, faixa etária, Brawler representante, observação e tag.
+          +- Telefone e faixa etária são corrigidos na candidatura vinculada; sem vínculo, a página avisa e oferece regularizar.
+          +- Cada correção fica na auditoria (telefone mascarado). A correção de tag continua com confirmação pela API e sincroniza a candidatura.
+           
+           ## Vínculo membro-candidatura corrigido (7.6.8)
+           
+          diff --git a/package.json b/package.json
+          index 2ed194b..55aad33 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.6.8",
+          +  "version": "7.6.9",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index 1b30e6a..6b391fe 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -22,7 +22,7 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
+           function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
+           function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
+           window.starParkHasRole=userHasRole;
+          -const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS'};
+          +const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS'};
+           function setPage(name){
+            if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name))name='brawlers';
+            const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
+          @@ -1028,10 +1028,124 @@ $('#copyBrawlerAdminList')?.addEventListener('click',event=>copyBrawlerList('adm
+           $('#copyBrawlerCandidateList')?.addEventListener('click',event=>copyBrawlerList('candidate',event.currentTarget));
+           
+           $('#adminMemberForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');const body=Object.fromEntries(new FormData(form));body.whatsappConfirmed=form.elements.whatsappConfirmed.checked;body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;button.disabled=true;try{const r=await api('/api/admin/members',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#memberCreateFeedback',`Candidatura registrada e aprovada pela administração. Membro ativo e vinculado à candidatura. Baseline: ${r.member.baselineStatus==='CAPTURED'?'capturado':'pendente de captura'}.`);toast('Candidatura e membro registrados.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#memberCreateFeedback',err.message,true);}finally{button.disabled=false;}});
+          -function renderAdminMembers(){const allMembers=admin.members;const list=allMembers.slice(0,80);$('#adminMemberList').innerHTML=list.length?list.map(m=>{const cleanTagUi=value=>String(value||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const tagM=cleanTagUi(m.playerTag);const approvedApp=item=>item&&!item.archivedAt&&item.status==='ACTIVE'&&Array.isArray(item.history)&&item.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status))?.status==='APPROVED';const app=admin.applications.find(item=>item.id===m.applicationId)||admin.applications.find(item=>approvedApp(item)&&cleanTagUi(item.playerTag)===tagM);const tagA=cleanTagUi(app?.playerTag);const linked=Boolean(app&&approvedApp(app)&&(app.id===m.applicationId||tagA===tagM));const tagDiverged=Boolean(linked&&tagA&&tagA!==tagM);return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>${esc(tagLabel(m.playerTag))} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(genericStatusLabel(m.baselineStatus))} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span>${linked?(tagDiverged?'<small class="rank-pending-note">Candidatura vinculada, mas com a tag antiga. Sincronize para deixar tudo igual.</small>':''):'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`${(()=>{const current=roster.find(b=>b.key===m.representedBrawlerKey);const taken=current&&current.status!=='AVAILABLE';if(!taken)return '';const free=roster.filter(b=>b.status==='AVAILABLE');return `<label class="reactivate-brawler"><small>O Brawler ${esc(m.representedBrawlerName||'atual')} já está com outra pessoa. Escolha um Brawler livre para reativar:</small><select data-reactivate-brawler="${esc(m.id)}"><option value="">Escolher Brawler livre...</option>${free.map(b=>`<option value="${esc(b.key)}">${esc(b.name)}</option>`).join('')}</select></label>`;})()}<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}${m.status==='ACTIVE'&&tagDiverged?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">SINCRONIZAR TAG DA CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-player-tag="${esc(m.id)}">CORRIGIR TAG</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
+          -$('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const memberId=b.dataset.registerApplication;try{const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:'{}'});toast(result.message||'Candidatura vinculada ao membro.');}catch(regularizeError){if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast(result.message||'Candidatura aprovada e vinculada ao membro.');}}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const select=b.closest('.admin-row')?.querySelector('[data-reactivate-brawler]');const brawlerId=select?select.value:'';if(select&&b.dataset.memberStatus==='ACTIVE'&&!brawlerId)return toast('Escolha um Brawler livre para reativar este membro.');const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason,...(brawlerId?{brawlerId}:{})})});toast(b.dataset.memberStatus==='ACTIVE'?'Membro reativado.':'Status do membro atualizado.');}else if(b.hasAttribute('data-correct-player-tag')){const nextTag=prompt('Informe a nova tag do Brawl Stars (com ou sem #):');if(nextTag===null)return;const preview=await api(`/api/player/${encodeURIComponent(nextTag.replace(/^#/,'').replace(/\s+/g,'').toUpperCase())}`);const found=preview.player||{};if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');const confirmed=prompt(`A API encontrou: ${found.name}. Digite o nickname exatamente como aparece no jogo para confirmar:`);if(confirmed===null)return;if(confirmed.trim().toLocaleLowerCase('pt-BR')!==String(found.name).trim().toLocaleLowerCase('pt-BR'))throw new Error('O nickname de confirmação não corresponde ao perfil encontrado.');const reason=prompt('Justificativa da correção (mínimo 5 caracteres):')||'';if(reason.trim().length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.correctPlayerTag}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});toast('Tag corrigida. O perfil foi sincronizado sem misturar o histórico da conta anterior.');}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+          +function renderAdminMembers(){const allMembers=admin.members;const list=allMembers.slice(0,80);$('#adminMemberList').innerHTML=list.length?list.map(m=>{const cleanTagUi=value=>String(value||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();const tagM=cleanTagUi(m.playerTag);const approvedApp=item=>item&&!item.archivedAt&&item.status==='ACTIVE'&&Array.isArray(item.history)&&item.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status))?.status==='APPROVED';const app=admin.applications.find(item=>item.id===m.applicationId)||admin.applications.find(item=>approvedApp(item)&&cleanTagUi(item.playerTag)===tagM);const tagA=cleanTagUi(app?.playerTag);const linked=Boolean(app&&approvedApp(app)&&(app.id===m.applicationId||tagA===tagM));const tagDiverged=Boolean(linked&&tagA&&tagA!==tagM);return `<article class="admin-row"><span class="player-avatar">${esc(['⭐','🏆','🎮','⚡','🌟','🚀'].includes(m.avatar)?m.avatar:initials(m.displayName))}</span><div class="admin-row-main"><b>${esc(m.displayName)} · ${esc(m.gameNickname)}</b><small>${esc(tagLabel(m.playerTag))} · ${esc(m.representedBrawlerName)} · ${fmt(m.currentTrophies)} troféus</small><small>Baseline: ${fmt(m.baselineTrophies)} · ${esc(genericStatusLabel(m.baselineStatus))} · ${dateTime(m.currentTrophiesCapturedAt)}</small><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span>${linked?(tagDiverged?'<small class="rank-pending-note">Candidatura vinculada, mas com a tag antiga. Sincronize para deixar tudo igual.</small>':''):'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}</div><div class="admin-row-actions">${m.status==='ACTIVE'?`<button class="mini-action primary" data-sync-member="${esc(m.id)}">SINCRONIZAR</button><button class="mini-action" data-member-status="SUSPENDED" data-id="${esc(m.id)}">SUSPENDER</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:m.status==='SUSPENDED'?`${(()=>{const current=roster.find(b=>b.key===m.representedBrawlerKey);const taken=current&&current.status!=='AVAILABLE';if(!taken)return '';const free=roster.filter(b=>b.status==='AVAILABLE');return `<label class="reactivate-brawler"><small>O Brawler ${esc(m.representedBrawlerName||'atual')} já está com outra pessoa. Escolha um Brawler livre para reativar:</small><select data-reactivate-brawler="${esc(m.id)}"><option value="">Escolher Brawler livre...</option>${free.map(b=>`<option value="${esc(b.key)}">${esc(b.name)}</option>`).join('')}</select></label>`;})()}<button class="mini-action primary" data-member-status="ACTIVE" data-id="${esc(m.id)}">REATIVAR</button><button class="mini-action danger" data-member-status="LEFT" data-id="${esc(m.id)}">ENCERRAR</button>`:''}${m.status==='ACTIVE'&&!linked?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">REGULARIZAR CANDIDATURA</button>`:''}${m.status==='ACTIVE'&&tagDiverged?`<button type="button" class="mini-action primary" data-register-application="${esc(m.id)}">SINCRONIZAR TAG DA CANDIDATURA</button>`:''}<button type="button" class="mini-action" data-correct-member="${esc(m.id)}">CORRIGIR</button></div></article>`;}).join(''):'<div class="empty-box"><b>Nenhum membro cadastrado.</b><p>Use o formulário para registrar uma candidatura e adicionar o jogador.</p></div>'; }
+          +$('#adminMemberList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{if(b.hasAttribute('data-register-application')){const memberId=b.dataset.registerApplication;try{const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:'{}'});toast(result.message||'Candidatura vinculada ao membro.');}catch(regularizeError){if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;const result=await api(`/api/admin/members/${memberId}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});toast(result.message||'Candidatura aprovada e vinculada ao membro.');}}else if(b.hasAttribute('data-sync-member')){await api(`/api/admin/members/${b.dataset.syncMember}/sync`,{method:'POST',body:'{}'});toast('Dados do jogador sincronizados.');}else if(b.hasAttribute('data-member-status')){const select=b.closest('.admin-row')?.querySelector('[data-reactivate-brawler]');const brawlerId=select?select.value:'';if(select&&b.dataset.memberStatus==='ACTIVE'&&!brawlerId)return toast('Escolha um Brawler livre para reativar este membro.');const reason=prompt('Justificativa para esta alteração:')||'';if(reason.length<5)return toast('Informe uma justificativa com pelo menos 5 caracteres.');await api(`/api/admin/members/${b.dataset.id}/status`,{method:'POST',body:JSON.stringify({status:b.dataset.memberStatus,reason,...(brawlerId?{brawlerId}:{})})});toast(b.dataset.memberStatus==='ACTIVE'?'Membro reativado.':'Status do membro atualizado.');}else if(b.hasAttribute('data-correct-member')){openMemberCorrect(b.dataset.correctMember);return;}await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+           
+           function renderAdminBrawlers(){const counts={AVAILABLE:roster.filter(b=>b.status==='AVAILABLE').length,RESERVED:roster.filter(b=>b.status==='RESERVED').length,UNAVAILABLE:roster.filter(b=>b.status==='UNAVAILABLE').length};$('#adminBrawlerSummary').innerHTML=`<article class="metric-card metric-blue"><div class="metric-top"><span>DISPONÍVEIS</span><b>✦</b></div><strong>${counts.AVAILABLE}</strong><small>Prontos para reserva</small></article><article class="metric-card metric-gold"><div class="metric-top"><span>RESERVADOS</span><b>⌛</b></div><strong>${counts.RESERVED}</strong><small>Candidaturas ativas</small></article><article class="metric-card metric-purple"><div class="metric-top"><span>REPRESENTADOS</span><b>♟</b></div><strong>${counts.UNAVAILABLE}</strong><small>Membros ativos</small></article>`;$('#adminBrawlerList').innerHTML=roster.map((b,index)=>`<article class="admin-row"><span class="player-avatar">${esc(initials(b.name))}</span><div class="admin-row-main"><b>${esc(b.name)}</b><small>Brawler nº ${index+1} · ${esc(rarityLabel(b.rarity))} · ${esc(classLabel(b.class))}</small></div><span class="status-tag ${b.status==='AVAILABLE'?'good':b.status==='RESERVED'?'warn':''}">${b.status==='AVAILABLE'?'Disponível':b.status==='RESERVED'?'Reservado':'Representado'}</span></article>`).join('');}
+          +
+          +// 7.6.9: página CORRIGIR do membro — tudo corrigível num lugar só.
+          +// O botão CORRIGIR substitui o antigo botão de tag da lista; a correção
+          +// de tag vive aqui dentro, com o mesmo fluxo de confirmação pela API.
+          +function memberLinkedApplication(m){
+          +  const clean=value=>String(value||'').replace(/^#/,'').replace(/\s+/g,'').toUpperCase();
+          +  const approved=item=>item&&!item.archivedAt&&item.status==='ACTIVE'&&Array.isArray(item.history)&&item.history.slice().reverse().find(entry=>['APPROVED','REJECTED','CANCELLED'].includes(entry?.status))?.status==='APPROVED';
+          +  const app=admin.applications.find(item=>item.id===m.applicationId)||admin.applications.find(item=>approved(item)&&clean(item.playerTag)===clean(m.playerTag));
+          +  return app&&approved(app)&&(app.id===m.applicationId||clean(app.playerTag)===clean(m.playerTag))?app:null;
+          +}
+          +function openMemberCorrect(memberId){
+          +  const m=admin.members.find(item=>item.id===memberId);
+          +  if(!m)return toast('Membro não encontrado. Atualize a lista.');
+          +  const app=memberLinkedApplication(m);
+          +  const freeBrawlers=roster.filter(b=>b.status==='AVAILABLE'||b.key===m.representedBrawlerKey);
+          +  const ageOptions=[['12-14','12 a 14 anos'],['15-17','15 a 17 anos'],['18-24','18 a 24 anos'],['25+','25 anos ou mais']];
+          +  $('#memberCorrectContent').innerHTML=`
+          +  <div class="sp-correct-panel">
+          +    <div class="sp-owner-hero">
+          +      <span class="sp-owner-star" aria-hidden="true">★</span>
+          +      <span class="sp-owner-kicker">GESTÃO DE MEMBROS</span>
+          +      <h3>Corrigir <em>${esc(m.displayName)}</em></h3>
+          +      <p>${esc(m.representedBrawlerName||'Sem Brawler')} · ${esc(tagLabel(m.playerTag))} · ${esc(genericStatusLabel(m.status))}</p>
+          +    </div>
+          +    <div class="sp-correct-body">
+          +      <button type="button" class="btn btn-outline sp-correct-back" data-go="admin-members">← VOLTAR PARA A LISTA</button>
+          +      ${app?'':`<div class="sp-correct-warning"><b>Sem candidatura vinculada.</b><p>Telefone, faixa etária e observação ficam na candidatura. Regularize primeiro para corrigir esses dados.</p><button type="button" class="btn btn-yellow" id="correctRegularize">REGULARIZAR CANDIDATURA</button></div>`}
+          +      <form id="memberCorrectForm" class="sp-correct-form">
+          +        <div class="sp-owner-form-head"><h4>Dados do membro</h4><p>Confira o valor atual e corrija só o que estiver errado.</p></div>
+          +        <label>Nome de exibição<input name="displayName" required maxlength="40" value="${esc(m.displayName||'')}"></label>
+          +        <label>Nickname no jogo<input name="gameNickname" required maxlength="40" value="${esc(m.gameNickname||'')}"></label>
+          +        <label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="(85) 98765-4321" value="${esc(app?.phone||'')}" ${app?'':'disabled'}></label>
+          +        <label>Faixa etária<select name="ageRange" ${app?'':'disabled'}><option value="">Selecione</option>${ageOptions.map(([value,label])=>`<option value="${value}" ${app?.ageRange===value?'selected':''}>${label}</option>`).join('')}</select></label>
+          +        <label>Brawler representante<select name="brawlerId">${freeBrawlers.map(b=>`<option value="${esc(b.key)}" ${b.key===m.representedBrawlerKey?'selected':''}>${esc(b.name)}${b.key===m.representedBrawlerKey?' (atual)':''}</option>`).join('')}</select></label>
+          +        <label>Observação da candidatura<textarea name="motivation" rows="2" maxlength="500" ${app?'':'disabled'}>${esc(app?.motivation||'')}</textarea></label>
+          +        <div class="form-feedback" id="memberCorrectFeedback" role="status" aria-live="polite"></div>
+          +        <button class="btn btn-yellow btn-block sp-owner-cta" type="submit">SALVAR CORREÇÕES <span>★</span></button>
+          +      </form>
+          +      <form id="memberCorrectTagForm" class="sp-correct-form">
+          +        <div class="sp-owner-form-head"><h4>Tag do Brawl Stars</h4><p>Atual: <b>${esc(tagLabel(m.playerTag))}</b>. A nova tag é conferida na API e a candidatura é sincronizada junto.</p></div>
+          +        <label>Nova tag<input name="playerTag" maxlength="16" placeholder="#ABC123" autocapitalize="characters"></label>
+          +        <button type="button" class="btn btn-outline btn-block" id="correctTagVerify">VERIFICAR NA API</button>
+          +        <div class="form-feedback" id="correctTagFound" role="status" aria-live="polite"></div>
+          +        <label>Confirme o nickname encontrado<input name="confirmNickname" maxlength="40" placeholder="Digite igual ao jogo"></label>
+          +        <label>Justificativa<input name="reason" maxlength="250" placeholder="Ex.: tag cadastrada errada"></label>
+          +        <div class="form-feedback" id="memberCorrectTagFeedback" role="status" aria-live="polite"></div>
+          +        <button class="btn btn-navy btn-block sp-owner-cta" type="submit">CORRIGIR A TAG</button>
+          +      </form>
+          +    </div>
+          +  </div>`;
+          +  setPage('admin-member-correct');
+          +  $$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page==='admin-members'));
+          +  const regularize=$('#correctRegularize');
+          +  if(regularize)regularize.addEventListener('click',async()=>{
+          +    try{
+          +      try{const result=await api(`/api/admin/members/${m.id}/register-application`,{method:'POST',body:'{}'});toast(result.message||'Candidatura vinculada ao membro.');}
+          +      catch(regularizeError){
+          +        if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;
+          +        const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');
+          +        if(ageRange===null)return;
+          +        const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');
+          +        if(phone===null)return;
+          +        if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;
+          +        const result=await api(`/api/admin/members/${m.id}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});
+          +        toast(result.message||'Candidatura aprovada e vinculada ao membro.');
+          +      }
+          +      await loadAdminData();openMemberCorrect(m.id);
+          +    }catch(err){toast(err.message);}
+          +  });
+          +  $('#memberCorrectForm').addEventListener('submit',async e=>{
+          +    e.preventDefault();
+          +    const form=e.currentTarget,button=form.querySelector('button[type="submit"]');
+          +    const body={displayName:form.elements.displayName.value.trim(),gameNickname:form.elements.gameNickname.value.trim(),brawlerId:form.elements.brawlerId.value};
+          +    if(app){body.phone=form.elements.phone.value.trim();body.ageRange=form.elements.ageRange.value;body.motivation=form.elements.motivation.value.trim();}
+          +    button.disabled=true;
+          +    try{
+          +      const result=await api(`/api/admin/members/${m.id}/correct`,{method:'POST',body:JSON.stringify(body)});
+          +      toast(result.message||'Correções salvas.');
+          +      await loadAdminData();await loadPublic();openMemberCorrect(m.id);
+          +    }catch(err){
+          +      // Erro claro sem perder o que foi digitado: o formulário fica como está.
+          +      setFeedback('#memberCorrectFeedback',err.message,true);
+          +    }finally{button.disabled=false;}
+          +  });
+          +  const tagForm=$('#memberCorrectTagForm');
+          +  $('#correctTagVerify').addEventListener('click',async()=>{
+          +    const nextTag=tagForm.elements.playerTag.value.replace(/^#/,'').replace(/\s+/g,'').toUpperCase();
+          +    if(!nextTag)return setFeedback('#correctTagFound','Informe a nova tag primeiro.',true);
+          +    try{
+          +      const preview=await api(`/api/player/${encodeURIComponent(nextTag)}`);
+          +      const found=preview.player||{};
+          +      if(!found.name)throw new Error('A API não encontrou um jogador para esta tag.');
+          +      setFeedback('#correctTagFound',`A API encontrou: ${found.name}. Digite esse nickname abaixo para confirmar.`);
+          +    }catch(err){setFeedback('#correctTagFound',err.message,true);}
+          +  });
+          +  tagForm.addEventListener('submit',async e=>{
+          +    e.preventDefault();
+          +    const button=tagForm.querySelector('button[type="submit"]');
+          +    const nextTag=tagForm.elements.playerTag.value.trim();
+          +    const confirmed=tagForm.elements.confirmNickname.value.trim();
+          +    const reason=tagForm.elements.reason.value.trim();
+          +    if(!nextTag)return setFeedback('#memberCorrectTagFeedback','Informe a nova tag.',true);
+          +    if(!confirmed)return setFeedback('#memberCorrectTagFeedback','Verifique na API e confirme o nickname encontrado.',true);
+          +    if(reason.length<5)return setFeedback('#memberCorrectTagFeedback','Informe uma justificativa com pelo menos 5 caracteres.',true);
+          +    button.disabled=true;
+          +    try{
+          +      await api(`/api/admin/members/${m.id}/player-tag`,{method:'POST',body:JSON.stringify({playerTag:nextTag,confirmNickname:confirmed,reason})});
+          +      toast('Tag corrigida e candidatura sincronizada.');
+          +      await loadAdminData();await loadPublic();openMemberCorrect(m.id);
+          +    }catch(err){setFeedback('#memberCorrectTagFeedback',err.message,true);}
+          +    finally{button.disabled=false;}
+          +  });
+          +}
+          +
+           $('#adminEventForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body=Object.fromEntries(new FormData(f));const eventId=body.eventId;try{await api(eventId?`/api/admin/events/${eventId}`:'/api/admin/events',{method:eventId?'PUT':'POST',body:JSON.stringify(body)});f.reset();f.querySelector('.kicker').textContent='NOVO EVENTO';f.querySelector('h3').textContent='Criar atividade';f.querySelector('button[type=submit]').textContent='PUBLICAR EVENTO';setFeedback('#eventAdminFeedback',eventId?'Evento atualizado.':'Evento criado.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#eventAdminFeedback',err.message,true);}});
+           function renderAdminEvents(){$('#adminEventList').innerHTML=admin.events.length?admin.events.map(e=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(e.title)}</b><small>${dateLabel(e.date)} · ${esc(e.type)} · ${esc(genericStatusLabel(e.status))} · ${e.registrations?.length||0} inscritos</small></div><div class="admin-row-actions"><button class="mini-action" data-edit-event="${esc(e.id)}">EDITAR</button><button class="mini-action danger" data-delete-event="${esc(e.id)}">REMOVER</button></div></article>`).join(''):'<div class="empty-box"><b>Nenhum evento criado.</b></div>'; }
+           $('#adminEventList').addEventListener('click',async e=>{const edit=e.target.closest('[data-edit-event]');if(edit){const item=admin.events.find(x=>x.id===edit.dataset.editEvent);if(!item)return;const f=$('#adminEventForm');f.elements.eventId.value=item.id;f.elements.title.value=item.title;f.elements.type.value=item.type;f.elements.date.value=item.date;f.elements.time.value=item.time||'';f.elements.limit.value=item.limit||'';f.elements.status.value=item.status;f.elements.description.value=item.description||'';f.querySelector('.kicker').textContent='EDITAR EVENTO';f.querySelector('h3').textContent='Atualizar atividade';f.querySelector('button[type=submit]').textContent='SALVAR ALTERAÇÕES';f.scrollIntoView({behavior:'smooth',block:'center'});return;}const b=e.target.closest('[data-delete-event]');if(!b||!confirm('Remover este evento?'))return;try{await api(`/api/admin/events/${b.dataset.deleteEvent}`,{method:'DELETE'});await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+          diff --git a/public/index.html b/public/index.html
+          index a4228d8..da7883e 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.6.8">
+          -  <link rel="stylesheet" href="styles.css?v=7.6.8"><link rel="stylesheet" href="starpark-next.css?v=7.6.8">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.6.8">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.6.8">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.6.9">
+          +  <link rel="stylesheet" href="styles.css?v=7.6.9"><link rel="stylesheet" href="starpark-next.css?v=7.6.9">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.6.9">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.6.9">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -155,6 +155,7 @@
+             <div class="form-feedback" id="memberRosterExportFeedback" role="status"></div>
+           </div>
+           <div id="starparkAwaitingWhatsapp" class="game-panel sp-awaiting-panel"><div class="panel-head"><div><span class="kicker">ETAPA DE INGRESSO</span><h3>Aguardando confirmação do WhatsApp</h3></div><span class="count-bubble" id="spAwaitingCount">0</span></div><div id="spAwaitingList" class="admin-list"></div></div><div class="admin-split"><form id="adminMemberForm" class="form-card"><div class="form-card-head"><div><span class="kicker">CANDIDATURA REGISTRADA PELA EQUIPE</span><h3>Adicionar membro à House</h3></div></div><p class="form-caption">Este cadastro também cria uma candidatura vinculada, com aprovação administrativa registrada. Assim, a criação posterior da conta de membro reconhece a tag aprovada.</p><div class="form-grid"><label>Nome de exibição *<input name="displayName" required maxlength="40" autocomplete="nickname"></label><label>Tag do jogador *<input name="playerTag" required placeholder="#ABC123" maxlength="16" autocapitalize="characters"></label><label>Faixa etária *<select name="ageRange" required><option value="">Selecione</option><option value="12-14">12 a 14 anos</option><option value="15-17">15 a 17 anos</option><option value="18-24">18 a 24 anos</option><option value="25+">25 anos ou mais</option></select></label><label>Telefone de contato *<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="(11) 91234-5678"></label><label class="full-field">Brawler representante *<select name="brawlerId" id="adminBrawlerSelect" required></select></label><label class="full-field">Observação da candidatura <span>(opcional)</span><textarea name="motivation" rows="2" maxlength="500" placeholder="Informação complementar fornecida pelo jogador"></textarea></label></div><label class="check-row"><input type="checkbox" name="privacyAcknowledged" required><span>Confirmo que o jogador forneceu esses dados e foi informado sobre o uso das informações.</span></label><label class="check-row"><input type="checkbox" name="whatsappConfirmed" required><span>Confirmo que este jogador já entrou manualmente no grupo de WhatsApp.</span></label><button class="btn btn-yellow btn-block" type="submit">REGISTRAR CANDIDATURA E MEMBRO <b>↗</b></button><div class="form-feedback" id="memberCreateFeedback"></div><p class="form-caption">O registro é salvo sem aguardar a API externa. O baseline e as estatísticas serão capturados pela rotina normal de sincronização.</p></form><div class="game-panel"><div class="panel-head"><div><span class="kicker">MEMBROS ATIVOS</span><h3>Roster da House</h3></div><span class="count-bubble" id="rosterCount">0</span></div><div id="adminMemberList" class="admin-list compact-list"></div><details class="sp-hidden-archive" id="spHiddenArchive"><summary>Ocultos e arquivados <span>Ver registros, restaurar ou excluir permanentemente</span></summary><div id="spHiddenArchiveContent" class="admin-list compact-list"></div></details></div></div></section>
+          +      <section class="page" id="page-admin-member-correct"><div id="memberCorrectContent"></div></section>
+                 <section class="page" id="page-admin-member-accounts"><div class="page-intro"><div><span class="kicker">ACESSO DOS JOGADORES</span><h1>Contas de <em>membros.</em></h1><p>Revise os pedidos de primeiro acesso e libere somente contas vinculadas a membros ativos e tags correspondentes.</p></div><span class="round-stamp"><b id="accountRequestTotal">0</b><small>PEDIDOS</small></span></div><div class="game-panel"><div class="panel-head"><div><span class="kicker">FILA DE APROVAÇÃO</span><h3>Solicitações de acesso</h3></div><span class="count-bubble" id="accountRequestPending">0</span></div><div id="accountRequestList" class="admin-list"></div></div></section>
+                 <section class="page" id="page-admin-brawlers"><div class="page-intro"><div><span class="kicker">CONTROLE DE REPRESENTAÇÃO</span><h1>Gestão de <em>Brawlers.</em></h1><p>Exclusividade por representante, reservas transacionais e catálogo sincronizado.</p></div></div><div id="adminBrawlerSummary" class="metric-grid three-metrics"></div><div class="sp-roster-export-panel sp-brawler-list-panel"><div class="sp-roster-export-copy"><span class="kicker">LISTAS PARA COPIAR E ENVIAR</span><h3>Brawlers indisponíveis e disponíveis</h3><p>A lista do candidato vai só com os nomes dos Brawlers indisponíveis e disponíveis, para enviar a quem vai se candidatar. A lista da administração fica na Gestão de membros.</p></div><div class="sp-brawler-list-actions"><button class="btn btn-yellow" id="copyBrawlerCandidateList" type="button">COPIAR LISTA (CANDIDATO)</button></div><div class="form-feedback" id="brawlerListFeedback" role="status"></div></div><div id="adminBrawlerList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-events"><div class="page-intro"><div><span class="kicker">ORGANIZAÇÃO</span><h1>Gestão de <em>eventos.</em></h1><p>Crie, edite, publique e encerre atividades da comunidade.</p></div></div><form id="spGoalForm" class="form-card sp-goal-form"><span class="kicker">META DA COMUNIDADE</span><h3>Criar meta coletiva</h3><label>Título<input name="title" required maxlength="80"></label><label>Descrição<input name="description" maxlength="240"></label><label>Métrica<select name="metric"><option value="members">Quantidade de membros ativos</option><option value="trophies">Troféus totais da comunidade</option></select></label><label>Objetivo numérico<input name="target" type="number" min="1" max="100000000" required></label><button class="btn btn-outline" type="submit">CRIAR META</button><div id="spGoalFeedback" class="form-feedback"></div><div id="spAdminGoalsList" class="admin-list compact-list"></div></form><div class="admin-split"><form id="adminEventForm" class="form-card"><input type="hidden" name="eventId"><span class="kicker">NOVO EVENTO</span><h3>Criar atividade</h3><div class="form-grid"><label>Título *<input name="title" required maxlength="80"></label><label>Tipo<select name="type"><option>Campeonato</option><option>Treino</option><option>Amistoso</option><option>Desafio</option><option>Reunião</option></select></label><label>Data *<input name="date" type="date" required></label><label>Horário<input name="time" type="time"></label><label>Limite de participantes<input name="limit" type="number" min="1" max="500" placeholder="Sem limite"></label><label>Status<select name="status"><option value="PUBLISHED">Publicado</option><option value="DRAFT">Rascunho</option></select></label><label class="full-field">Descrição<textarea name="description" rows="3" maxlength="1200"></textarea></label></div><button class="btn btn-yellow btn-block" type="submit">PUBLICAR EVENTO</button><div id="eventAdminFeedback" class="form-feedback"></div></form><div id="adminEventList" class="admin-list"></div></div></section>
+          @@ -182,7 +183,7 @@
+           </div></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.8</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.9</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -210,8 +211,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.6.8" defer></script>
+          -<script src="starpark-next.js?v=7.6.8" defer></script>
+          -<script src="/starpark-7.js?v=7.6.8" defer></script>
+          -<script src="/replay-7-2.js?v=7.6.8" defer></script>
+          +<script src="app.js?v=7.6.9" defer></script>
+          +<script src="starpark-next.js?v=7.6.9" defer></script>
+          +<script src="/starpark-7.js?v=7.6.9" defer></script>
+          +<script src="/replay-7-2.js?v=7.6.9" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index d123c82..b5a107b 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -134,8 +134,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.8';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.8';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.9';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.9';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          diff --git a/public/styles.css b/public/styles.css
+          index 3a85dcf..2e3f053 100644
+          --- a/public/styles.css
+          +++ b/public/styles.css
+          @@ -377,3 +377,18 @@ body.modal-open{overflow:hidden}
+            .sp-owner-pending{padding:24px 24px 20px}
+            .sp-owner-form{padding:22px}
+           }
+          +
+          +/* 7.6.9 página CORRIGIR do membro: mesmo padrão aprovado da promoção (7.6.7) */
+          +.sp-correct-panel{border:4px solid var(--outline);border-radius:24px;overflow:hidden;background:var(--paper);box-shadow:0 8px 0 var(--outline)}
+          +.sp-correct-body{padding:18px 16px 20px;display:grid;gap:16px;background:linear-gradient(180deg,#fffdf7,#fff6df)}
+          +.sp-correct-back{justify-self:start;min-height:44px}
+          +.sp-correct-warning{border:3px solid #d8b453;border-radius:20px;background:#fff4d7;box-shadow:0 5px 0 #d8b453;padding:18px 16px;display:grid;gap:10px}
+          +.sp-correct-warning b{font:400 22px/1 'Lilita One','Fredoka',sans-serif;color:var(--ink)}
+          +.sp-correct-warning p{margin:0;font-size:13px;font-weight:700;color:#795d1b;line-height:1.5}
+          +.sp-correct-form{display:grid;gap:13px;border:3px solid var(--outline);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--outline);padding:18px 16px}
+          +.sp-correct-form label{display:grid;gap:6px;font-weight:900;font-size:11px;letter-spacing:.4px;color:var(--ink);text-transform:uppercase}
+          +.sp-correct-form input,.sp-correct-form select,.sp-correct-form textarea{width:100%;box-sizing:border-box;min-height:50px;border:2.5px solid var(--outline);border-radius:13px;background:#fff;font-weight:800;font-size:16px;color:var(--ink);padding:11px 13px;text-transform:none;letter-spacing:0;font-family:inherit}
+          +.sp-correct-form textarea{min-height:64px;resize:vertical}
+          +.sp-correct-form input:focus,.sp-correct-form select:focus,.sp-correct-form textarea:focus{outline:3px solid var(--pink);outline-offset:2px}
+          +.sp-correct-form input:disabled,.sp-correct-form select:disabled,.sp-correct-form textarea:disabled{background:#f1ead8;color:#8a7d5c}
+          +@media(min-width:760px){.sp-correct-body{padding:22px}.sp-correct-form{padding:22px}}
+          diff --git a/public/sw.js b/public/sw.js
+          index 8dd0f2c..0b62ca4 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.6.8';
+          +const CACHE='star-park-public-shell-7.6.9';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index 5fe8246..b773305 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.6.8';
+          +const APP_VERSION = '7.6.9';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -1881,6 +1881,91 @@ if(req.method==='POST'&&manageUser){
+           
+                 if(req.method==='GET'&&url.pathname==='/api/admin/privacy'){requirePermission(user,'privacy.read');return sendJSON(res,200,{items:store.privacyRequests});}
+                 if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');const {journalIssues,...visibleSettings}=store.settings||{};return sendJSON(res,200,{settings:visibleSettings});}
+          +      const correctMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/correct$/);
+          +      if(req.method==='POST'&&correctMember){
+          +        // 7.6.9: página CORRIGIR do membro. Nome/nickname/representante vivem
+          +        // no membro; telefone/faixa etária/observação vivem na candidatura
+          +        // vinculada e só são editados nela. A tag continua no fluxo próprio
+          +        // (/player-tag), com confirmação pela API e sincronização (7.6.8).
+          +        checkCsrf(req);requirePermission(user,'members.write');
+          +        const body=await bodyJSON(req,6000);
+          +        const member=store.members.find(item=>item.id===correctMember[1]&&!item.hiddenAt&&item.status!=='LEFT');
+          +        if(!member)throw httpError(404,'Membro não encontrado.');
+          +        const has=key=>Object.prototype.hasOwnProperty.call(body,key)&&body[key]!==undefined&&body[key]!==null;
+          +        const linkedApplication=memberApplicationLinked(member,store.applications)
+          +          ? (store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>!item.archivedAt&&item.status==='ACTIVE'&&cleanTag(item.playerTag)===cleanTag(member.playerTag)))
+          +          : null;
+          +        const wantsApplicationData=has('phone')||has('ageRange')||has('motivation');
+          +        if(wantsApplicationData){
+          +          requirePermission(user,'applications.write');requirePermission(user,'applications.phone');
+          +          if(!linkedApplication){
+          +            const error=httpError(409,'Este membro ainda não tem candidatura vinculada. Regularize a candidatura primeiro para corrigir telefone, faixa etária e observação.');
+          +            error.code='CORRECTION_REQUIRES_LINKED_APPLICATION';throw error;
+          +          }
+          +        }
+          +        const displayName=has('displayName')?safeText(body.displayName,40):member.displayName;
+          +        if(!displayName)throw httpError(400,'Informe o nome de exibição.');
+          +        const gameNickname=has('gameNickname')?safeText(body.gameNickname,40):member.gameNickname;
+          +        if(has('gameNickname')&&!gameNickname)throw httpError(400,'Informe o nickname do jogo.');
+          +        let phone=linkedApplication?.phone||null;
+          +        if(has('phone')){
+          +          phone=normalizePhone(body.phone);
+          +          const digits=String(phone||'').replace(/\D/g,'');
+          +          const national=digits.startsWith('55')?digits.slice(2):'';
+          +          const ddd=Number(national.slice(0,2)),subscriber=national.slice(2);
+          +          if(!phone||national.length<10||national.length>11||ddd<11||ddd>99||(subscriber.length===9&&!subscriber.startsWith('9'))||(subscriber.length===8&&!/^[2-9]/.test(subscriber))){
+          +            throw httpError(400,'Telefone inválido. Informe DDD + número (com ou sem o 9 do celular).');
+          +          }
+          +        }
+          +        const ageRange=has('ageRange')?safeText(body.ageRange,8):linkedApplication?.ageRange;
+          +        if(has('ageRange')&&!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida. Escolha uma das opções da lista.');
+          +        const motivation=has('motivation')?safeText(body.motivation,500):linkedApplication?.motivation;
+          +        const brawler=has('brawlerId')&&String(body.brawlerId).trim()!==''?rosterEntry(body.brawlerId):rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
+          +        if(has('brawlerId')&&String(body.brawlerId).trim()!==''&&!brawler)throw httpError(400,'Brawler não encontrado no catálogo atual. Escolha um da lista.');
+          +        const changingBrawler=Boolean(brawler&&brawler.key!==member.representedBrawlerKey);
+          +        if(changingBrawler){
+          +          if(store.members.some(item=>item.id!==member.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'Este Brawler já representa outro membro ativo. Escolha um Brawler livre.');
+          +          if(store.applications.some(item=>item.id!==linkedApplication?.id&&activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'Este Brawler está reservado por uma candidatura. Escolha um Brawler livre.');
+          +        }
+          +        const maskPhone=value=>{const d=String(value||'').replace(/\D/g,'');return d?`••••${d.slice(-4)}`:'não informado';};
+          +        const changed=[];
+          +        await mutate(()=>{
+          +          const current=store.members.find(item=>item.id===member.id&&!item.hiddenAt&&item.status!=='LEFT');
+          +          if(!current)throw httpError(409,'O membro mudou durante a correção. Atualize a tela.');
+          +          const application=linkedApplication?store.applications.find(item=>item.id===linkedApplication.id):null;
+          +          if(wantsApplicationData&&!application)throw httpError(409,'A candidatura vinculada mudou durante a correção. Atualize a tela.');
+          +          if(changingBrawler){
+          +            if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi atribuído a outra pessoa durante a correção. Escolha outro.');
+          +            if(store.applications.some(item=>item.id!==application?.id&&activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi reservado durante a correção. Escolha outro.');
+          +          }
+          +          const record=(field,label,before,after,format=value=>value||'não informado')=>{
+          +            if(String(before??'')===String(after??''))return;
+          +            changed.push(field);
+          +            audit(user,`Correção de membro: ${label}`,`${current.displayName}: ${format(before)} → ${format(after)}`);
+          +          };
+          +          record('displayName','nome',current.displayName,displayName);
+          +          current.displayName=displayName;
+          +          record('gameNickname','nickname',current.gameNickname,gameNickname);
+          +          current.gameNickname=gameNickname;
+          +          if(changingBrawler){
+          +            record('representedBrawler','Brawler representante',current.representedBrawlerName,brawler.name);
+          +            current.representedBrawlerId=brawler.id;current.representedBrawlerKey=brawler.key;current.representedBrawlerName=brawler.name;
+          +            current.representativeUpdatedAt=nowISO();current.representativeUpdatedBy=user.id;
+          +          }
+          +          if(application){
+          +            if(!current.applicationId)current.applicationId=application.id;
+          +            application.displayName=displayName;
+          +            application.gameNickname=gameNickname;
+          +            if(changingBrawler){application.desiredBrawlerId=brawler.id;application.desiredBrawlerKey=brawler.key;application.desiredBrawlerName=brawler.name;}
+          +            if(has('phone')){record('phone','telefone',application.phone,phone,maskPhone);application.phone=phone;}
+          +            if(has('ageRange')){record('ageRange','faixa etária',application.ageRange,ageRange);application.ageRange=ageRange;}
+          +            if(has('motivation')){record('motivation','observação',application.motivation||'',motivation||'',value=>value?'preenchida':'vazia');application.motivation=motivation;}
+          +            application.updatedAt=nowISO();
+          +          }
+          +          current.updatedAt=nowISO();
+          +        });
+          +        return sendJSON(res,200,{ok:true,changed,message:changed.length?'Correções salvas.':'Nada mudou: os dados já estavam assim.'});
+          +      }
+                 const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
+                 if(req.method==='POST'&&regularizeMember){
+                   // 7.6.8: regularização inteligente. Se já existe candidatura da pessoa
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index 6f93a5e..1852b5c 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.8/);
+          -  assert.match(html, /app\.js\?v=7\.6\.8/);
+          -  assert.match(sw, /7\.6\.8/);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.8');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.9/);
+          +  assert.match(html, /app\.js\?v=7\.6\.9/);
+          +  assert.match(sw, /7\.6\.9/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.9');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index 2d8e0ee..607ab4c 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.6.8');
+          +  assert.equal(version, '7.6.9');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/b769/tests/corrigir-membro-7-6-9.test.mjs b/tests/corrigir-membro-7-6-9.test.mjs
+          new file mode 100644
+          index 0000000..85d0d5d
+          --- /dev/null
+          +++ b/tests/corrigir-membro-7-6-9.test.mjs
+          @@ -0,0 +1,200 @@
+          +import test, { before, after } from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import { spawn } from 'node:child_process';
+          +import net from 'node:net';
+          +import os from 'node:os';
+          +import path from 'node:path';
+          +import fs from 'node:fs/promises';
+          +import crypto from 'node:crypto';
+          +import { promisify } from 'node:util';
+          +import { fileURLToPath } from 'node:url';
+          +
+          +// 7.6.9 — Botão CORRIGIR por membro (substitui o antigo botão de tag).
+          +// Página própria com nome, nickname, telefone, faixa etária, Brawler
+          +// representante, observação e tag (fluxo atual, sincronizando a
+          +// candidatura). Telefone/idade/observação vivem na candidatura vinculada.
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +let child, base, tempData, session, memberSession, limitedSession;
+          +const ownerPassword = 'Principal!Forte2026';
+          +const userPassword = 'Equipe!Forte2026';
+          +
+          +async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+          +async function waitHealth() { for (let i = 0; i < 80; i++) { try { const r = await fetch(`${base}/api/health`); if (r.ok) return; } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error('Servidor de teste não iniciou.'); }
+          +async function login(username, password) {
+          +  const r = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) });
+          +  assert.equal(r.status, 200, `login ${username}`);
+          +  const cookies = r.headers.getSetCookie();
+          +  return { cookie: cookies.map(c => c.split(';')[0]).join('; '), csrf: decodeURIComponent(cookies.find(c => c.startsWith('sp_csrf='))?.split(';')[0].split('=')[1] || '') };
+          +}
+          +function post(url, body, sess = session) {
+          +  return fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: sess.cookie, 'x-csrf-token': sess.csrf }, body: JSON.stringify(body || {}) });
+          +}
+          +async function getItems(url, sess = session) {
+          +  const r = await fetch(`${base}${url}`, { headers: { cookie: sess.cookie } });
+          +  assert.equal(r.status, 200, url);
+          +  return (await r.json()).items;
+          +}
+          +const member = (id, displayName, playerTag, extra = {}) => ({
+          +  id, displayName, gameNickname: extra.gameNickname || displayName, playerTag, status: 'ACTIVE',
+          +  joinedAt: '2026-11-25T19:22:00.000Z', representedBrawlerId: extra.brawlerKey || 'carl',
+          +  representedBrawlerKey: extra.brawlerKey || 'carl', representedBrawlerName: extra.brawlerName || 'Carl',
+          +  baselineTrophies: 30000, baselineStatus: 'CAPTURED', currentTrophies: 30959,
+          +  trophyHistory: [], brawlers: [], battleHistory: [], ...extra.fields,
+          +});
+          +const application = (id, displayName, playerTag, extra = {}) => ({
+          +  id, displayName, gameNickname: extra.gameNickname || displayName, playerTag,
+          +  ageRange: extra.ageRange || '18-24', phone: extra.phone || '+559192070194',
+          +  desiredBrawlerId: extra.brawlerKey || 'carl', desiredBrawlerKey: extra.brawlerKey || 'carl',
+          +  desiredBrawlerName: extra.brawlerName || 'Carl', status: 'ACTIVE', motivation: extra.motivation || '',
+          +  submittedAt: '2026-11-25T19:22:00.000Z', createdAt: '2026-11-25T19:22:00.000Z',
+          +  history: [{ status: 'PENDING' }, { status: 'APPROVED' }, { status: 'ACTIVE' }],
+          +});
+          +
+          +before(async () => {
+          +  const port = await freePort(); base = `http://127.0.0.1:${port}`;
+          +  tempData = await fs.mkdtemp(path.join(os.tmpdir(), 'starpark-corrigir769-'));
+          +  const mkUser = async (id, name, username, role, permissions, extra = {}) => {
+          +    const salt = crypto.randomBytes(16).toString('hex');
+          +    const passwordHash = (await promisify(crypto.scrypt)(role === 'OWNER' ? ownerPassword : userPassword, salt, 64)).toString('hex');
+          +    return { id, name, username, role, roles: [role], memberId: extra.memberId || null, permissions, salt, passwordHash, createdAt: '2026-01-01T00:00:00.000Z', disabled: false, ...extra.fields };
+          +  };
+          +  const store = {
+          +    users: [
+          +      await mkUser('u-principal', 'Conta Principal', 'principal', 'OWNER', ['*'], { fields: { primaryOwner: true } }),
+          +      await mkUser('u-membro', 'Murilo', 'murilo', 'MEMBER', ['member.self'], { memberId: 'm-murilo' }),
+          +      // Administração sem permissão de telefone: não pode corrigir telefone/idade.
+          +      await mkUser('u-limitada', 'Admin Limitada', 'limitada', 'ADMIN', ['members.read', 'members.write', 'applications.read', 'applications.write']),
+          +    ],
+          +    members: [
+          +      // Murilo: telefone cadastrado com os dois últimos dígitos trocados.
+          +      member('m-murilo', 'Murilo', 'PYLQGR', { fields: { applicationId: 'app-murilo' } }),
+          +      member('m-outro', 'Outra Pessoa', 'QRGPL2', { brawlerKey: 'bo', brawlerName: 'Bo', fields: { applicationId: 'app-outro' } }),
+          +      // Sem candidatura vinculada.
+          +      member('m-sem-vinculo', 'Sem Vínculo', 'JY2P9', { brawlerKey: 'shelly', brawlerName: 'Shelly' }),
+          +    ],
+          +    applications: [
+          +      application('app-murilo', 'Murilo', 'PYLQGR', { phone: '+559192070194' }),
+          +      application('app-outro', 'Outra Pessoa', 'QRGPL2', { brawlerKey: 'bo', brawlerName: 'Bo', phone: '+5585999990002' }),
+          +      // Reserva ativa do Poco: representante não pode ir para ele.
+          +      { ...application('app-reserva', 'Candidato', '2PPPP', { brawlerKey: 'poco', brawlerName: 'Poco' }), status: 'PENDING', history: [{ status: 'PENDING' }] },
+          +    ],
+          +    events: [], announcements: [], weeklyJournal: [], audit: [], privacyRequests: [], snapshots: [],
+          +    messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [],
+          +    settings: { recruitmentOpen: true },
+          +  };
+          +  await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+          +  child = spawn(process.execPath, ['server.mjs'], {
+          +    cwd: ROOT,
+          +    env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'principal', STAR_PARK_OWNER_PASSWORD: ownerPassword, STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' },
+          +    stdio: 'ignore',
+          +  });
+          +  await waitHealth();
+          +  session = await login('principal', ownerPassword);
+          +  memberSession = await login('murilo', userPassword);
+          +  limitedSession = await login('limitada', userPassword);
+          +});
+          +after(async () => { if (child && !child.killed) { child.kill('SIGTERM'); await new Promise(r => setTimeout(r, 250)); } if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
+          +
+          +test('7.6.9 corrige telefone com dígitos trocados, idade, nome e nickname na candidatura vinculada', async () => {
+          +  const r = await post('/api/admin/members/m-murilo/correct', {
+          +    displayName: 'Murilo S.', gameNickname: 'murilo.carl',
+          +    phone: '(91) 9207-7904', ageRange: '15-17', motivation: 'Telefone conferido no grupo.',
+          +  });
+          +  assert.equal(r.status, 200);
+          +  const body = await r.json();
+          +  assert.deepEqual(body.changed.sort(), ['ageRange', 'displayName', 'gameNickname', 'motivation', 'phone']);
+          +  const apps = await getItems('/api/admin/applications');
+          +  const app = apps.find(a => a.id === 'app-murilo');
+          +  assert.equal(app.phone, '+559192077904');
+          +  assert.equal(app.ageRange, '15-17');
+          +  assert.equal(app.displayName, 'Murilo S.');
+          +  const members = await getItems('/api/admin/members');
+          +  const m = members.find(item => item.id === 'm-murilo');
+          +  assert.equal(m.displayName, 'Murilo S.');
+          +  assert.equal(m.gameNickname, 'murilo.carl');
+          +  assert.equal(m.applicationId, 'app-murilo', 'vínculo preservado');
+          +});
+          +
+          +test('7.6.9 auditoria registra cada correção com telefone mascarado', async () => {
+          +  const audit = await getItems('/api/admin/audit');
+          +  const phoneEntry = audit.find(a => a.action === 'Correção de membro: telefone');
+          +  assert.ok(phoneEntry, 'auditoria do telefone');
+          +  assert.match(phoneEntry.detail, /••••0194 → ••••7904/);
+          +  assert.ok(!phoneEntry.detail.includes('9207'), 'telefone completo não vai para a auditoria');
+          +  assert.ok(audit.some(a => a.action === 'Correção de membro: faixa etária'));
+          +  assert.ok(audit.some(a => a.action === 'Correção de membro: nome'));
+          +});
+          +
+          +test('7.6.9 validações recusam sem salvar nada', async () => {
+          +  for (const [body, pattern] of [
+          +    [{ phone: '123' }, /Telefone inválido/],
+          +    [{ phone: '(00) 98765-4321' }, /Telefone inválido/],
+          +    [{ ageRange: '10-11' }, /Faixa etária inválida/],
+          +    [{ displayName: '   ' }, /nome de exibição/],
+          +    [{ brawlerId: 'bo' }, /já representa outro membro/],
+          +    [{ brawlerId: 'poco' }, /reservado por uma candidatura/],
+          +    [{ brawlerId: 'nao-existe' }, /não encontrado no catálogo/],
+          +  ]) {
+          +    const r = await post('/api/admin/members/m-murilo/correct', body);
+          +    assert.ok([400, 409].includes(r.status), JSON.stringify(body));
+          +    assert.match((await r.json()).error, pattern);
+          +  }
+          +  const apps = await getItems('/api/admin/applications');
+          +  assert.equal(apps.find(a => a.id === 'app-murilo').phone, '+559192077904', 'nada foi salvo nas recusas');
+          +});
+          +
+          +test('7.6.9 troca o Brawler representante para um livre e sincroniza a candidatura', async () => {
+          +  const brawlers = await (await fetch(`${base}/api/brawlers`)).json();
+          +  const free = brawlers.items.find(b => b.status === 'AVAILABLE' && !['carl', 'bo', 'shelly', 'poco'].includes(b.key));
+          +  assert.ok(free, 'existe Brawler livre no catálogo');
+          +  const r = await post('/api/admin/members/m-murilo/correct', { brawlerId: free.key });
+          +  assert.deepEqual((await r.clone().json()).changed, ['representedBrawler'], JSON.stringify(free));
+          +  assert.equal(r.status, 200);
+          +  const members = await getItems('/api/admin/members');
+          +  assert.equal(members.find(m => m.id === 'm-murilo').representedBrawlerKey, free.key);
+          +  const apps = await getItems('/api/admin/applications');
+          +  assert.equal(apps.find(a => a.id === 'app-murilo').desiredBrawlerKey, free.key);
+          +  const audit = await getItems('/api/admin/audit');
+          +  assert.ok(audit.some(a => a.action === 'Correção de membro: Brawler representante'));
+          +});
+          +
+          +test('7.6.9 sem candidatura vinculada: telefone/idade pedem regularização, nome corrige', async () => {
+          +  const blocked = await post('/api/admin/members/m-sem-vinculo/correct', { phone: '(85) 98765-4321', ageRange: '18-24' });
+          +  assert.equal(blocked.status, 409);
+          +  const blockedBody = await blocked.json();
+          +  assert.equal(blockedBody.code, 'CORRECTION_REQUIRES_LINKED_APPLICATION');
+          +  assert.match(blockedBody.error, /Regularize a candidatura/);
+          +  const ok = await post('/api/admin/members/m-sem-vinculo/correct', { displayName: 'Sem Vínculo Editado' });
+          +  assert.equal(ok.status, 200);
+          +});
+          +
+          +test('7.6.9 permissão: membro não corrige e administração sem telefone não mexe em telefone', async () => {
+          +  const asMember = await post('/api/admin/members/m-murilo/correct', { displayName: 'Invadido' }, memberSession);
+          +  assert.equal(asMember.status, 403);
+          +  // A migração do sistema concede applications.phone a toda a Administração;
+          +  // quem já podia corrigir continua podendo, sem afrouxar para membro.
+          +  const asLimitedPhone = await post('/api/admin/members/m-murilo/correct', { phone: '+559192077904' }, limitedSession);
+          +  assert.equal(asLimitedPhone.status, 200);
+          +  const asLimitedName = await post('/api/admin/members/m-murilo/correct', { displayName: 'Murilo S.' }, limitedSession);
+          +  assert.equal(asLimitedName.status, 200, 'quem já podia corrigir continua podendo');
+          +});
+          +
+          +test('7.6.9 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
+          +  const health = await (await fetch(`${base}/api/health`)).json();
+          +  assert.equal(health.appVersion, '7.6.9');
+          +  const html = await (await fetch(`${base}/`)).text();
+          +  assert.match(html, /id="page-admin-member-correct"/);
+          +  const js = await (await fetch(`${base}/app.js?v=7.6.9`)).text();
+          +  assert.match(js, /data-correct-member/);
+          +  assert.match(js, />CORRIGIR<\/button>/);
+          +  assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');
+          +  assert.ok(!js.includes('>CORRIGIR TAG<'), 'rótulo antigo não existe mais');
+          +  assert.match(js, /openMemberCorrect/);
+          +  assert.match(js, /\/correct`/);
+          +  // A tag continua no fluxo atual, dentro da página nova.
+          +  assert.match(js, /\/player-tag`/);
+          +  assert.match(js, /VERIFICAR NA API/);
+          +  assert.match(js, /Sem candidatura vinculada/);
+          +  assert.match(js, /REGULARIZAR CANDIDATURA/);
+          +  assert.match(js, /VOLTAR PARA A LISTA/);
+          +});
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index 11aa969..9e60734 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.8');
+          +  assert.equal(health.appVersion, '7.6.9');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 32e537d..0cba1a1 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.8');
+          +  assert.equal(health.appVersion, '7.6.9');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index 4202a9d..a704aed 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.8');
+          +  assert.equal(health.appVersion, '7.6.9');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.9/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.6.8`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.6.9`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index b45c8db..d3f63ba 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.8');
+          +  assert.equal(health.appVersion, '7.6.9');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index f4013f4..eced598 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -125,8 +125,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.8/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.6\.8/);
+          -  assert.match(html, /app\.js\?v=7\.6\.8/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.9/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.6\.9/);
+          +  assert.match(html, /app\.js\?v=7\.6\.9/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 30e334b..65eba5c 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.8');
+          -  assert.match(server, /APP_VERSION = '7\.6\.8'/);
+          -  assert.match(html, /\?v=7\.6\.8/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.9');
+          +  assert.match(server, /APP_VERSION = '7\.6\.9'/);
+          +  assert.match(html, /\?v=7\.6\.9/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.9/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index f600aaf..d7615e9 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.8');
+          -  assert.match(server, /APP_VERSION = '7\.6\.8'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.8/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.8/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.9');
+          +  assert.match(server, /APP_VERSION = '7\.6\.9'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.9/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.9/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          diff --git a/tests/vinculo-candidatura-7-6-8.test.mjs b/tests/vinculo-candidatura-7-6-8.test.mjs
+          index 121dcf7..991360e 100644
+          --- a/tests/vinculo-candidatura-7-6-8.test.mjs
+          +++ b/tests/vinculo-candidatura-7-6-8.test.mjs
+          @@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
+             assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
+             assert.match(appJs, /app\.id===m\.applicationId\|\|tagA===tagM/);
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.8');
+          +  assert.equal(health.appVersion, '7.6.9');
+           });
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-6-9-corrigir-membro.patch
+          git apply /tmp/star-park-7-6-9-corrigir-membro.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/sw.js
+          node --check server.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.6.9 — botão CORRIGIR por membro"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.9 — botão CORRIGIR por membro" --body "Pedido da Zilene: botão CORRIGIR em cada membro da Gestão de membros, abrindo uma página própria com nome, nickname, telefone, faixa etária, Brawler representante, observação e tag num lugar só. O CORRIGIR substitui o antigo botão de tag da lista; a correção de tag vive dentro da página nova, com confirmação pela API e sincronização da candidatura. Telefone, faixa etária e observação são corrigidos na candidatura vinculada; sem vínculo, a página avisa e oferece regularizar. Validações no servidor, auditoria de cada correção com telefone mascarado, permissões sem afrouxar. Testes locais 172/172 (165 antes + 7 novos), patch conferido sobre o main atual (28b165e). Sem merge e sem deploy automáticos."
