@@ -54,7 +54,9 @@ function applyNavigation(){if(!auth.user)currentArea='public';else if(currentAre
 function selectWorkspace(area){const keepMenu=$('#sidebar')?.classList.contains('open');if(area==='member'&&!userHasRole('MEMBER'))return setPage('member-gate');if(area==='admin'&&!userHasRole('ADMIN'))return setPage('admin-gate');if(!['public','member','admin'].includes(area))return;currentArea=area;applyNavigation();if(area==='public')setPage('home');else if(area==='member'){setPage('member-home');loadMemberPortal();}else{setPage('admin-home');loadAdminData();}if(keepMenu)window.starParkOpenMenu?.({keepScroll:true});}
 window.starParkSelectWorkspace=selectWorkspace;window.starParkCurrentArea=()=>currentArea;
 async function loadSession(){try{const s=await api('/api/session');auth.user=s.user;auth.csrf=s.csrf;}catch{auth={user:null,csrf:null};}currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';setIdentity();applyNavigation();}
-$('#topAccessButton').addEventListener('click',()=>{if(!auth.user){setPage('access');return;}selectWorkspace(userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public');});
+function openMySpace(){if(!auth.user){setPage('access');return;}selectWorkspace(userHasRole('MEMBER')?'member':userHasRole('ADMIN')?'admin':'public');}
+$('#topAccessButton').addEventListener('click',openMySpace);
+$('#topIdentity')?.addEventListener('click',openMySpace);
 async function login(form,feedback,expectedRole){
  const values=Object.fromEntries(new FormData(form));
  try{
@@ -362,7 +364,7 @@ function renderVacancyWall(){
 }
 document.addEventListener('click',event=>{
  const apply=event.target.closest('[data-apply-brawler]');
- if(apply){setPage('recruit');const select=$('#recruitBrawler');if(select){select.value=apply.dataset.applyBrawler;select.dispatchEvent(new Event('change',{bubbles:true}));}setTimeout(()=>$('#applicationForm')?.scrollIntoView({behavior:'smooth',block:'start'}),60);return;}
+ if(apply){closeBrawlerDetail();setPage('recruit');const select=$('#recruitBrawler');if(select){select.value=apply.dataset.applyBrawler;select.dispatchEvent(new Event('change',{bubbles:true}));}setTimeout(()=>$('#applicationForm')?.scrollIntoView({behavior:'smooth',block:'start'}),60);return;}
  if(event.target.closest('[data-vacancy-filter]')){const filter=$('#brawlerStateFilter');if(filter){filter.value='AVAILABLE';renderBrawlers();}$('#brawlerGrid')?.scrollIntoView({behavior:'smooth',block:'start'});}
 });
 function renderBrawlers(){
@@ -548,7 +550,7 @@ function formatPhoneField(value){
 const phoneField=$('#applicationForm [name="phone"]');
 phoneField?.addEventListener('input',()=>{const formatted=formatPhoneField(phoneField.value);phoneField.value=formatted;});
 phoneField?.addEventListener('blur',()=>{phoneField.value=formatPhoneField(phoneField.value);});
-$('#applicationForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;const body=Object.fromEntries(new FormData(form));body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;const btn=$('#submitApplication');btn.disabled=true;setFeedback('#applicationFeedback','Enviando sua candidatura com segurança…');try{const r=await api('/api/applications',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#applicationFeedback',`Candidatura recebida! Protocolo ${r.applicationId.slice(0,8).toUpperCase()}. A equipe fará a análise.`);document.dispatchEvent(new CustomEvent('starpark:application-submitted',{detail:r}));toast('Candidatura enviada.');await loadPublic();}catch(err){setFeedback('#applicationFeedback',err.message,true);}finally{btn.disabled=false;}});
+$('#applicationForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;const body=Object.fromEntries(new FormData(form));body.privacyAcknowledged=form.elements.privacyAcknowledged.checked;const btn=$('#submitApplication');btn.disabled=true;setFeedback('#applicationFeedback','Enviando sua candidatura com segurança…');try{const r=await api('/api/applications',{method:'POST',body:JSON.stringify(body)});form.reset();setFeedback('#applicationFeedback',`Candidatura recebida! Protocolo ${r.protocol||'registrado'}. Guarde o protocolo e o código privado mostrados na tela.`);document.dispatchEvent(new CustomEvent('starpark:application-submitted',{detail:r}));toast('Candidatura enviada.');await loadPublic();}catch(err){setFeedback('#applicationFeedback',err.message,true);}finally{btn.disabled=false;}});
 function updateRecruitFormState(){api('/api/public/settings').then(updateRecruitSettings).catch(()=>{});}
 
 /* STAR_PARK_MEMBER_BRAWLER_CARDS_V1 */
@@ -882,12 +884,15 @@ $('#clubRefresh').addEventListener('click',async()=>{
  }
 });
 $('#clubRosterExport').addEventListener('click',async()=>{
+ let text='';
  try{
-  const text=buildClubRosterExport();
-  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
-  else{const field=document.createElement('textarea');field.value=text;field.setAttribute('readonly','');field.style.position='fixed';field.style.left='-9999px';document.body.appendChild(field);field.select();const copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('O navegador não permitiu copiar automaticamente.');}
+  text=buildClubRosterExport();
+  await copyMemberRosterText(text);
   setFeedback('#clubRosterExportFeedback','Relação da Rede de Clubes copiada.');toast('Relação dos clubes copiada.');
- }catch(error){setFeedback('#clubRosterExportFeedback',error.message,true);}
+ }catch(error){
+  if(text&&showCopyFallbackText('#clubRosterExportFeedback',text))toast('Copie o texto na caixa abaixo.');
+  else setFeedback('#clubRosterExportFeedback','Não foi possível copiar automaticamente. Tente de novo.',true);
+ }
 });
 
 function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
@@ -922,23 +927,92 @@ function buildMemberRosterText(items,generatedAt){
  return lines.join('\n');
 }
 
-async function copyMemberRosterText(value){
- if(navigator.clipboard?.writeText){
-  await navigator.clipboard.writeText(value);
-  return;
- }
+// 7.6.3: cópia robusta no celular. Antes a cópia só começava depois da
+// busca no servidor; no Android/Chrome o toque "vence" e o navegador recusa
+// copiar (erro em inglês na tela, nada copiado), sem tentar o método antigo.
+// Agora a cópia começa no próprio clique, com o texto ainda a caminho
+// (ClipboardItem com promessa); se a API moderna recusar, cai para o método
+// antigo; se nem isso funcionar, quem chamou mostra o texto para copiar na mão.
+function copyTextLegacy(value){
  const field=document.createElement('textarea');
  field.value=value;
  field.setAttribute('readonly','');
  field.style.position='fixed';
- field.style.left='-9999px';
+ field.style.left='0';
  field.style.top='0';
+ field.style.opacity='0';
  document.body.appendChild(field);
+ const selection=document.getSelection();
+ const previousRange=selection&&selection.rangeCount?selection.getRangeAt(0):null;
+ field.focus({preventScroll:true});
  field.select();
- const copied=document.execCommand('copy');
+ try{field.setSelectionRange(0,field.value.length);}catch{}
+ let copied=false;
+ try{copied=document.execCommand('copy');}catch{copied=false;}
  field.remove();
- if(!copied)throw new Error('O navegador não permitiu copiar automaticamente. Tente novamente pelo navegador.');
+ if(previousRange&&selection){selection.removeAllRanges();selection.addRange(previousRange);}
+ return copied;
 }
+function copyMemberRosterText(value){
+ const textPromise=Promise.resolve(value).then(text=>String(text??''));
+ if(navigator.clipboard?.write&&typeof ClipboardItem!=='undefined'){
+  try{
+   return navigator.clipboard.write([new ClipboardItem({'text/plain':textPromise.then(text=>new Blob([text],{type:'text/plain'}))})])
+    .catch(async()=>{const text=await textPromise;if(navigator.clipboard.writeText){try{await navigator.clipboard.writeText(text);return;}catch{}}if(!copyTextLegacy(text))throw new Error('copy-failed');});
+  }catch{/* segue para os métodos abaixo */}
+ }
+ return (async()=>{
+  const text=await textPromise;
+  if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);return;}catch{}}
+  if(!copyTextLegacy(text))throw new Error('copy-failed');
+ })();
+}
+function showCopyFallbackText(feedbackSelector,text){
+ const el=$(feedbackSelector);
+ if(!el)return false;
+ el.classList.add('error');
+ el.textContent='Não consegui copiar automaticamente neste aparelho. Toque e segure no texto abaixo, copie e cole onde quiser:';
+ const field=document.createElement('textarea');
+ field.value=text;
+ field.readOnly=true;
+ field.rows=8;
+ field.style.cssText='display:block;width:100%;margin-top:8px;padding:10px;border-radius:10px;font:inherit;';
+ field.setAttribute('aria-label','Texto da lista para copiar manualmente');
+ el.appendChild(field);
+ field.focus({preventScroll:false});
+ field.select();
+ try{field.setSelectionRange(0,field.value.length);}catch{}
+ return true;
+}
+
+$('#downloadMemberRosterPdf')?.addEventListener('click',async event=>{
+ const button=event.currentTarget;
+ const feedback='#memberRosterExportFeedback';
+ const original=button.textContent;
+ button.disabled=true;
+ button.textContent='GERANDO PDF...';
+ try{
+  const response=await fetch('/api/admin/member-roster.pdf',{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||`Erro ${response.status} ao gerar o PDF.`);}
+  const blob=await response.blob();
+  const disposition=response.headers.get('content-disposition')||'';
+  const filename=(disposition.match(/filename="([^"]+)"/)||[])[1]||'star-park-relacao-membros.pdf';
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;link.download=filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  setFeedback(feedback,'PDF da relação completa gerado. Veja o download no seu aparelho.');
+  toast('PDF da relação baixado.');
+ }catch(error){
+  setFeedback(feedback,error.message||'Não foi possível gerar o PDF.',true);
+ }finally{
+  button.disabled=false;
+  button.textContent=original;
+ }
+});
 
 $('#copyMemberRoster')?.addEventListener('click',async event=>{
  const button=event.currentTarget;
@@ -947,21 +1021,26 @@ $('#copyMemberRoster')?.addEventListener('click',async event=>{
  const original=button.textContent;
  button.disabled=true;
  button.textContent='MONTANDO RELAÇÃO...';
+ let text='';
  try{
-  const result=await api('/api/admin/member-roster-export');
+  const resultPromise=api('/api/admin/member-roster-export');
+  const textPromise=resultPromise.then(result=>buildMemberRosterText(Array.isArray(result.items)?result.items:[],result.generatedAt));
+  const copyPromise=copyMemberRosterText(textPromise);
+  const result=await resultPromise;
   const items=Array.isArray(result.items)?result.items:[];
   const counts={
    ACTIVE:items.filter(item=>item.status==='ACTIVE').length,
    SUSPENDED:items.filter(item=>item.status==='SUSPENDED').length,
    LEFT:items.filter(item=>item.status==='LEFT').length
   };
-  const text=buildMemberRosterText(items,result.generatedAt);
-  await copyMemberRosterText(text);
-  if(summaryNode)summaryNode.textContent=`${items.length} registros • ${counts.ACTIVE} ativos • ${counts.SUSPENDED} suspensos • ${counts.LEFT} com participação encerrada`;
-  setFeedback(feedback,'Relação completa copiada. A lista inclui somente membros ativos, suspensos e com participação encerrada.');
+  text=await textPromise;
+  await copyPromise;
+  if(summaryNode)summaryNode.textContent=`${items.length} registros • ${counts.ACTIVE} ativos • ${counts.SUSPENDED} suspensos • ${counts.LEFT} com participação encerrada${result.hiddenCount?` • ${result.hiddenCount} oculto(s) fora da relação`:''}`;
+  setFeedback(feedback,`Relação completa copiada. A lista inclui somente membros ativos, suspensos e com participação encerrada.${result.withoutPhone?` Atenção: ${result.withoutPhone} registro(s) sem telefone cadastrado.` : ''}`);
   toast('Relação de membros copiada.');
  }catch(error){
-  setFeedback(feedback,error.message||'Não foi possível gerar a relação.',true);
+  if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
+  else setFeedback(feedback,error.message==='copy-failed'?'Não foi possível copiar automaticamente. Tente de novo.':(error.message||'Não foi possível gerar a relação.'),true);
  }finally{
   button.disabled=false;
   button.textContent=original;
@@ -1000,24 +1079,27 @@ function buildBrawlerAdminListText(members,exportItems,rosterList){
 }
 function buildBrawlerCandidateListText(members,rosterList){
  const {unavailable,available}=brawlerListParts(members,rosterList);
- return ['Brawlers indisponíveis:',...unavailable.map(entry=>`- ${entry.name}`),'','Brawlers disponíveis: '+available.join(', ')].join('\n');
+ return ['Brawlers disponíveis: '+available.join(', '),'','Brawlers indisponíveis: '+unavailable.map(entry=>entry.name).join(', ')].join('\n');
 }
 // 7.6.2 listas de Brawlers (fim)
 async function copyBrawlerList(kind,button){
  const original=button.textContent;
+ const feedback=kind==='admin'?'#adminListFeedback':'#brawlerListFeedback';
  button.disabled=true;button.textContent='MONTANDO LISTA...';
+ let text='';
  try{
-  let text;
-  if(kind==='admin'){
-   const result=await api('/api/admin/member-roster-export');
-   text=buildBrawlerAdminListText(admin.members,Array.isArray(result.items)?result.items:[],roster);
-  }else{
-   text=buildBrawlerCandidateListText(admin.members,roster);
-  }
-  await copyMemberRosterText(text);
-  setFeedback('#brawlerListFeedback',kind==='admin'?'Lista dos administradores copiada, com número, nickname e clube. Cole no grupo dos ADMs.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
+  const textPromise=kind==='admin'
+   ?api('/api/admin/member-roster-export').then(result=>buildBrawlerAdminListText(admin.members,Array.isArray(result.items)?result.items:[],roster))
+   :Promise.resolve(buildBrawlerCandidateListText(admin.members,roster));
+  const copyPromise=copyMemberRosterText(textPromise);
+  text=await textPromise;
+  await copyPromise;
+  setFeedback(feedback,kind==='admin'?'Lista dos administradores copiada, com número, nickname e clube. Cole no grupo dos ADMs.':'Lista do candidato copiada, só com os nomes dos Brawlers. Pode enviar para quem vai se candidatar.');
   toast('Lista copiada.');
- }catch(error){setFeedback('#brawlerListFeedback',error.message,true);}
+ }catch(error){
+  if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
+  else setFeedback(feedback,error.message==='copy-failed'?'Não foi possível copiar automaticamente. Tente de novo.':error.message,true);
+ }
  finally{button.disabled=false;button.textContent=original;}
 }
 $('#copyBrawlerAdminList')?.addEventListener('click',event=>copyBrawlerList('admin',event.currentTarget));
@@ -1575,7 +1657,7 @@ $('#openWhatsApp').addEventListener('click',()=>{const recipient=selectedRecipie
 $('#recordMessageSent').addEventListener('click',async()=>{const recipient=selectedRecipient();if(!recipient){setFeedback('#messageFeedback','Selecione um destinatário.',true);return;}if(!confirm('Você confirma que enviou esta mensagem manualmente pelo WhatsApp?'))return;const [kind,id]=($('#messageRecipient').value||'').split(':');try{await api('/api/admin/messages/log',{method:'POST',body:JSON.stringify({recipientType:kind,recipientId:id,state:'SENT_CONFIRMED_MANUALLY',template:$('#messageTemplate').value})});setFeedback('#messageFeedback','Envio manual registrado pela administração.');}catch(e){setFeedback('#messageFeedback',e.message,true);}});
 $('#adminSyncPlayers').addEventListener('click',async()=>{const b=$('#adminSyncPlayers');b.disabled=true;try{const r=await api('/api/admin/sync-players',{method:'POST',body:'{}'});setFeedback('#apiAdminFeedback',r.message||'Sincronização iniciada. Acompanhe o painel.');toast('Sincronização de jogadores iniciada.');}catch(e){setFeedback('#apiAdminFeedback',e.message,true);}finally{b.disabled=false;renderApiStatus();}});
 $('#adminSyncBrawlers').addEventListener('click',async()=>{const b=$('#adminSyncBrawlers');b.disabled=true;try{const r=await api('/api/admin/sync-brawlers',{method:'POST',body:'{}'});setFeedback('#apiAdminFeedback',`Catálogo atualizado: ${r.count} Brawlers.`);await loadPublic();await loadAdminData();}catch(e){setFeedback('#apiAdminFeedback',e.message,true);}finally{b.disabled=false;}});
-$('#refreshAll').addEventListener('click',async()=>{await loadPublic();if(auth.user&&currentArea==='member'&&userHasRole('MEMBER'))await loadMemberPortal();else if(auth.user&&currentArea==='admin'&&userHasRole('ADMIN'))await loadAdminData();toast('Dados atualizados.');});
+$('#refreshAll').addEventListener('click',async()=>{try{await loadPublic();if(auth.user&&currentArea==='member'&&userHasRole('MEMBER'))await loadMemberPortal();else if(auth.user&&currentArea==='admin'&&userHasRole('ADMIN'))await loadAdminData();toast('Dados atualizados.');}catch(error){toast(error.message||'Não foi possível atualizar agora.');}});
 let liveRefreshInProgress=false;
 async function refreshLiveData(){
  if(liveRefreshInProgress||document.visibilityState!=='visible')return;
@@ -1607,4 +1689,4 @@ function reportHumanActivity(){
 for(const eventName of ['pointerdown','keydown','touchstart','wheel'])window.addEventListener(eventName,reportHumanActivity,{passive:true});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reportHumanActivity();});
 if(document.visibilityState==='visible')reportHumanActivity();
-init();
+init().catch(error=>toast(error.message||'Não foi possível carregar o site. Atualize a página.'));

@@ -69,9 +69,9 @@ before(async () => {
     settings: { recruitmentOpen: true, showNickname: true, showTag: false, showEvolution: true, reservationHours: 72 },
   };
   await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
-  child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+  child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
   const health = await wait();
-  assert.equal(health.appVersion, '7.6.2');
+  assert.equal(health.appVersion, '7.6.3');
   const ownerLogin = await login('dona', 'SenhaDaDona!2026');
   assert.equal(ownerLogin.response.status, 200);
   assert.equal(ownerLogin.body.user.mustChangePassword, false);
@@ -123,13 +123,9 @@ test('7.6.2 formato exato das duas listas (telefone como cadastrado, clube, rese
   ].join('\n'));
   const candidateText = buildBrawlerCandidateListText(members, roster);
   assert.equal(candidateText, [
-    'Brawlers indisponíveis:',
-    '- Bibi',
-    '- Shade',
-    '- Gray',
-    '- Thunder Frogs',
-    '',
     'Brawlers disponíveis: Shelly, Nita',
+    '',
+    'Brawlers indisponíveis: Bibi, Shade, Gray, Thunder Frogs',
   ].join('\n'));
   assert.doesNotMatch(candidateText, /\+55|AnaNick|BetoNick|Clube/);
 });

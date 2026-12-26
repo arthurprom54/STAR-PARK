@@ -389,7 +389,7 @@ before(async () => {
   child = spawn(process.execPath, ['server.mjs'], {
     cwd: ROOT,
     env: {
-      ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData,
+      ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1',
       BRAWL_STARS_API_TOKEN: '', STAR_PARK_DISABLE_CATALOG_SYNC: '1',
       STAR_PARK_OWNER_USERNAME: 'owner-teste', STAR_PARK_OWNER_PASSWORD: 'senha-owner-teste',
       STAR_PARK_SESSION_SECRET: 'segredo-de-teste-journal',
@@ -409,7 +409,7 @@ after(async () => {
 
 test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.6.2');
+  assert.equal(health.appVersion, '7.6.3');
   const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
   assert.ok(serverSource.includes("'/journal-replay.js'"));
   assert.ok(serverSource.includes("'/journal-replay.css'"));
