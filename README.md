@@ -1,4 +1,14 @@
-# STAR PARK 7.6.4
+# STAR PARK 7.6.5
+
+## PDF bonito, com caracteres completos e todas as informações (7.6.5)
+
+- A relação completa em PDF foi refeita com a identidade da STAR PARK
+  (Lilita One + DM Sans, cores do site), capa com resumo e um cartão por
+  membro: Brawler, nickname, tag, telefone, faixa etária, clube da casa
+  (✅/❌ com nome), troféus, baseline, entrada, candidatura, conta e cargo.
+- Fontes Unicode embutidas (subconjuntos livres em `lib/fonts`, licenças em
+  `lib/fonts/LICENCAS.md`) e imagens dos emoji comuns: nomes decorados com
+  letras estilizadas, símbolos e emoji aparecem certos, sem sumir.
 
 ## PDF que baixa de verdade e cache sem misturar versão (7.6.4)
 

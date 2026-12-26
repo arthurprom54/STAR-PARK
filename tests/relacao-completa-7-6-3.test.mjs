@@ -66,7 +66,7 @@ before(async () => {
     stdio: 'ignore',
   });
   const health = await wait();
-  assert.equal(health.appVersion, '7.6.4');
+  assert.equal(health.appVersion, '7.6.5');
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
   assert.equal(login.status, 200);
   const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
@@ -124,13 +124,11 @@ test('7.6.3 relação completa em PDF para baixar (decisão da Zilene)', async (
   assert.match(r.headers.get('content-disposition') || '', /attachment; filename="star-park-relacao-membros-\d{4}-\d{2}-\d{2}\.pdf"/);
   const pdf = Buffer.from(await r.arrayBuffer());
   assert.equal(pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+  // 7.6.5: fontes Unicode embutidas; o conteúdo é conferido em
+  // tests/pdf-bonito-7-6-5.test.mjs (extração via ToUnicode).
   const text = pdf.toString('latin1');
-  assert.match(text, /STAR PARK/);
-  assert.match(text, /MEMBROS ATIVOS/);
-  assert.match(text, /MEMBROS SUSPENSOS/);
-  assert.match(text, /PARTICIPA/);
-  assert.match(text, /\+5511900000002/, 'telefone certo da candidatura ativa no PDF');
-  assert.match(text, /DOCUMENTO INTERNO/);
+  assert.match(text, /\/FontFile2/, 'fonte embutida');
+  assert.match(text, /STAR PARK - Relação oficial de membros/);
   assert.doesNotMatch(text, /Oculto Teste/, 'oculto fora do PDF');
   // Sem login não baixa (telefones protegidos).
   const anon = await fetch(`${base}/api/admin/member-roster.pdf`);
