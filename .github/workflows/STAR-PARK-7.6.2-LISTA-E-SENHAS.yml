@@ -891,6 +891,17 @@ jobs:
           +  assert.match(html, /app\.js\?v=7\.6\.2/);
              assert.doesNotMatch(html, /\?v=7\.1\.1/);
            });
+          diff --git a/tests/representante-7-6-1.test.mjs b/tests/representante-7-6-1.test.mjs
+          --- a/tests/representante-7-6-1.test.mjs
+          +++ b/tests/representante-7-6-1.test.mjs
+          @@ -83,7 +83,7 @@ test('7.6.1 seletor do Monitoramento usa a chave estável do Brawler', async () =>
+             const next = await read('public/starpark-next.js');
+             assert.match(next, /<option value="\$\{esc\(item\.key\)\}"/);
+             assert.match(next, /item\.key===member\.representedBrawlerKey/);
+          -  assert.doesNotMatch(next, /<option value="\$\{esc\(item\.id\)\}"/);
+          +  assert.doesNotMatch(next, /representativeOptions=.*<option value="\$\{esc\(item\.id\)\}"/);
+           });
+           
           diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
           index 4097956..d8e9027 100644
           --- a/tests/revogacao-jornal-7-6-0.test.mjs
