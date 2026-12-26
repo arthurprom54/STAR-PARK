@@ -54,7 +54,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           BASE="${{ github.event.repository.default_branch }}"
-          BRANCH="star-park-7-6-2-lista-e-senhas-${{ GITHUB_RUN_ID }}"
+          BRANCH="star-park-7-6-2-lista-e-senhas-$GITHUB_RUN_ID"
           git fetch origin "$BASE"
           git checkout -B "$BRANCH" "origin/$BASE"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
