@@ -134,8 +134,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.3';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.3';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.4';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.4';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
@@ -491,7 +491,28 @@
   async function init(){
     buildPages();insertHomeAndCandidatePanels();addGlobalSearch();addBrawlerManagementFilter();hookApplicationResponse();bindEvents();
     await loadSession();await loadPublicData();populateMemberEntryArt();
-    if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+    if('serviceWorker' in navigator){
+      // 7.6.4: updateViaCache 'none' faz o navegador buscar o sw.js sempre na
+      // rede (nunca do cache HTTP) e update() confere na hora se saiu versão
+      // nova. Se um service worker novo assumir uma página já controlada pela
+      // versão velha, recarrega uma única vez para a tela e o código virem da
+      // mesma versão — sem loop: na primeira instalação não recarrega.
+      const hadController=Boolean(navigator.serviceWorker.controller);
+      let reloadingForNewWorker=false;
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{
+        if(!hadController||reloadingForNewWorker)return;
+        reloadingForNewWorker=true;location.reload();
+      });
+      navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})
+        .then(registration=>{
+          registration.update();
+          // App aberto por dias no celular: ao voltar para a aba, confere de
+          // novo se saiu versão nova, sem esperar fechar e abrir o site.
+          document.addEventListener('visibilitychange',()=>{
+            if(document.visibilityState==='visible')registration.update().catch(()=>{});
+          });
+        }).catch(()=>{});
+    }
     const directProfile=new URLSearchParams(location.search).get('sp-profile');
     const duel=new URLSearchParams(location.search).get('sp-compare');
     if(directProfile)setTimeout(()=>openPlayer(directProfile),800);

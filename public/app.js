@@ -902,31 +902,6 @@ function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEED
 function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>${esc(tagLabel(a.playerTag))} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(genericStatusLabel(a.apiLookupStatus))} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(cleanDisplayName(a.clubAtApplication)||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
 $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
 $('#applicationList').addEventListener('click',async e=>{const row=e.target.closest('.application-row');if(!row)return;const btn=e.target.closest('button');if(!btn)return;try{if(btn.hasAttribute('data-archive-app')){if(!confirm('Ocultar e arquivar esta candidatura? O registro poderá ser restaurado na área de ocultos.'))return;await api(`/api/admin/applications/${row.dataset.id}/archive`,{method:'POST',body:'{}'});}else if(btn.hasAttribute('data-confirm-whatsapp')){if(!confirm('Confirma que este candidato entrou manualmente no grupo de WhatsApp? A ativação captura o baseline agora.'))return;await api(`/api/admin/applications/${row.dataset.id}/confirm-whatsapp`,{method:'POST',body:'{}'});}else{const reason=btn.dataset.appStatus==='REJECTED'?prompt('Informe o motivo da rejeição (interno):')||'Decisão administrativa':'Ação administrativa';await api(`/api/admin/applications/${row.dataset.id}/transition`,{method:'POST',body:JSON.stringify({status:btn.dataset.appStatus,reason})});}toast('Candidatura atualizada.');await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
-function buildMemberRosterText(items,generatedAt){
- const date=new Date(generatedAt);
- const stamp=Number.isNaN(date.getTime())?'Data não informada':new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(date);
- const groups=[
-  {status:'ACTIVE',title:'MEMBROS ATIVOS'},
-  {status:'SUSPENDED',title:'MEMBROS SUSPENSOS'},
-  {status:'LEFT',title:'PARTICIPAÇÃO ENCERRADA'}
- ];
- const lines=['STAR PARK','RELAÇÃO OFICIAL DE MEMBROS',`Gerada em: ${stamp}`,''];
- for(const group of groups){
-  const selected=items.filter(item=>item.status===group.status).slice().sort((a,b)=>String(a.displayName||'').localeCompare(String(b.displayName||''),'pt-BR'));
-  lines.push(`${group.title} (${selected.length})`);
-  if(!selected.length)lines.push('Nenhum membro nesta situação.');
-  selected.forEach((item,index)=>{
-   lines.push(`${String(index+1).padStart(2,'0')}. ${item.displayName||'Nome não informado'}`);
-   lines.push(`    Brawler: ${item.brawlerName||'Não informado'}`);
-   lines.push(`    Nickname Brawl Stars: ${item.gameNickname||'Ainda não sincronizado'}`);
-   lines.push(`    Telefone: ${item.phone||'Telefone não cadastrado'}`);
-  });
-  lines.push('');
- }
- lines.push('STAR PARK • DOCUMENTO INTERNO • CONFERÊNCIA DE MEMBROS');
- return lines.join('\n');
-}
-
 // 7.6.3: cópia robusta no celular. Antes a cópia só começava depois da
 // busca no servidor; no Android/Chrome o toque "vence" e o navegador recusa
 // copiar (erro em inglês na tela, nada copiado), sem tentar o método antigo.
@@ -985,66 +960,13 @@ function showCopyFallbackText(feedbackSelector,text){
  return true;
 }
 
-$('#downloadMemberRosterPdf')?.addEventListener('click',async event=>{
- const button=event.currentTarget;
- const feedback='#memberRosterExportFeedback';
- const original=button.textContent;
- button.disabled=true;
- button.textContent='GERANDO PDF...';
- try{
-  const response=await fetch('/api/admin/member-roster.pdf',{credentials:'same-origin',cache:'no-store'});
-  if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||`Erro ${response.status} ao gerar o PDF.`);}
-  const blob=await response.blob();
-  const disposition=response.headers.get('content-disposition')||'';
-  const filename=(disposition.match(/filename="([^"]+)"/)||[])[1]||'star-park-relacao-membros.pdf';
-  const url=URL.createObjectURL(blob);
-  const link=document.createElement('a');
-  link.href=url;link.download=filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),4000);
-  setFeedback(feedback,'PDF da relação completa gerado. Veja o download no seu aparelho.');
-  toast('PDF da relação baixado.');
- }catch(error){
-  setFeedback(feedback,error.message||'Não foi possível gerar o PDF.',true);
- }finally{
-  button.disabled=false;
-  button.textContent=original;
- }
-});
-
-$('#copyMemberRoster')?.addEventListener('click',async event=>{
- const button=event.currentTarget;
- const summaryNode=$('#memberRosterExportSummary');
- const feedback='#memberRosterExportFeedback';
- const original=button.textContent;
- button.disabled=true;
- button.textContent='MONTANDO RELAÇÃO...';
- let text='';
- try{
-  const resultPromise=api('/api/admin/member-roster-export');
-  const textPromise=resultPromise.then(result=>buildMemberRosterText(Array.isArray(result.items)?result.items:[],result.generatedAt));
-  const copyPromise=copyMemberRosterText(textPromise);
-  const result=await resultPromise;
-  const items=Array.isArray(result.items)?result.items:[];
-  const counts={
-   ACTIVE:items.filter(item=>item.status==='ACTIVE').length,
-   SUSPENDED:items.filter(item=>item.status==='SUSPENDED').length,
-   LEFT:items.filter(item=>item.status==='LEFT').length
-  };
-  text=await textPromise;
-  await copyPromise;
-  if(summaryNode)summaryNode.textContent=`${items.length} registros • ${counts.ACTIVE} ativos • ${counts.SUSPENDED} suspensos • ${counts.LEFT} com participação encerrada${result.hiddenCount?` • ${result.hiddenCount} oculto(s) fora da relação`:''}`;
-  setFeedback(feedback,`Relação completa copiada. A lista inclui somente membros ativos, suspensos e com participação encerrada.${result.withoutPhone?` Atenção: ${result.withoutPhone} registro(s) sem telefone cadastrado.` : ''}`);
-  toast('Relação de membros copiada.');
- }catch(error){
-  if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
-  else setFeedback(feedback,error.message==='copy-failed'?'Não foi possível copiar automaticamente. Tente de novo.':(error.message||'Não foi possível gerar a relação.'),true);
- }finally{
-  button.disabled=false;
-  button.textContent=original;
- }
+// 7.6.4: o PDF é um link direto (<a href download> no index.html). O download
+// acontece pela navegação do próprio navegador, sem fetch+blob nem handler
+// obrigatório — no Android isso baixa de verdade mesmo se algum JS falhar.
+// Este clique só mostra o aviso; ele NÃO pode impedir o download.
+$('#downloadMemberRosterPdf')?.addEventListener('click',()=>{
+ setFeedback('#memberRosterExportFeedback','Gerando o PDF da relação completa. Veja o download no seu aparelho.');
+ toast('Baixando o PDF da relação.');
 });
 
 // 7.6.2 listas de Brawlers (inicio)

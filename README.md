@@ -1,4 +1,9 @@
-# STAR PARK 7.6.3
+# STAR PARK 7.6.4
+
+## PDF que baixa de verdade e cache sem misturar versão (7.6.4)
+
+- **BAIXAR RELAÇÃO COMPLETA (PDF)** virou link direto de download: o navegador baixa o arquivo sozinho, sem depender de código na tela. O botão **COPIAR RELAÇÃO EM TEXTO** saiu; ficam o PDF e a **COPIAR LISTA (ADMINISTRADORES)**.
+- O cache do celular não mistura mais tela nova com código velho (era isso que fazia o PDF não baixar e a lista do candidato sair no formato antigo): os arquivos da tela buscam primeiro na rede, o cache antigo é apagado na troca de versão e arquivo sem número de versão nunca fica guardado por horas.
 
 ## Auditoria completa e lista dos administradores no lugar certo (7.6.3)
 
