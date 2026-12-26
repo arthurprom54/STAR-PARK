@@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.8';
+const APP_VERSION = '7.6.9';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -1881,6 +1881,91 @@ if(req.method==='POST'&&manageUser){
 
       if(req.method==='GET'&&url.pathname==='/api/admin/privacy'){requirePermission(user,'privacy.read');return sendJSON(res,200,{items:store.privacyRequests});}
       if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');const {journalIssues,...visibleSettings}=store.settings||{};return sendJSON(res,200,{settings:visibleSettings});}
+      const correctMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/correct$/);
+      if(req.method==='POST'&&correctMember){
+        // 7.6.9: página CORRIGIR do membro. Nome/nickname/representante vivem
+        // no membro; telefone/faixa etária/observação vivem na candidatura
+        // vinculada e só são editados nela. A tag continua no fluxo próprio
+        // (/player-tag), com confirmação pela API e sincronização (7.6.8).
+        checkCsrf(req);requirePermission(user,'members.write');
+        const body=await bodyJSON(req,6000);
+        const member=store.members.find(item=>item.id===correctMember[1]&&!item.hiddenAt&&item.status!=='LEFT');
+        if(!member)throw httpError(404,'Membro não encontrado.');
+        const has=key=>Object.prototype.hasOwnProperty.call(body,key)&&body[key]!==undefined&&body[key]!==null;
+        const linkedApplication=memberApplicationLinked(member,store.applications)
+          ? (store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>!item.archivedAt&&item.status==='ACTIVE'&&cleanTag(item.playerTag)===cleanTag(member.playerTag)))
+          : null;
+        const wantsApplicationData=has('phone')||has('ageRange')||has('motivation');
+        if(wantsApplicationData){
+          requirePermission(user,'applications.write');requirePermission(user,'applications.phone');
+          if(!linkedApplication){
+            const error=httpError(409,'Este membro ainda não tem candidatura vinculada. Regularize a candidatura primeiro para corrigir telefone, faixa etária e observação.');
+            error.code='CORRECTION_REQUIRES_LINKED_APPLICATION';throw error;
+          }
+        }
+        const displayName=has('displayName')?safeText(body.displayName,40):member.displayName;
+        if(!displayName)throw httpError(400,'Informe o nome de exibição.');
+        const gameNickname=has('gameNickname')?safeText(body.gameNickname,40):member.gameNickname;
+        if(has('gameNickname')&&!gameNickname)throw httpError(400,'Informe o nickname do jogo.');
+        let phone=linkedApplication?.phone||null;
+        if(has('phone')){
+          phone=normalizePhone(body.phone);
+          const digits=String(phone||'').replace(/\D/g,'');
+          const national=digits.startsWith('55')?digits.slice(2):'';
+          const ddd=Number(national.slice(0,2)),subscriber=national.slice(2);
+          if(!phone||national.length<10||national.length>11||ddd<11||ddd>99||(subscriber.length===9&&!subscriber.startsWith('9'))||(subscriber.length===8&&!/^[2-9]/.test(subscriber))){
+            throw httpError(400,'Telefone inválido. Informe DDD + número (com ou sem o 9 do celular).');
+          }
+        }
+        const ageRange=has('ageRange')?safeText(body.ageRange,8):linkedApplication?.ageRange;
+        if(has('ageRange')&&!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida. Escolha uma das opções da lista.');
+        const motivation=has('motivation')?safeText(body.motivation,500):linkedApplication?.motivation;
+        const brawler=has('brawlerId')&&String(body.brawlerId).trim()!==''?rosterEntry(body.brawlerId):rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
+        if(has('brawlerId')&&String(body.brawlerId).trim()!==''&&!brawler)throw httpError(400,'Brawler não encontrado no catálogo atual. Escolha um da lista.');
+        const changingBrawler=Boolean(brawler&&brawler.key!==member.representedBrawlerKey);
+        if(changingBrawler){
+          if(store.members.some(item=>item.id!==member.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'Este Brawler já representa outro membro ativo. Escolha um Brawler livre.');
+          if(store.applications.some(item=>item.id!==linkedApplication?.id&&activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'Este Brawler está reservado por uma candidatura. Escolha um Brawler livre.');
+        }
+        const maskPhone=value=>{const d=String(value||'').replace(/\D/g,'');return d?`••••${d.slice(-4)}`:'não informado';};
+        const changed=[];
+        await mutate(()=>{
+          const current=store.members.find(item=>item.id===member.id&&!item.hiddenAt&&item.status!=='LEFT');
+          if(!current)throw httpError(409,'O membro mudou durante a correção. Atualize a tela.');
+          const application=linkedApplication?store.applications.find(item=>item.id===linkedApplication.id):null;
+          if(wantsApplicationData&&!application)throw httpError(409,'A candidatura vinculada mudou durante a correção. Atualize a tela.');
+          if(changingBrawler){
+            if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi atribuído a outra pessoa durante a correção. Escolha outro.');
+            if(store.applications.some(item=>item.id!==application?.id&&activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi reservado durante a correção. Escolha outro.');
+          }
+          const record=(field,label,before,after,format=value=>value||'não informado')=>{
+            if(String(before??'')===String(after??''))return;
+            changed.push(field);
+            audit(user,`Correção de membro: ${label}`,`${current.displayName}: ${format(before)} → ${format(after)}`);
+          };
+          record('displayName','nome',current.displayName,displayName);
+          current.displayName=displayName;
+          record('gameNickname','nickname',current.gameNickname,gameNickname);
+          current.gameNickname=gameNickname;
+          if(changingBrawler){
+            record('representedBrawler','Brawler representante',current.representedBrawlerName,brawler.name);
+            current.representedBrawlerId=brawler.id;current.representedBrawlerKey=brawler.key;current.representedBrawlerName=brawler.name;
+            current.representativeUpdatedAt=nowISO();current.representativeUpdatedBy=user.id;
+          }
+          if(application){
+            if(!current.applicationId)current.applicationId=application.id;
+            application.displayName=displayName;
+            application.gameNickname=gameNickname;
+            if(changingBrawler){application.desiredBrawlerId=brawler.id;application.desiredBrawlerKey=brawler.key;application.desiredBrawlerName=brawler.name;}
+            if(has('phone')){record('phone','telefone',application.phone,phone,maskPhone);application.phone=phone;}
+            if(has('ageRange')){record('ageRange','faixa etária',application.ageRange,ageRange);application.ageRange=ageRange;}
+            if(has('motivation')){record('motivation','observação',application.motivation||'',motivation||'',value=>value?'preenchida':'vazia');application.motivation=motivation;}
+            application.updatedAt=nowISO();
+          }
+          current.updatedAt=nowISO();
+        });
+        return sendJSON(res,200,{ok:true,changed,message:changed.length?'Correções salvas.':'Nada mudou: os dados já estavam assim.'});
+      }
       const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
       if(req.method==='POST'&&regularizeMember){
         // 7.6.8: regularização inteligente. Se já existe candidatura da pessoa
