@@ -377,3 +377,18 @@ body.modal-open{overflow:hidden}
  .sp-owner-pending{padding:24px 24px 20px}
  .sp-owner-form{padding:22px}
 }
+
+/* 7.6.9 página CORRIGIR do membro: mesmo padrão aprovado da promoção (7.6.7) */
+.sp-correct-panel{border:4px solid var(--outline);border-radius:24px;overflow:hidden;background:var(--paper);box-shadow:0 8px 0 var(--outline)}
+.sp-correct-body{padding:18px 16px 20px;display:grid;gap:16px;background:linear-gradient(180deg,#fffdf7,#fff6df)}
+.sp-correct-back{justify-self:start;min-height:44px}
+.sp-correct-warning{border:3px solid #d8b453;border-radius:20px;background:#fff4d7;box-shadow:0 5px 0 #d8b453;padding:18px 16px;display:grid;gap:10px}
+.sp-correct-warning b{font:400 22px/1 'Lilita One','Fredoka',sans-serif;color:var(--ink)}
+.sp-correct-warning p{margin:0;font-size:13px;font-weight:700;color:#795d1b;line-height:1.5}
+.sp-correct-form{display:grid;gap:13px;border:3px solid var(--outline);border-radius:20px;background:#fff;box-shadow:0 5px 0 var(--outline);padding:18px 16px}
+.sp-correct-form label{display:grid;gap:6px;font-weight:900;font-size:11px;letter-spacing:.4px;color:var(--ink);text-transform:uppercase}
+.sp-correct-form input,.sp-correct-form select,.sp-correct-form textarea{width:100%;box-sizing:border-box;min-height:50px;border:2.5px solid var(--outline);border-radius:13px;background:#fff;font-weight:800;font-size:16px;color:var(--ink);padding:11px 13px;text-transform:none;letter-spacing:0;font-family:inherit}
+.sp-correct-form textarea{min-height:64px;resize:vertical}
+.sp-correct-form input:focus,.sp-correct-form select:focus,.sp-correct-form textarea:focus{outline:3px solid var(--pink);outline-offset:2px}
+.sp-correct-form input:disabled,.sp-correct-form select:disabled,.sp-correct-form textarea:disabled{background:#f1ead8;color:#8a7d5c}
+@media(min-width:760px){.sp-correct-body{padding:22px}.sp-correct-form{padding:22px}}

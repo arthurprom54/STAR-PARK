@@ -1,4 +1,10 @@
-# STAR PARK 7.6.8
+# STAR PARK 7.6.9
+
+## Botão CORRIGIR por membro (7.6.9)
+
+- Na Gestão de membros, o botão CORRIGIR (que substitui o antigo CORRIGIR TAG) abre a página do membro com tudo corrigível num lugar só: nome, nickname, telefone, faixa etária, Brawler representante, observação e tag.
+- Telefone e faixa etária são corrigidos na candidatura vinculada; sem vínculo, a página avisa e oferece regularizar.
+- Cada correção fica na auditoria (telefone mascarado). A correção de tag continua com confirmação pela API e sincroniza a candidatura.
 
 ## Vínculo membro-candidatura corrigido (7.6.8)
 
