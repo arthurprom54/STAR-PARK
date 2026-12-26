@@ -23,8 +23,8 @@ test('membro sem candidatura vinculada não pode solicitar conta',()=>{
   assert.equal(memberAccountEligible({...activeMember,applicationId:null},[approvedApplication]),false);
 });
 
-test('tag diferente da candidatura não libera conta',()=>{
-  assert.equal(memberAccountEligible({...activeMember,playerTag:'QRGPL'},[approvedApplication]),false);
+test('7.6.8: tag divergente por correção antiga não rompe o vínculo pelo applicationId',()=>{
+  assert.equal(memberAccountEligible({...activeMember,playerTag:'QRGPL'},[approvedApplication]),true);
 });
 
 test('candidatura rejeitada não libera conta mesmo com histórico anterior de aprovação',()=>{

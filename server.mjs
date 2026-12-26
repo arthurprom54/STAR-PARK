@@ -11,13 +11,13 @@ import { initializeFirestoreGateway, beforeFirestoreOperation, getFirestoreGatew
 import { IntelligentActivityManager } from './lib/activity-manager.mjs';
 import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
-import {applicationWasApproved, memberAccountEligible, accountRoles} from './lib/star-park-domain.mjs';
+import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.7';
+const APP_VERSION = '7.6.8';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -605,7 +605,7 @@ async function officialFetch(endpoint, options = {}) {
           headers: {
             Authorization: 'Bearer ' + API_TOKEN,
             Accept: 'application/json',
-            'User-Agent': 'StarPark/7.6.7 API-Resilience'
+            'User-Agent': 'StarPark/7.6.8 API-Resilience'
           },
           signal: AbortSignal.timeout(15000),
           cache: 'no-store'
@@ -1883,29 +1883,63 @@ if(req.method==='POST'&&manageUser){
       if(req.method==='GET'&&url.pathname==='/api/admin/settings'){requirePermission(user,'settings.write');const {journalIssues,...visibleSettings}=store.settings||{};return sendJSON(res,200,{settings:visibleSettings});}
       const regularizeMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/register-application$/);
       if(req.method==='POST'&&regularizeMember){
+        // 7.6.8: regularização inteligente. Se já existe candidatura da pessoa
+        // (applicationId, mesma tag, ou tag antiga do histórico de correções),
+        // vincula ESSA candidatura: sincroniza a tag dela para a atual do
+        // membro, preserva idade/telefone/nickname dela e registra
+        // aprovação/vínculo. Só cria candidatura nova quando não existe
+        // nenhuma — e aí exige idade/telefone/privacidade, sem inventar dado.
         checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
-        const body=await bodyJSON(req,4000),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
-        if(body.privacyAcknowledged!==true)throw httpError(400,'Confirme que os dados foram fornecidos pelo jogador e que ele foi informado sobre o uso dessas informações.');
-        if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Informe uma faixa etária válida: 12-14, 15-17, 18-24 ou 25+.');
-        if(!phone)throw httpError(400,'Informe um telefone válido com DDD e código do país ou um número brasileiro de 10 ou 11 dígitos.');
+        const body=await bodyJSON(req,4000);
         const member=store.members.find(item=>item.id===regularizeMember[1]&&item.status==='ACTIVE'&&!item.hiddenAt);
         if(!member)throw httpError(404,'Membro ativo não encontrado.');
-        if(memberAccountEligible(member,store.applications))throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
         const tag=cleanTag(member.playerTag),brawler=rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
         if(!tagIsValid(tag))throw httpError(400,'A tag atual do membro é inválida. Corrija a tag antes de regularizar a candidatura.');
-        if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
-        if(store.applications.some(item=>item.id!==member.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
-          throw httpError(409,'Já existe uma candidatura ativa para esta tag. Confira a fila de candidaturas antes de criar outra.');
+        const found=findLinkableApplication(member,store.applications,store.members);
+        if(found?.ambiguous)throw httpError(409,'Existe mais de uma candidatura possível para este membro. Confira a fila de candidaturas e vincule manualmente a correta.');
+        if(found?.application){
+          const existing=found.application;
+          const alreadyLinked=memberApplicationLinked(member,store.applications)&&cleanTag(existing.playerTag)===tag&&member.applicationId===existing.id;
+          if(alreadyLinked)throw httpError(409,'Este membro já possui uma candidatura aprovada e vinculada.');
+          const actor=safeText(user?.name,80)||'Administração STAR PARK';
+          await mutate(()=>{
+            const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
+            if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
+            if(cleanTag(current.playerTag)!==tag)throw httpError(409,'A tag do membro mudou durante a regularização. Atualize a tela.');
+            const again=findLinkableApplication(current,store.applications,store.members);
+            if(!again?.application||again.application.id!==existing.id)throw httpError(409,'A candidatura encontrada mudou durante a regularização. Atualize a tela.');
+            const application=again.application;
+            const oldApplicationTag=cleanTag(application.playerTag);
+            application.playerTag=tag;
+            application.status='ACTIVE';
+            application.updatedAt=nowISO();
+            application.reservationExpiresAt=null;
+            application.history=Array.isArray(application.history)?application.history:[];
+            if(!applicationWasApproved(application))application.history.push({status:'APPROVED',at:nowISO(),by:actor,reason:'Aprovação registrada na regularização do vínculo membro-candidatura (7.6.8).'});
+            application.history.push({status:'ACTIVE',at:nowISO(),by:actor,reason:`Candidatura vinculada ao membro existente na regularização (7.6.8)${oldApplicationTag!==tag?`; tag sincronizada de #${oldApplicationTag} para #${tag}`:''}.`});
+            current.applicationId=application.id;
+            current.applicationLinkedAt=nowISO();
+            current.applicationLinkedBy=user.id;
+            audit(user,'Candidatura existente vinculada a membro',`${current.displayName} • #${tag}${oldApplicationTag!==tag?` • tag da candidatura sincronizada de #${oldApplicationTag}`:''} • via ${again.via}`);
+          });
+          return sendJSON(res,200,{ok:true,applicationId:existing.id,status:'ACTIVE',linkedExisting:true,message:'Candidatura que já existia foi vinculada ao membro, com a tag sincronizada. Nenhuma duplicada foi criada.'});
         }
+        // Sem candidatura da pessoa: regularização cria uma nova e precisa dos
+        // dados reais. A tela chama primeiro sem dados; este código avisa o
+        // que falta para ela pedir idade/telefone à administração.
+        const ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
+        if(body.privacyAcknowledged!==true||!allowedAgeRanges.has(ageRange)||!phone){
+          const error=httpError(400,'Este membro ainda não tem candidatura. Para regularizar, informe a faixa etária e o telefone reais da pessoa e confirme que ela forneceu os dados.');
+          error.code='REGULARIZATION_DATA_REQUIRED';
+          throw error;
+        }
+        if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
         const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,phone,brawler},user);
         await mutate(()=>{
           const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
           if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
           if(cleanTag(current.playerTag)!==tag||String(current.representedBrawlerKey||current.representedBrawlerId)!==String(member.representedBrawlerKey||member.representedBrawlerId))throw httpError(409,'A tag ou o Brawler representante mudou durante a regularização. Atualize a tela.');
-          if(memberAccountEligible(current,store.applications))throw httpError(409,'A candidatura já foi regularizada por outra operação.');
-          if(store.applications.some(item=>item.id!==current.applicationId&&!item.archivedAt&&cleanTag(item.playerTag)===tag&&(activeStatuses.has(item.status)||item.status==='ACTIVE'))){
-            throw httpError(409,'Já existe uma candidatura ativa para esta tag. Atualize a lista.');
-          }
+          if(findLinkableApplication(current,store.applications,store.members)?.application)throw httpError(409,'Uma candidatura deste membro apareceu durante a regularização. Atualize a tela para vincular a existente.');
           store.applications.unshift(application);
           current.applicationId=application.id;
           current.applicationLinkedAt=nowISO();
@@ -1913,7 +1947,7 @@ if(req.method==='POST'&&manageUser){
           audit(user,'Candidatura administrativa vinculada a membro existente',`${current.displayName} • ${tag} • ${ageRange}`);
         });
         setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura regularizada:',fmtError(error))));
-        return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
+        return sendJSON(res,201,{ok:true,applicationId:application.id,status:application.status,linkedExisting:false,message:'Candidatura regularizada e vinculada. A solicitação de conta de membro já poderá reconhecer a tag aprovada.'});
       }
 
       if(req.method==='POST'&&url.pathname==='/api/admin/members'){
@@ -1985,7 +2019,7 @@ if(req.method==='POST'&&manageUser){
          const api=await fetchPlayer(tag,true);const player=api.player||{};const actualName=safeText(player.name,40);if(!actualName)throw httpError(404,'A API não encontrou um perfil válido para esta tag.');
          if(actualName.toLocaleLowerCase('pt-BR')!==expectedName.toLocaleLowerCase('pt-BR'))throw httpError(409,`Confirmação diferente do perfil encontrado. A API retornou: ${actualName}.`);
          const capturedAt=api.fetchedAt||nowISO();const trophies=validNumber(player.trophies)?Number(player.trophies):null;const battleRecords=extractBattleRecords(api.battlelog,tag,member.id);const newBrawlers=normalizeOwnedBrawlers(player.brawlers);
-         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}`);});
+         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
          playerCache.delete(tag);return sendJSON(res,200,{ok:true,playerTag:tag,gameNickname:actualName,currentTrophies:trophies,baselineStatus:trophies===null?'PENDING_CAPTURE':'CAPTURED'});
        }
       const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);
