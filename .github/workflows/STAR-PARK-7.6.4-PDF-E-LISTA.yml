@@ -1,0 +1,827 @@
+name: STAR PARK 7.6.4 — PDF que baixa de verdade e cache sem misturar versão (arquivo único)
+
+# Uma única execução sobre a 7.6.3, corrigindo o que a Zilene relatou em
+# 26/12/2026: no celular dela o BAIXAR RELAÇÃO COMPLETA (PDF) não baixava e a
+# lista do candidato saía no formato antigo. Causa confirmada: cache misturando
+# tela nova com código velho (index novo + app.js antigo guardado no aparelho,
+# service worker cache-first com ignoreSearch e asset sem versão guardado 1h).
+# 1) COPIAR RELAÇÃO EM TEXTO removido. O PDF vira link direto de download
+#    (<a href download>), sem depender de fetch+blob nem de handler na tela.
+# 2) Cache nunca mais mistura versão: service worker network-first (rede
+#    primeiro, cache só offline), sem ignoreSearch, instalação furando o cache
+#    HTTP velho, registro com updateViaCache 'none' + update() e recarregamento
+#    único quando a versão nova assume; servidor entrega asset sem ?v= como
+#    no-cache (versionado continua immutable).
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos: aprovação separada da Zilene.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.6.4 em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_PDF_E_LISTA_7_6_4"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-6-4-pdf-e-lista
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.6.4, testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_PDF_E_LISTA_7_6_4' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-6-4-pdf-e-lista-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.6.4 de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.6.3':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.6.3, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-6-4-pdf-e-lista.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index 6afc1dd..a1783b8 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,4 +1,9 @@
+          -# STAR PARK 7.6.3
+          +# STAR PARK 7.6.4
+          +
+          +## PDF que baixa de verdade e cache sem misturar versão (7.6.4)
+          +
+          +- **BAIXAR RELAÇÃO COMPLETA (PDF)** virou link direto de download: o navegador baixa o arquivo sozinho, sem depender de código na tela. O botão **COPIAR RELAÇÃO EM TEXTO** saiu; ficam o PDF e a **COPIAR LISTA (ADMINISTRADORES)**.
+          +- O cache do celular não mistura mais tela nova com código velho (era isso que fazia o PDF não baixar e a lista do candidato sair no formato antigo): os arquivos da tela buscam primeiro na rede, o cache antigo é apagado na troca de versão e arquivo sem número de versão nunca fica guardado por horas.
+           
+           ## Auditoria completa e lista dos administradores no lugar certo (7.6.3)
+           
+          diff --git a/package.json b/package.json
+          index cf9c909..3b7df1f 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.6.3",
+          +  "version": "7.6.4",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index aaccd03..f2aa81c 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -902,31 +902,6 @@ function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEED
+           function renderApplications(){const term=($('#applicationSearch')?.value||'').toLowerCase();const filter=$('#applicationStatusFilter')?.value||'all';const list=admin.applications.filter(a=>(filter==='all'||a.status===filter)&&`${a.displayName} ${a.gameNickname} ${a.playerTag}`.toLowerCase().includes(term));$('#applicationList').innerHTML=list.length?list.map(a=>{let actions='';if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button>';const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;const avatar=representativeImage?`<img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';return `<article class="admin-row application-row" data-id="${esc(a.id)}"><span class="player-avatar application-avatar">${avatar}</span><div class="admin-row-main"><b>${esc(a.displayName)} · ${esc(a.gameNickname)}</b><small>${esc(tagLabel(a.playerTag))} · ${esc(a.desiredBrawlerName)} · ${esc(a.ageRange)} · ${dateTime(a.submittedAt)}</small>${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}<small>API: ${esc(genericStatusLabel(a.apiLookupStatus))} · Troféus: ${fmt(a.trophiesAtApplication)} · Clube: ${esc(cleanDisplayName(a.clubAtApplication)||'Não informado')}${a.phone?` · Contato: ${esc(a.phone)}`:''}</small>${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}<span class="status-tag ${a.status==='ACTIVE'?'good':a.status==='REJECTED'?'warn':''}">${statusLabel(a.status)}</span></div><div class="admin-row-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div></article>`;}).join(''):'<div class="empty-box"><span>▣</span><b>Nenhuma candidatura nesta lista.</b><p>Novas inscrições públicas serão exibidas aqui.</p></div>';}
+           $('#applicationSearch').addEventListener('input',renderApplications);$('#applicationStatusFilter').addEventListener('change',renderApplications);
+           $('#applicationList').addEventListener('click',async e=>{const row=e.target.closest('.application-row');if(!row)return;const btn=e.target.closest('button');if(!btn)return;try{if(btn.hasAttribute('data-archive-app')){if(!confirm('Ocultar e arquivar esta candidatura? O registro poderá ser restaurado na área de ocultos.'))return;await api(`/api/admin/applications/${row.dataset.id}/archive`,{method:'POST',body:'{}'});}else if(btn.hasAttribute('data-confirm-whatsapp')){if(!confirm('Confirma que este candidato entrou manualmente no grupo de WhatsApp? A ativação captura o baseline agora.'))return;await api(`/api/admin/applications/${row.dataset.id}/confirm-whatsapp`,{method:'POST',body:'{}'});}else{const reason=btn.dataset.appStatus==='REJECTED'?prompt('Informe o motivo da rejeição (interno):')||'Decisão administrativa':'Ação administrativa';await api(`/api/admin/applications/${row.dataset.id}/transition`,{method:'POST',body:JSON.stringify({status:btn.dataset.appStatus,reason})});}toast('Candidatura atualizada.');await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
+          -function buildMemberRosterText(items,generatedAt){
+          - const date=new Date(generatedAt);
+          - const stamp=Number.isNaN(date.getTime())?'Data não informada':new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(date);
+          - const groups=[
+          -  {status:'ACTIVE',title:'MEMBROS ATIVOS'},
+          -  {status:'SUSPENDED',title:'MEMBROS SUSPENSOS'},
+          -  {status:'LEFT',title:'PARTICIPAÇÃO ENCERRADA'}
+          - ];
+          - const lines=['STAR PARK','RELAÇÃO OFICIAL DE MEMBROS',`Gerada em: ${stamp}`,''];
+          - for(const group of groups){
+          -  const selected=items.filter(item=>item.status===group.status).slice().sort((a,b)=>String(a.displayName||'').localeCompare(String(b.displayName||''),'pt-BR'));
+          -  lines.push(`${group.title} (${selected.length})`);
+          -  if(!selected.length)lines.push('Nenhum membro nesta situação.');
+          -  selected.forEach((item,index)=>{
+          -   lines.push(`${String(index+1).padStart(2,'0')}. ${item.displayName||'Nome não informado'}`);
+          -   lines.push(`    Brawler: ${item.brawlerName||'Não informado'}`);
+          -   lines.push(`    Nickname Brawl Stars: ${item.gameNickname||'Ainda não sincronizado'}`);
+          -   lines.push(`    Telefone: ${item.phone||'Telefone não cadastrado'}`);
+          -  });
+          -  lines.push('');
+          - }
+          - lines.push('STAR PARK • DOCUMENTO INTERNO • CONFERÊNCIA DE MEMBROS');
+          - return lines.join('\n');
+          -}
+          -
+           // 7.6.3: cópia robusta no celular. Antes a cópia só começava depois da
+           // busca no servidor; no Android/Chrome o toque "vence" e o navegador recusa
+           // copiar (erro em inglês na tela, nada copiado), sem tentar o método antigo.
+          @@ -985,66 +960,13 @@ function showCopyFallbackText(feedbackSelector,text){
+            return true;
+           }
+           
+          -$('#downloadMemberRosterPdf')?.addEventListener('click',async event=>{
+          - const button=event.currentTarget;
+          - const feedback='#memberRosterExportFeedback';
+          - const original=button.textContent;
+          - button.disabled=true;
+          - button.textContent='GERANDO PDF...';
+          - try{
+          -  const response=await fetch('/api/admin/member-roster.pdf',{credentials:'same-origin',cache:'no-store'});
+          -  if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||`Erro ${response.status} ao gerar o PDF.`);}
+          -  const blob=await response.blob();
+          -  const disposition=response.headers.get('content-disposition')||'';
+          -  const filename=(disposition.match(/filename="([^"]+)"/)||[])[1]||'star-park-relacao-membros.pdf';
+          -  const url=URL.createObjectURL(blob);
+          -  const link=document.createElement('a');
+          -  link.href=url;link.download=filename;
+          -  document.body.appendChild(link);
+          -  link.click();
+          -  link.remove();
+          -  setTimeout(()=>URL.revokeObjectURL(url),4000);
+          -  setFeedback(feedback,'PDF da relação completa gerado. Veja o download no seu aparelho.');
+          -  toast('PDF da relação baixado.');
+          - }catch(error){
+          -  setFeedback(feedback,error.message||'Não foi possível gerar o PDF.',true);
+          - }finally{
+          -  button.disabled=false;
+          -  button.textContent=original;
+          - }
+          -});
+          -
+          -$('#copyMemberRoster')?.addEventListener('click',async event=>{
+          - const button=event.currentTarget;
+          - const summaryNode=$('#memberRosterExportSummary');
+          - const feedback='#memberRosterExportFeedback';
+          - const original=button.textContent;
+          - button.disabled=true;
+          - button.textContent='MONTANDO RELAÇÃO...';
+          - let text='';
+          - try{
+          -  const resultPromise=api('/api/admin/member-roster-export');
+          -  const textPromise=resultPromise.then(result=>buildMemberRosterText(Array.isArray(result.items)?result.items:[],result.generatedAt));
+          -  const copyPromise=copyMemberRosterText(textPromise);
+          -  const result=await resultPromise;
+          -  const items=Array.isArray(result.items)?result.items:[];
+          -  const counts={
+          -   ACTIVE:items.filter(item=>item.status==='ACTIVE').length,
+          -   SUSPENDED:items.filter(item=>item.status==='SUSPENDED').length,
+          -   LEFT:items.filter(item=>item.status==='LEFT').length
+          -  };
+          -  text=await textPromise;
+          -  await copyPromise;
+          -  if(summaryNode)summaryNode.textContent=`${items.length} registros • ${counts.ACTIVE} ativos • ${counts.SUSPENDED} suspensos • ${counts.LEFT} com participação encerrada${result.hiddenCount?` • ${result.hiddenCount} oculto(s) fora da relação`:''}`;
+          -  setFeedback(feedback,`Relação completa copiada. A lista inclui somente membros ativos, suspensos e com participação encerrada.${result.withoutPhone?` Atenção: ${result.withoutPhone} registro(s) sem telefone cadastrado.` : ''}`);
+          -  toast('Relação de membros copiada.');
+          - }catch(error){
+          -  if(text&&showCopyFallbackText(feedback,text))toast('Copie o texto na caixa abaixo.');
+          -  else setFeedback(feedback,error.message==='copy-failed'?'Não foi possível copiar automaticamente. Tente de novo.':(error.message||'Não foi possível gerar a relação.'),true);
+          - }finally{
+          -  button.disabled=false;
+          -  button.textContent=original;
+          - }
+          +// 7.6.4: o PDF é um link direto (<a href download> no index.html). O download
+          +// acontece pela navegação do próprio navegador, sem fetch+blob nem handler
+          +// obrigatório — no Android isso baixa de verdade mesmo se algum JS falhar.
+          +// Este clique só mostra o aviso; ele NÃO pode impedir o download.
+          +$('#downloadMemberRosterPdf')?.addEventListener('click',()=>{
+          + setFeedback('#memberRosterExportFeedback','Gerando o PDF da relação completa. Veja o download no seu aparelho.');
+          + toast('Baixando o PDF da relação.');
+           });
+           
+           // 7.6.2 listas de Brawlers (inicio)
+          diff --git a/public/index.html b/public/index.html
+          index 23f8a9e..2d23f6c 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.6.3">
+          -  <link rel="stylesheet" href="styles.css?v=7.6.3"><link rel="stylesheet" href="starpark-next.css?v=7.6.3">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.6.3">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.6.3">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.6.4">
+          +  <link rel="stylesheet" href="styles.css?v=7.6.4"><link rel="stylesheet" href="starpark-next.css?v=7.6.4">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.6.4">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.6.4">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -146,13 +146,12 @@
+               <h3>Relação oficial de membros</h3>
+               <p>Baixe a relação completa em PDF, com ativos, suspensos e participação encerrada. Os telefones vêm das candidaturas vinculadas; dados ausentes são identificados. A lista dos administradores vai numerada, com número de telefone, nickname e Clube ✅/❌, para colar no grupo dos ADMs.</p>
+             </div>
+          -  <button class="btn btn-yellow sp-roster-export-button" id="downloadMemberRosterPdf" type="button">
+          +  <a class="btn btn-yellow sp-roster-export-button" id="downloadMemberRosterPdf" href="/api/admin/member-roster.pdf" download>
+               <span aria-hidden="true">▤</span> BAIXAR RELAÇÃO COMPLETA (PDF)
+          -  </button>
+          -  <button class="btn btn-outline sp-roster-export-button" id="copyMemberRoster" type="button">COPIAR RELAÇÃO EM TEXTO</button>
+          +  </a>
+             <button class="btn btn-outline sp-roster-export-button" id="copyBrawlerAdminList" type="button">COPIAR LISTA (ADMINISTRADORES)</button>
+             <div class="form-feedback" id="adminListFeedback" role="status"></div>
+          -  <div class="sp-roster-export-summary" id="memberRosterExportSummary" aria-live="polite">A relação é gerada atualizada no momento em que você baixar ou copiar.</div>
+          +  <div class="sp-roster-export-summary" id="memberRosterExportSummary" aria-live="polite">A relação é gerada atualizada no momento em que você baixar.</div>
+             <div class="form-feedback" id="memberRosterExportFeedback" role="status"></div>
+           </div>
+           <div id="starparkAwaitingWhatsapp" class="game-panel sp-awaiting-panel"><div class="panel-head"><div><span class="kicker">ETAPA DE INGRESSO</span><h3>Aguardando confirmação do WhatsApp</h3></div><span class="count-bubble" id="spAwaitingCount">0</span></div><div id="spAwaitingList" class="admin-list"></div></div><div class="admin-split"><form id="adminMemberForm" class="form-card"><div class="form-card-head"><div><span class="kicker">CANDIDATURA REGISTRADA PELA EQUIPE</span><h3>Adicionar membro à House</h3></div></div><p class="form-caption">Este cadastro também cria uma candidatura vinculada, com aprovação administrativa registrada. Assim, a criação posterior da conta de membro reconhece a tag aprovada.</p><div class="form-grid"><label>Nome de exibição *<input name="displayName" required maxlength="40" autocomplete="nickname"></label><label>Tag do jogador *<input name="playerTag" required placeholder="#ABC123" maxlength="16" autocapitalize="characters"></label><label>Faixa etária *<select name="ageRange" required><option value="">Selecione</option><option value="12-14">12 a 14 anos</option><option value="15-17">15 a 17 anos</option><option value="18-24">18 a 24 anos</option><option value="25+">25 anos ou mais</option></select></label><label>Telefone de contato *<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" placeholder="(11) 91234-5678"></label><label class="full-field">Brawler representante *<select name="brawlerId" id="adminBrawlerSelect" required></select></label><label class="full-field">Observação da candidatura <span>(opcional)</span><textarea name="motivation" rows="2" maxlength="500" placeholder="Informação complementar fornecida pelo jogador"></textarea></label></div><label class="check-row"><input type="checkbox" name="privacyAcknowledged" required><span>Confirmo que o jogador forneceu esses dados e foi informado sobre o uso das informações.</span></label><label class="check-row"><input type="checkbox" name="whatsappConfirmed" required><span>Confirmo que este jogador já entrou manualmente no grupo de WhatsApp.</span></label><button class="btn btn-yellow btn-block" type="submit">REGISTRAR CANDIDATURA E MEMBRO <b>↗</b></button><div class="form-feedback" id="memberCreateFeedback"></div><p class="form-caption">O registro é salvo sem aguardar a API externa. O baseline e as estatísticas serão capturados pela rotina normal de sincronização.</p></form><div class="game-panel"><div class="panel-head"><div><span class="kicker">MEMBROS ATIVOS</span><h3>Roster da House</h3></div><span class="count-bubble" id="rosterCount">0</span></div><div id="adminMemberList" class="admin-list compact-list"></div><details class="sp-hidden-archive" id="spHiddenArchive"><summary>Ocultos e arquivados <span>Ver registros, restaurar ou excluir permanentemente</span></summary><div id="spHiddenArchiveContent" class="admin-list compact-list"></div></details></div></div></section>
+          @@ -164,7 +163,7 @@
+                 <section class="page" id="page-admin-team"><div class="page-intro"><div><span class="kicker">CONTROLE DE ACESSO</span><h1>Equipe & <em>permissões.</em></h1><p>Princípio do menor privilégio. Contas de equipe são criadas pelo OWNER.</p></div></div><div class="admin-split"><form id="staffForm" class="form-card"><span class="kicker">CONVIDAR USUÁRIO</span><h3>Criar acesso</h3><label>Nome *<input name="name" required maxlength="60"></label><label>Nome de usuário *<input name="username" required minlength="3" maxlength="24" autocomplete="username"></label><label>Senha *<input name="password" type="password" required minlength="6" maxlength="128" autocomplete="new-password"></label><label>Papel<select name="role" id="staffRole"><option value="MEMBER">Membro</option><option value="ADMIN">Administrador</option></select></label><label id="staffMemberLink">Vincular ao membro (opcional para ADMIN; obrigatório para MEMBER)<select name="memberId" id="staffMemberSelect"><option value="">Selecione um membro ativo</option></select></label><button class="btn btn-yellow btn-block" type="submit">CRIAR CONTA</button><div id="staffFeedback" class="form-feedback"></div><p class="form-caption">O OWNER é a única função que pode administrar outros administradores e permissões críticas. Senhas nunca são exibidas após a criação.</p></form><div id="staffList" class="admin-list"></div></div><div class="game-panel sp-password-panel" id="passwordAccountsPanel" style="display:none"><div class="panel-head"><div><span class="kicker">SOMENTE A CONTA DONA</span><h3>Senhas das contas</h3></div></div><p class="form-caption">Gere uma senha temporária fácil de ditar para um membro ou administrador que perdeu a senha. A senha atual da pessoa para de funcionar na hora; ela entra com a temporária e o site pede para trocar por uma nova. A conta dona não aparece aqui.</p><div id="temporaryPasswordResult" class="sp-temp-result" hidden></div><div id="passwordAccountList" class="admin-list"></div></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.3</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.4</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -192,8 +191,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.6.3" defer></script>
+          -<script src="starpark-next.js?v=7.6.3" defer></script>
+          -<script src="/starpark-7.js?v=7.6.3" defer></script>
+          -<script src="/replay-7-2.js?v=7.6.3" defer></script>
+          +<script src="app.js?v=7.6.4" defer></script>
+          +<script src="starpark-next.js?v=7.6.4" defer></script>
+          +<script src="/starpark-7.js?v=7.6.4" defer></script>
+          +<script src="/replay-7-2.js?v=7.6.4" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index f962150..9a856be 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -134,8 +134,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.3';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.3';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.4';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.4';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          @@ -491,7 +491,28 @@
+             async function init(){
+               buildPages();insertHomeAndCandidatePanels();addGlobalSearch();addBrawlerManagementFilter();hookApplicationResponse();bindEvents();
+               await loadSession();await loadPublicData();populateMemberEntryArt();
+          -    if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+          +    if('serviceWorker' in navigator){
+          +      // 7.6.4: updateViaCache 'none' faz o navegador buscar o sw.js sempre na
+          +      // rede (nunca do cache HTTP) e update() confere na hora se saiu versão
+          +      // nova. Se um service worker novo assumir uma página já controlada pela
+          +      // versão velha, recarrega uma única vez para a tela e o código virem da
+          +      // mesma versão — sem loop: na primeira instalação não recarrega.
+          +      const hadController=Boolean(navigator.serviceWorker.controller);
+          +      let reloadingForNewWorker=false;
+          +      navigator.serviceWorker.addEventListener('controllerchange',()=>{
+          +        if(!hadController||reloadingForNewWorker)return;
+          +        reloadingForNewWorker=true;location.reload();
+          +      });
+          +      navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})
+          +        .then(registration=>{
+          +          registration.update();
+          +          // App aberto por dias no celular: ao voltar para a aba, confere de
+          +          // novo se saiu versão nova, sem esperar fechar e abrir o site.
+          +          document.addEventListener('visibilitychange',()=>{
+          +            if(document.visibilityState==='visible')registration.update().catch(()=>{});
+          +          });
+          +        }).catch(()=>{});
+          +    }
+               const directProfile=new URLSearchParams(location.search).get('sp-profile');
+               const duel=new URLSearchParams(location.search).get('sp-compare');
+               if(directProfile)setTimeout(()=>openPlayer(directProfile),800);
+          diff --git a/public/styles.css b/public/styles.css
+          index c3f8c16..f562a52 100644
+          --- a/public/styles.css
+          +++ b/public/styles.css
+          @@ -200,7 +200,7 @@ body.modal-open{overflow:hidden}
+           .sp-roster-export-copy .kicker{color:#a4771f}
+           .sp-roster-export-copy h3{margin:4px 0 5px;color:#173451;font:700 17px 'Fredoka',sans-serif}
+           .sp-roster-export-copy p{max-width:720px;margin:0;color:#71879a;font-size:9px;line-height:1.55}
+          -.sp-roster-export-button{grid-column:2;grid-row:1/3;min-height:44px;white-space:nowrap}
+          +.sp-roster-export-button{grid-column:2;min-height:44px;white-space:nowrap}
+           .sp-roster-export-button:disabled{opacity:.65;cursor:wait}
+           .sp-roster-export-summary{grid-column:1;color:#71879a;font-size:8px;font-weight:800;letter-spacing:.2px}
+           .sp-roster-export-panel .form-feedback{grid-column:1/-1;margin:0}
+          diff --git a/public/sw.js b/public/sw.js
+          index 4aa0745..c7f917e 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -1,14 +1,52 @@
+          -
+          -const CACHE='star-park-public-shell-7.6.3';
+          +// 7.6.4 — nunca misturar tela nova com código velho.
+          +// Antes era cache-first: o index.html novo (sem cache) abria com o app.js
+          +// velho guardado no aparelho, então o botão do PDF não tinha ação e a lista
+          +// do candidato saía no formato antigo. Agora é network-first: busca na rede
+          +// (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+          +// Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          +const CACHE='star-park-public-shell-7.6.4';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+          -self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>Promise.allSettled(STATIC.map(item=>cache.add(item)))).then(()=>self.skipWaiting())));
+          -self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('star-park-public-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
+          +self.addEventListener('install',event=>event.waitUntil(
+          +  caches.open(CACHE)
+          +    // cache:'reload' fura o cache HTTP velho do aparelho: a cópia guardada na
+          +    // instalação já nasce da versão nova, nunca da anterior.
+          +    .then(cache=>Promise.allSettled(STATIC.map(item=>fetch(item,{cache:'reload'}).then(response=>{
+          +      if(response.ok)return cache.put(item,response);
+          +      return undefined;
+          +    }))))
+          +    .then(()=>self.skipWaiting())
+          +));
+          +self.addEventListener('activate',event=>event.waitUntil(
+          +  caches.keys()
+          +    .then(keys=>Promise.all(keys.filter(key=>key.startsWith('star-park-public-shell-')&&key!==CACHE).map(key=>caches.delete(key))))
+          +    .then(()=>self.clients.claim())
+          +));
+           self.addEventListener('fetch',event=>{
+             const request=event.request,url=new URL(request.url);
+          +  // API (inclui o download do PDF) nunca passa pelo cache.
+             if(request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/api/')||url.pathname.includes('/admin')||url.pathname.includes('/member'))return;
+          -  const journalAsset=['/journal-replay.js','/journal-replay.css'].includes(url.pathname);if(!STATIC.includes(url.pathname)&&!journalAsset)return;
+          -  event.respondWith(caches.match(request,{ignoreSearch:true}).then(cached=>cached||fetch(request).then(response=>{
+          -    if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(request,copy));}
+          -    return response;
+          -  }).catch(()=>request.mode==='navigate'?caches.match('/index.html'):Response.error())));
+          +  const journalAsset=['/journal-replay.js','/journal-replay.css'].includes(url.pathname);
+          +  if(!STATIC.includes(url.pathname)&&!journalAsset)return;
+          +  event.respondWith((async()=>{
+          +    try{
+          +      // Network-first revalidando (no-cache): se o servidor disser que mudou,
+          +      // vem o arquivo novo; o cache HTTP velho nunca entrega código antigo.
+          +      let networkRequest=request;
+          +      try{networkRequest=new Request(request,{cache:'no-cache'});}catch{/* navegação: usa o pedido original */}
+          +      const response=await fetch(networkRequest);
+          +      if(response.ok){
+          +        const copy=response.clone();
+          +        caches.open(CACHE).then(cache=>cache.put(request,copy)).catch(()=>{});
+          +      }
+          +      return response;
+          +    }catch{
+          +      const cached=await caches.match(request,{ignoreVary:true});
+          +      if(cached)return cached;
+          +      if(request.mode==='navigate'){
+          +        const shell=await caches.match('/index.html',{ignoreVary:true});
+          +        if(shell)return shell;
+          +      }
+          +      return Response.error();
+          +    }
+          +  })());
+           });
+          diff --git a/server.mjs b/server.mjs
+          index 3d582b6..8be37e5 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.6.3';
+          +const APP_VERSION = '7.6.4';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -602,7 +602,7 @@ async function officialFetch(endpoint, options = {}) {
+                     headers: {
+                       Authorization: 'Bearer ' + API_TOKEN,
+                       Accept: 'application/json',
+          -            'User-Agent': 'StarPark/7.6.3 API-Resilience'
+          +            'User-Agent': 'StarPark/7.6.4 API-Resilience'
+                     },
+                     signal: AbortSignal.timeout(15000),
+                     cache: 'no-store'
+          @@ -810,7 +810,10 @@ const staticAssetCache=new Map();
+           function acceptedEncoding(req){const parts=String(req?.headers?.['accept-encoding']||'').toLowerCase().split(',').map(x=>x.trim());const ok=name=>parts.some(x=>{const [n,...params]=x.split(';').map(y=>y.trim());return n===name&&!params.some(y=>/^q=0(\.0+)?$/.test(y));});if(ok('br'))return 'br';if(ok('gzip'))return 'gzip';return null;}
+           function compressBody(body,encoding,quality){if(!encoding)return body;return encoding==='br'?zlib.brotliCompressSync(body,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:quality}}):zlib.gzipSync(body,{level:Math.min(9,quality)});}
+           function sendJSON(res,status,data){let body=Buffer.from(JSON.stringify(data));const encoding=body.length>=1024?acceptedEncoding(res.req):null;const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'};if(encoding){body=compressBody(body,encoding,5);headers['Content-Encoding']=encoding;}headers['Content-Length']=body.length;res.writeHead(status,headers);res.end(res.req?.method==='HEAD'?undefined:body);}
+          -async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const stat=await fs.stat(file);const ext=path.extname(file);const encoding=COMPRESSIBLE_TYPES.has(ext)?acceptedEncoding(req):null;const cacheKey=`${file}:${stat.mtimeMs}:${stat.size}:${encoding||'identity'}`;let cached=staticAssetCache.get(cacheKey);if(!cached){const raw=await fs.readFile(file);const body=encoding?compressBody(raw,encoding,11):raw;cached={body,etag:'"'+crypto.createHash('sha256').update(body).digest('hex').slice(0,24)+'"'};staticAssetCache.set(cacheKey,cached);if(staticAssetCache.size>80)staticAssetCache.delete(staticAssetCache.keys().next().value);}const versioned=url.searchParams.get('v')===APP_VERSION;const cacheControl=(requested==='/index.html'||requested==='/sw.js')?'no-cache':versioned?'public, max-age=31536000, immutable':'public, max-age=3600, stale-while-revalidate=86400';const headers={'Content-Type':MIME[ext]||'application/octet-stream','Cache-Control':cacheControl,'ETag':cached.etag,'Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"};if(encoding)headers['Content-Encoding']=encoding;if(req.headers['if-none-match']===cached.etag){res.writeHead(304,headers);return res.end();}headers['Content-Length']=cached.body.length;res.writeHead(200,headers);res.end(req.method==='HEAD'?undefined:cached.body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+          +// 7.6.4: asset sem ?v= da versão atual é sempre no-cache (revalida com ETag).
+          +// Antes ele ficava 1h em cache + stale-while-revalidate e o celular misturava
+          +// index novo com app.js velho. Só o asset versionado (?v=versão) é immutable.
+          +async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const stat=await fs.stat(file);const ext=path.extname(file);const encoding=COMPRESSIBLE_TYPES.has(ext)?acceptedEncoding(req):null;const cacheKey=`${file}:${stat.mtimeMs}:${stat.size}:${encoding||'identity'}`;let cached=staticAssetCache.get(cacheKey);if(!cached){const raw=await fs.readFile(file);const body=encoding?compressBody(raw,encoding,11):raw;cached={body,etag:'"'+crypto.createHash('sha256').update(body).digest('hex').slice(0,24)+'"'};staticAssetCache.set(cacheKey,cached);if(staticAssetCache.size>80)staticAssetCache.delete(staticAssetCache.keys().next().value);}const versioned=url.searchParams.get('v')===APP_VERSION;const cacheControl=versioned?'public, max-age=31536000, immutable':'no-cache';const headers={'Content-Type':MIME[ext]||'application/octet-stream','Cache-Control':cacheControl,'ETag':cached.etag,'Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"};if(encoding)headers['Content-Encoding']=encoding;if(req.headers['if-none-match']===cached.etag){res.writeHead(304,headers);return res.end();}headers['Content-Length']=cached.body.length;res.writeHead(200,headers);res.end(req.method==='HEAD'?undefined:cached.body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+           
+           async function fetchOfficialClub(tag) {
+             const encoded = encodeURIComponent('#' + cleanTag(tag));
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index ce84f62..157bba2 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.3/);
+          -  assert.match(html, /app\.js\?v=7\.6\.3/);
+          -  assert.match(sw, /7\.6\.3/);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.3');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.4/);
+          +  assert.match(html, /app\.js\?v=7\.6\.4/);
+          +  assert.match(sw, /7\.6\.4/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.4');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index 87ff271..284cbe8 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.6.3');
+          +  assert.equal(version, '7.6.4');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index 3b7bbe8..4a8c130 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.3');
+          +  assert.equal(health.appVersion, '7.6.4');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 2aedd90..19d7638 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.3');
+          +  assert.equal(health.appVersion, '7.6.4');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          new file mode 100644
+          index 0000000..bf6a2b3
+          --- /dev/null
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -0,0 +1,153 @@
+          +import test, { before, after } from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import { spawn } from 'node:child_process';
+          +import net from 'node:net';
+          +import os from 'node:os';
+          +import path from 'node:path';
+          +import fs from 'node:fs/promises';
+          +import crypto from 'node:crypto';
+          +import { fileURLToPath } from 'node:url';
+          +
+          +// 7.6.4 — PDF por link direto, sem COPIAR RELAÇÃO EM TEXTO e cache que nunca
+          +// mistura tela nova com código velho (causa do defeito relatado na 7.6.3:
+          +// index novo + app.js velho no celular = PDF sem ação e lista antiga).
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +const read = (name) => fs.readFile(path.join(ROOT, name), 'utf8');
+          +let child, base, tempData, ownerAuth;
+          +
+          +async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+          +async function wait() { for (let i = 0; i < 80; i++) { try { const r = await fetch(`${base}/api/health`); if (r.ok) return r.json(); } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error('Servidor de teste não iniciou.'); }
+          +
+          +before(async () => {
+          +  const port = await freePort(); base = `http://127.0.0.1:${port}`;
+          +  tempData = await fs.mkdtemp(path.join(os.tmpdir(), 'starpark-764-'));
+          +  const store = {
+          +    users: [], applications: [],
+          +    members: [{
+          +      id: 'm-teste', applicationId: null, displayName: 'Pessoa Teste', gameNickname: 'TesteNick',
+          +      playerTag: 'TESTE1', representedBrawlerKey: 'bibi', representedBrawlerName: 'Bibi',
+          +      status: 'ACTIVE', playerStats: null,
+          +    }],
+          +    events: [], announcements: [], weeklyJournal: [], audit: [], privacyRequests: [],
+          +    snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [],
+          +    clubs: [], clubExitArchive: [],
+          +    settings: { recruitmentOpen: true, reservationHours: 72 },
+          +  };
+          +  await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+          +  child = spawn(process.execPath, ['server.mjs'], {
+          +    cwd: ROOT,
+          +    env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex') },
+          +    stdio: 'ignore',
+          +  });
+          +  const health = await wait();
+          +  assert.equal(health.appVersion, '7.6.4');
+          +  const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+          +  assert.equal(login.status, 200);
+          +  ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          +});
+          +after(async () => { if (child && !child.killed) child.kill('SIGTERM'); if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
+          +
+          +test('7.6.4 sem COPIAR RELAÇÃO EM TEXTO e PDF como link direto de download', async () => {
+          +  const [html, app] = await Promise.all([read('public/index.html'), read('public/app.js')]);
+          +  assert.doesNotMatch(html, /copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+          +  assert.doesNotMatch(app, /buildMemberRosterText/);
+          +  assert.doesNotMatch(app, /\$\('#copyMemberRoster'\)/);
+          +  // Link direto com download: baixa pela navegação, sem fetch+blob.
+          +  assert.match(html, /<a class="btn btn-yellow sp-roster-export-button" id="downloadMemberRosterPdf" href="\/api\/admin\/member-roster\.pdf" download>/);
+          +  assert.doesNotMatch(app, /fetch\('\/api\/admin\/member-roster\.pdf'/);
+          +  assert.doesNotMatch(app, /createObjectURL/);
+          +  // O aviso de clique existe, mas não pode bloquear o download.
+          +  const pdfClick = app.slice(app.indexOf("$('#downloadMemberRosterPdf')"), app.indexOf('// 7.6.2 listas de Brawlers (inicio)'));
+          +  assert.match(pdfClick, /setFeedback\('#memberRosterExportFeedback'/);
+          +  assert.doesNotMatch(pdfClick, /preventDefault/);
+          +  // O que continua: lista dos administradores e cópia robusta.
+          +  assert.match(html, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRADORES\)/);
+          +  assert.match(app, /function copyMemberRosterText/);
+          +  assert.match(app, /api\('\/api\/admin\/member-roster-export'\)/);
+          +});
+          +
+          +test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+          +  const r = await fetch(`${base}/api/admin/member-roster.pdf`, { headers: { cookie: ownerAuth.cookie } });
+          +  assert.equal(r.status, 200);
+          +  assert.match(r.headers.get('content-type') || '', /application\/pdf/);
+          +  assert.match(r.headers.get('content-disposition') || '', /attachment; filename="star-park-relacao-membros-\d{4}-\d{2}-\d{2}\.pdf"/);
+          +  assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 5).toString('latin1'), '%PDF-');
+          +  const anon = await fetch(`${base}/api/admin/member-roster.pdf`);
+          +  assert.ok([401, 403].includes(anon.status), `sem login: ${anon.status}`);
+          +  // A tela servida já traz o link e não traz o botão de texto.
+          +  const page = await (await fetch(`${base}/`)).text();
+          +  assert.match(page, /href="\/api\/admin\/member-roster\.pdf" download/);
+          +  assert.doesNotMatch(page, /COPIAR RELAÇÃO EM TEXTO/);
+          +});
+          +
+          +test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+          +  const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.4/);
+          +  // Install fura o cache HTTP velho.
+          +  assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+          +  // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          +  assert.match(sw, /new Request\(request,\{cache:'no-cache'\}\)/);
+          +  assert.match(sw, /const response=await fetch\(networkRequest\)/);
+          +  assert.match(sw, /catch\{[\s\S]*caches\.match\(request,\{ignoreVary:true\}\)/);
+          +  assert.doesNotMatch(sw, /ignoreSearch\s*:/, 'versão velha nunca responde por pedido novo');
+          +  // Nada de cache-first: responder do cache antes de tentar a rede acabou.
+          +  assert.doesNotMatch(sw, /caches\.match\(request,\{ignoreSearch:true\}\)\.then\(cached=>cached\|\|fetch/);
+          +  // Troca de versão apaga caches antigos e assume as páginas abertas.
+          +  assert.match(sw, /caches\.delete\(key\)/);
+          +  assert.match(sw, /self\.clients\.claim\(\)/);
+          +  assert.match(sw, /self\.skipWaiting\(\)/);
+          +  // API/PDF fora do cache.
+          +  assert.match(sw, /url\.pathname\.startsWith\('\/api\/'\)/);
+          +  // Registro sempre confere o sw.js na rede e recarrega uma vez na troca.
+          +  assert.match(sp7, /register\('\/sw\.js',\{updateViaCache:'none'\}\)/);
+          +  assert.match(sp7, /registration\.update\(\)/);
+          +  assert.match(sp7, /addEventListener\('controllerchange'/);
+          +  assert.match(sp7, /hadController/);
+          +  assert.match(sp7, /visibilitychange[\s\S]*registration\.update\(\)/);
+          +});
+          +
+          +test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutable', async () => {
+          +  const unversioned = await fetch(`${base}/app.js`);
+          +  assert.equal(unversioned.status, 200);
+          +  assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+          +  await unversioned.arrayBuffer();
+          +  const versioned = await fetch(`${base}/app.js?v=7.6.4`);
+          +  assert.equal(versioned.status, 200);
+          +  assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+          +  await versioned.arrayBuffer();
+          +  // Versão errada/antiga no ?v= não ganha cache longo.
+          +  const staleVersion = await fetch(`${base}/app.js?v=7.6.3`);
+          +  assert.equal(staleVersion.headers.get('cache-control'), 'no-cache');
+          +  await staleVersion.arrayBuffer();
+          +  for (const asset of ['/', '/index.html', '/sw.js', '/styles.css']) {
+          +    const r = await fetch(`${base}${asset}`);
+          +    assert.equal(r.headers.get('cache-control'), 'no-cache', asset);
+          +    await r.arrayBuffer();
+          +  }
+          +  const server = await read('server.mjs');
+          +  assert.doesNotMatch(server, /max-age=3600/, "nada de guardar asset sem versão por 1h");
+          +});
+          +
+          +test('7.6.4 lista do candidato: dois parágrafos, disponíveis primeiro', async () => {
+          +  const app = await read('public/app.js');
+          +  const start = app.indexOf('// 7.6.2 listas de Brawlers (inicio)');
+          +  const end = app.indexOf('// 7.6.2 listas de Brawlers (fim)');
+          +  assert.ok(start >= 0 && end > start);
+          +  const { buildBrawlerCandidateListText } = new Function(`${app.slice(start, end)}; return { buildBrawlerCandidateListText };`)();
+          +  const members = [
+          +    { id: 'm-ana', representedBrawlerName: 'Bibi', status: 'ACTIVE' },
+          +    { id: 'm-fora', representedBrawlerName: 'Colt', status: 'LEFT' },
+          +  ];
+          +  const roster = [
+          +    { name: 'Shelly', status: 'AVAILABLE' },
+          +    { name: 'Bibi', status: 'UNAVAILABLE' },
+          +    { name: 'Thunder Frogs', status: 'RESERVED' },
+          +    { name: 'Nita', status: 'AVAILABLE' },
+          +    { name: 'Colt', status: 'AVAILABLE' },
+          +  ];
+          +  assert.equal(buildBrawlerCandidateListText(members, roster), [
+          +    'Brawlers disponíveis: Shelly, Nita, Colt',
+          +    '',
+          +    'Brawlers indisponíveis: Bibi, Thunder Frogs',
+          +  ].join('\n'));
+          +});
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index 75fe5e5..38e7d35 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.3');
+          +  assert.equal(health.appVersion, '7.6.4');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          @@ -90,24 +90,14 @@ test('7.6.3 relação completa: telefone da candidatura certa mesmo com duplicad
+             assert.equal(byId.get('m-acentos').displayName, 'Ágata 🦇 Teste', 'acento e emoji preservados');
+           });
+           
+          -test('7.6.3 texto da relação completa monta os três grupos com os dados certos', async () => {
+          +test('7.6.4 relação em texto saiu: sem botão, sem handler e sem montador de texto', async () => {
+          +  const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
+             const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          -  const start = app.indexOf('function buildMemberRosterText');
+          -  const end = app.indexOf('// 7.6.3: cópia robusta no celular');
+          -  assert.ok(start >= 0 && end > start);
+          -  const { buildMemberRosterText } = new Function(`${app.slice(start, end)}; return { buildMemberRosterText };`)();
+          -  const text = buildMemberRosterText([
+          -    { displayName: 'Ágata 🦇 Teste', status: 'ACTIVE', brawlerName: 'Bibi', gameNickname: 'ÁgataNick', phone: '+5511900000009' },
+          -    { displayName: 'Sem Fone', status: 'ACTIVE', brawlerName: 'Colt', gameNickname: null, phone: null },
+          -    { displayName: 'Suspenso Teste', status: 'SUSPENDED', brawlerName: 'Shade', gameNickname: 'SusNick', phone: '+5511900000010' },
+          -  ], '2026-12-26T16:00:00.000Z');
+          -  assert.match(text, /MEMBROS ATIVOS \(2\)/);
+          -  assert.match(text, /MEMBROS SUSPENSOS \(1\)/);
+          -  assert.match(text, /PARTICIPAÇÃO ENCERRADA \(0\)/);
+          -  assert.match(text, /Ágata 🦇 Teste/);
+          -  assert.match(text, /Telefone: \+5511900000009/);
+          -  assert.match(text, /Telefone não cadastrado/);
+          -  assert.match(text, /Ainda não sincronizado/);
+          +  assert.doesNotMatch(html, /copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+          +  assert.doesNotMatch(app, /buildMemberRosterText/);
+          +  assert.doesNotMatch(app, /\$\('#copyMemberRoster'\)/);
+          +  assert.match(app, /function copyMemberRosterText/);
+          +  assert.match(app, /api\('\/api\/admin\/member-roster-export'\)/);
+           });
+           
+           test('7.6.3 cópia no celular: gesto preservado, reserva e cópia manual se tudo falhar', async () => {
+          @@ -120,10 +110,11 @@ test('7.6.3 cópia no celular: gesto preservado, reserva e cópia manual se tudo
+             assert.match(app, /execCommand\('copy'\)/);
+             // Se nem isso funcionar, o texto aparece numa caixa para copiar na mão.
+             assert.match(app, /showCopyFallbackText/);
+          -  // Os três botões de lista usam a mesma cópia robusta.
+          -  const rosterHandler = app.slice(app.indexOf("$('#copyMemberRoster')"), app.indexOf('// 7.6.2 listas de Brawlers (inicio)'));
+          -  assert.match(rosterHandler, /copyMemberRosterText\(/);
+          -  assert.doesNotMatch(rosterHandler, /await api\('\/api\/admin\/member-roster-export'\)[^]*await copyMemberRosterText\(text\)/, 'cópia não espera o fetch terminar para começar');
+          +  // As listas (administradores e candidato) usam a mesma cópia robusta, e a
+          +  // cópia começa no clique, sem esperar o fetch terminar.
+          +  const listHandler = app.slice(app.indexOf('async function copyBrawlerList'), app.indexOf("$('#copyBrawlerAdminList')"));
+          +  assert.match(listHandler, /copyMemberRosterText\(textPromise\)/);
+          +  assert.doesNotMatch(listHandler, /await api\('\/api\/admin\/member-roster-export'\)[^]*await copyMemberRosterText/, 'cópia não espera o fetch terminar para começar');
+           });
+           
+           test('7.6.3 relação completa em PDF para baixar (decisão da Zilene)', async () => {
+          @@ -145,6 +136,10 @@ test('7.6.3 relação completa em PDF para baixar (decisão da Zilene)', async (
+             const anon = await fetch(`${base}/api/admin/member-roster.pdf`);
+             assert.ok([401, 403].includes(anon.status), `sem login: ${anon.status}`);
+             const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
+          -  assert.match(html, /id="downloadMemberRosterPdf"[^>]*>[\s\S]{0,80}BAIXAR RELAÇÃO COMPLETA \(PDF\)/);
+          -  assert.match(html, /id="copyMemberRoster"[^>]*>COPIAR RELAÇÃO EM TEXTO</);
+          +  // 7.6.4: link direto de download (sem fetch+blob) e nada de copiar em texto.
+          +  assert.match(html, /<a[^>]*id="downloadMemberRosterPdf"[^>]*href="\/api\/admin\/member-roster\.pdf"[^>]*download[^>]*>[\s\S]{0,80}BAIXAR RELAÇÃO COMPLETA \(PDF\)/);
+          +  assert.doesNotMatch(html, /copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+          +  const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          +  assert.doesNotMatch(app, /fetch\('\/api\/admin\/member-roster\.pdf'/, 'PDF não depende mais de fetch');
+          +  assert.doesNotMatch(app, /createObjectURL/, 'PDF não depende mais de blob');
+           });
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index 94f3cbc..b4765f0 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -125,8 +125,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.3/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.6\.3/);
+          -  assert.match(html, /app\.js\?v=7\.6\.3/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.4/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.6\.4/);
+          +  assert.match(html, /app\.js\?v=7\.6\.4/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 2237de4..fdf82d6 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.3');
+          -  assert.match(server, /APP_VERSION = '7\.6\.3'/);
+          -  assert.match(html, /\?v=7\.6\.3/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.4');
+          +  assert.match(server, /APP_VERSION = '7\.6\.4'/);
+          +  assert.match(html, /\?v=7\.6\.4/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.3/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.4/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/roster-ranking-6-1-1.test.mjs b/tests/roster-ranking-6-1-1.test.mjs
+          index dfbd0a6..ac3fcd9 100644
+          --- a/tests/roster-ranking-6-1-1.test.mjs
+          +++ b/tests/roster-ranking-6-1-1.test.mjs
+          @@ -14,15 +14,17 @@ test('exportação contém apenas estados solicitados e protege os telefones',as
+             assert.match(route,/withPhone\?\.phone/); // 7.6.3: telefone da melhor candidatura da tag
+           });
+           
+          -test('lista de conferência possui botão e separa os três grupos',async()=>{
+          +test('lista de conferência é PDF direto (sem copiar em texto) e separa os três grupos',async()=>{
+             const html=await read('../public/index.html');
+             const app=await read('../public/app.js');
+          -  assert.match(html,/id="copyMemberRoster"/);
+          -  assert.match(app,/MEMBROS ATIVOS/);
+          -  assert.match(app,/MEMBROS SUSPENSOS/);
+          -  assert.match(app,/PARTICIPAÇÃO ENCERRADA/);
+          -  assert.match(app,/Telefone não cadastrado/);
+          -  assert.match(app,/member-roster-export/);
+          +  const pdf=await read('../lib/member-roster-pdf.mjs');
+          +  // 7.6.4: COPIAR RELAÇÃO EM TEXTO saiu; o PDF baixa por link direto.
+          +  assert.doesNotMatch(html,/copyMemberRoster|COPIAR RELAÇÃO EM TEXTO/);
+          +  assert.match(html,/<a[^>]*id="downloadMemberRosterPdf"[^>]*href="\/api\/admin\/member-roster\.pdf"[^>]*download/);
+          +  assert.match(pdf,/MEMBROS ATIVOS/);
+          +  assert.match(pdf,/MEMBROS SUSPENSOS/);
+          +  assert.match(pdf,/PARTICIPAÇÃO ENCERRADA/);
+          +  assert.match(app,/member-roster-export/); // lista dos administradores continua usando
+           });
+           
+           test('rankings usam nomes normalizados e mantêm todos os membros, sem alterar o Top 5 inicial',async()=>{
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index e153578..c52992a 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.3');
+          -  assert.match(server, /APP_VERSION = '7\.6\.3'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.3/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.3/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.4');
+          +  assert.match(server, /APP_VERSION = '7\.6\.4'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.4/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.4/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-6-4-pdf-e-lista.patch
+          git apply /tmp/star-park-7-6-4-pdf-e-lista.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/sw.js
+          node --check server.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.6.4 — PDF direto, sem copiar relação em texto e cache sem misturar versão"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.4 — PDF que baixa de verdade e cache sem misturar versão" --body "Correção do defeito relatado pela Zilene na 7.6.3 (26/12/2026): no celular, o PDF não baixava e a lista do candidato saía no formato antigo. Causa confirmada: cache misturando tela nova com código velho — index novo com app.js antigo guardado no aparelho (service worker cache-first com ignoreSearch e asset sem versão em cache por 1h), então o botão do PDF não tinha ação e a lista vinha do código velho. Nesta versão: (1) COPIAR RELAÇÃO EM TEXTO removido e BAIXAR RELAÇÃO COMPLETA (PDF) vira link direto de download, sem fetch+blob; (2) service worker network-first sem ignoreSearch, instalação furando o cache HTTP velho, registro com updateViaCache none + update() (também ao voltar para a aba) e recarregamento único na troca de versão; (3) servidor entrega asset sem ?v= como no-cache. Lista dos administradores e endpoint de exportação mantidos. Testes locais 141/141 (136 antes + 5 novos), reprodução local com dados fictícios baixando o PDF (200, application/pdf, attachment) e patch conferido aplicando limpo sobre o main atual (8bedc63). Sem merge e sem deploy automáticos."
