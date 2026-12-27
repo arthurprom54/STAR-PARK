@@ -11,13 +11,14 @@ import { initializeFirestoreGateway, beforeFirestoreOperation, getFirestoreGatew
 import { IntelligentActivityManager } from './lib/activity-manager.mjs';
 import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
+import {buildHouseAnalytics, analyticsDayKey} from './lib/house-analytics.mjs';
 import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.6.12';
+const APP_VERSION = '7.7.0';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -1060,6 +1061,28 @@ function battleBrawlerName(item,tag){
   return self?.brawler?.name||(candidates.length===0?battle.brawler?.name:null)||null;
 }
 function incrementCountMap(target,source){for(const [name,count] of Object.entries(source||{})){if(name)target[name]=(Number(target[name])||0)+(Number(count)||0);}}
+
+// 7.7.0 Analítica da House: resultado pronto em cache de memória.
+// A chave é a impressão digital dos dados que a sincronização já guardou;
+// se nada mudou, nada recalcula e nada grava. Sem consulta nova à API
+// oficial e sem escrita por membro neste caminho.
+const houseAnalyticsCache = new Map();
+function houseAnalytics(period, duelA, duelB) {
+  const members = store.members.filter(m => m.status === 'ACTIVE');
+  const fingerprintSource = members.map(m => [m.id, m.displayName, m.representedBrawlerName, m.currentTrophies, m.apiSyncStatus,
+    (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName].join(':')).join(','),
+    (m.trophyHistory || []).map(t => `${t.capturedAt}:${t.trophies}`).join(','),
+    (m.brawlers || []).length, m.playerStats?.brawlerCount ?? ''].join('|')).join('||');
+  const fingerprint = crypto.createHash('sha256').update(fingerprintSource).digest('hex');
+  const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
+  const cached = houseAnalyticsCache.get(key);
+  if (cached) return cached;
+  const result = buildHouseAnalytics(store.members, { period, duelA, duelB });
+  houseAnalyticsCache.clear();
+  houseAnalyticsCache.set(key, result);
+  return result;
+}
+
 function applyBattleRecords(member,records){
   if(!records.length)return;
   const existing=member.battleUsage||{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};
@@ -1686,6 +1709,13 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
 
     if(req.method==='GET'&&url.pathname==='/api/member/me'){const ghostId=getSession(req)?.ghostMemberId;if(!ghostId)requirePermission(user,'member.self');const member=store.members.find(m=>m.id===(ghostId||user.memberId)&&m.status==='ACTIVE');if(!member)throw httpError(404,'Perfil de membro não encontrado.');const battles=member.battleHistory||[];const trophies=validNumber(member.currentTrophies)?Number(member.currentTrophies):null;const observed=Number(member.battleUsage?.totalObserved)||battles.length;const achievements=[{id:'profile-sync',title:'Primeira sincronizacao',description:'Perfil consultado pela API oficial.',earned:Boolean(member.currentTrophiesCapturedAt)},{id:'five-thousand',title:'5 mil trofeus',description:'Alcance 5.000 trofeus atuais.',earned:trophies!==null&&trophies>=5000},{id:'twenty-five-thousand',title:'25 mil trofeus',description:'Alcance 25.000 trofeus atuais.',earned:trophies!==null&&trophies>=25000},{id:'ten-battles',title:'Dez batalhas observadas',description:'Dez partidas registradas pelo Star Park.',earned:observed>=10}];const timeline=[...(member.joinedAt?[{id:'joined',type:'joined',title:'Entrada na Star Park',at:member.joinedAt}]:[]),...(member.trophyHistory||[]).slice(-8).map((x,i)=>({id:'trophy-'+i,type:'trophy',title:'Registro de trofeus: '+x.trophies,at:x.capturedAt})),...battles.slice(-8).map((x,i)=>({id:'battle-'+i,type:'battle',title:(x.brawlerName||'Batalha')+' · '+(x.result||'resultado indisponivel'),at:x.battleTime||x.observedAt}))].filter(x=>x.at).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,15);const notifications=[...(store.announcements||[]).filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC').slice(0,5).map(a=>({id:'announcement-'+a.id,type:'announcement',title:a.title,at:a.createdAt})),...(store.events||[]).filter(e=>e.status==='PUBLISHED'&&String(e.date)>=nowISO().slice(0,10)).slice(0,5).map(e=>({id:'event-'+e.id,type:'event',title:'Evento: '+e.title,at:e.date})),...(member.apiSyncStatus&&member.apiSyncStatus!=='OK'?[{id:'api-status',type:'system',title:'Sincronizacao do perfil: '+member.apiSyncStatus,at:member.lastSyncAttemptAt||nowISO()}]:[])].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,10);return sendJSON(res,200,{member:{...publicMember(member),profileTitle:member.profileTitle||'',bio:member.bio||'',avatar:member.avatar||null,profileTheme:member.profileTheme||'blue',gameNickname:member.gameNickname,playerTag:member.playerTag,baselineTrophies:member.baselineTrophies,baselineCapturedAt:member.baselineCapturedAt,baselineStatus:member.baselineStatus,apiSyncStatus:member.apiSyncStatus,apiSyncError:member.apiSyncError||null,playerStats:member.playerStats||null,brawlers:member.brawlers||[],trophyHistory:(member.trophyHistory||[]).slice(-60),battleStats:member.battleUsage?{...member.battleUsage,brawlers:Object.entries(member.battleUsage.brawlers||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count),modes:Object.entries(member.battleUsage.modes||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count)}:aggregateBattleStats(battles),recentBattleHistory:battles.slice().sort((a,b)=>String(b.battleTime||b.observedAt).localeCompare(String(a.battleTime||a.observedAt))).slice(0,12),publicProfileSettings:member.publicProfileSettings||{}},events:store.events.filter(e=>e.status==='PUBLISHED').map(({registrations,...e})=>({...e,registrationsCount:registrations?.length||0,isRegistered:Array.isArray(store.events.find(x=>x.id===e.id)?.registrations)&&store.events.find(x=>x.id===e.id).registrations.includes(user.memberId)})),announcements:store.announcements.filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC'),achievements,timeline,notifications});}
 
+    if(req.method==='GET'&&url.pathname==='/api/member/analytics'){
+      if(!user)throw httpError(401,'Faça login para ver a Analítica da House.');
+      const period=['7','30','all'].includes(url.searchParams.get('period'))?url.searchParams.get('period'):'7';
+      const duelA=safeText(url.searchParams.get('a'),80)||null;
+      const duelB=safeText(url.searchParams.get('b'),80)||null;
+      return sendJSON(res,200,houseAnalytics(period,duelA,duelB));
+    }
     if(req.method==='GET'&&url.pathname==='/api/member/journal'){
       requirePermission(user,'member.self');
       const member=store.members.find(m=>m.id===user.memberId&&m.status==='ACTIVE'&&!m.hiddenAt);

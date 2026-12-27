@@ -599,3 +599,281 @@ body.modal-open{overflow:hidden}
 .sp-club-bar{height:14px;margin:6px 0 5px;border:2px solid var(--outline);border-radius:999px;background:#eef5fb;overflow:hidden}
 .sp-club-bar i{display:block;height:100%;background:linear-gradient(90deg,#168fe8,#6852ca)}
 .sp-club-row small{font-size:11.5px;font-weight:700;color:#71869a}
+
+/* 7.7.0 — Analítica da House · arena à noite em abas */
+#page-member-analytics{position:relative;overflow:hidden;color:#fff;border:3px solid #050b24;border-radius:26px;padding:20px 18px 8px;box-shadow:0 8px 0 #050b24;background:linear-gradient(180deg,rgba(4,8,36,.05) 0,rgba(7,13,51,.72) 430px,#070d33 640px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#070d33}
+#page-member-analytics .page-intro{margin:2px 2px 14px;position:relative;z-index:2}
+#page-member-analytics .page-intro .kicker{color:var(--yellow)}
+#page-member-analytics .page-intro h1{color:#fff;text-shadow:0 3px #050b24;font-size:clamp(34px,6vw,52px)}
+#page-member-analytics .page-intro h1 em{color:var(--yellow)}
+#page-member-analytics .page-intro p{color:#d8efff;font-size:12px;font-weight:700}
+#page-member-analytics .round-stamp{display:none}
+#page-member-analytics .empty-box{background:rgba(7,17,54,.78);border-color:rgba(255,255,255,.25);color:#fff}
+.ha-arena{position:relative;z-index:2}
+.ha-tabs{position:sticky;top:8px;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:5px;background:rgba(4,10,38,.82);border:2px solid rgba(255,255,255,.28);border-radius:999px;backdrop-filter:blur(10px);box-shadow:0 5px 0 rgba(0,0,0,.45)}
+.ha-tabs button{border:0;background:transparent;color:#cfe9ff;border-radius:999px;padding:11px 2px;font:400 15px/1 'Lilita One','Fredoka',sans-serif;letter-spacing:.2px;white-space:nowrap}
+.ha-tabs button.is-active{background:linear-gradient(180deg,#ffe873,var(--yellow));color:#14243e;box-shadow:0 3px 0 #050b24}
+.ha-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 2px 12px}
+.ha-chip-row{display:flex;gap:7px;flex-wrap:wrap}
+.ha-chip{border:2px solid rgba(255,255,255,.35);background:rgba(7,17,54,.72);color:#eaf7ff;border-radius:999px;padding:8px 13px;font-weight:900;font-size:12px;white-space:nowrap}
+.ha-chip.is-active{background:linear-gradient(180deg,#ffe873,var(--yellow));color:#14243e;border-color:#050b24;box-shadow:0 3px 0 #050b24}
+.ha-sample{font-size:11.5px;color:#bfe0ff;font-weight:800;margin:0}
+.ha-screen{display:grid;gap:14px}
+.ha-block{position:relative;background:linear-gradient(165deg,rgba(16,32,92,.88),rgba(7,15,52,.92));border:2px solid rgba(255,255,255,.18);border-radius:22px;padding:18px;box-shadow:0 6px 0 rgba(0,0,0,.4);overflow:hidden}
+.ha-block h4{font:400 23px/1.05 'Lilita One','Fredoka',sans-serif;margin:0 0 10px;color:#fff}
+.ha-block-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ha-kicker{display:block;font-size:10px;font-weight:1000;letter-spacing:2px;color:var(--yellow)}
+.ha-screen-title{font:400 31px/1.02 'Lilita One','Fredoka',sans-serif;margin:5px 0 12px;color:#fff;text-shadow:0 3px rgba(0,0,0,.45)}
+.ha-copy{border:2px solid #050b24;background:linear-gradient(180deg,#ffe873,var(--yellow));color:#14243e;border-radius:999px;padding:8px 14px;font-weight:1000;font-size:12px;box-shadow:0 3px 0 #050b24;flex:none}
+.ha-note{font-size:12.5px;line-height:1.5;margin:6px 0 10px;color:#cfe9ff;font-weight:700}
+.ha-note b{color:#fff}
+.ha-note-center{text-align:center}
+.ha-up{color:#2ee6a8}.ha-down{color:#ff7aa2}
+.ha-chart{width:100%;height:auto;display:block}
+.ha-zero{stroke:rgba(255,255,255,.4);stroke-width:1.6;stroke-dasharray:5 4}
+.ha-chart-label{font:800 10.5px 'DM Sans',sans-serif;fill:#a9cdf2}
+.ha-chart-end{font:400 19px 'Lilita One','Fredoka',sans-serif;fill:#2ee6a8}
+.ha-legend{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;font-size:11.5px;font-weight:900;color:#cfe9ff;margin:8px 0 2px}
+.ha-legend span{display:inline-flex;align-items:center;gap:6px}
+.ha-dot{width:11px;height:11px;border-radius:3.5px;border:1.5px solid rgba(255,255,255,.7);display:inline-block}
+.ha-dot-gain{background:#2ee6a8}.ha-dot-loss{background:#ff5c8a}.ha-dot-net{background:#ffd83f;border-radius:50%}
+
+/* Grupo: cena-herói com a turma gigante atrás do conteúdo */
+.ha-hero{position:relative;overflow:hidden;min-height:520px;border:2px solid rgba(255,255,255,.22);border-radius:24px;background:linear-gradient(180deg,rgba(5,10,42,.12),rgba(5,10,42,.88) 78%);box-shadow:0 6px 0 rgba(0,0,0,.4)}
+.ha-hero-crew{position:absolute;right:-92px;bottom:-16px;width:min(560px,118%);max-width:none;filter:drop-shadow(0 18px 22px rgba(0,0,0,.55));pointer-events:none}
+.ha-hero-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(4,9,38,.88) 0,rgba(4,9,38,.55) 46%,rgba(4,9,38,0) 78%),linear-gradient(0deg,rgba(4,9,38,.92),rgba(4,9,38,0) 46%);pointer-events:none}
+.ha-hero-copy{position:relative;z-index:2;padding:22px 20px 18px;max-width:560px}
+.ha-hero-main{display:flex;align-items:center;gap:18px;margin-top:8px}
+.ha-donut{width:218px;height:218px;max-width:58vw;flex:none;filter:drop-shadow(0 10px 18px rgba(0,0,0,.5))}
+.ha-donut-pct{font:400 45px 'Lilita One','Fredoka',sans-serif;fill:var(--yellow)}
+.ha-donut-sub{font:900 13px 'DM Sans',sans-serif;fill:#d7f4ff;letter-spacing:1px}
+.ha-hero-numbers small{display:block;font-size:10px;font-weight:1000;letter-spacing:1.6px;color:#bfe6ff}
+.ha-hero-numbers strong{display:block;font:400 72px/.95 'Lilita One','Fredoka',sans-serif;text-shadow:0 4px rgba(0,0,0,.5)}
+.ha-hero-numbers span{font-size:13px;font-weight:900;color:#eaf7ff}
+.ha-hero-line{font-size:16px;margin:14px 0 0;color:#eaf7ff;font-weight:800}
+.ha-hero-line b{font:400 23px 'Lilita One','Fredoka',sans-serif;color:var(--yellow)}
+.ha-stat-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px;padding:13px 14px;border:2px solid rgba(255,255,255,.2);border-radius:16px;background:rgba(4,10,38,.62);backdrop-filter:blur(6px);max-width:460px}
+.ha-stat-strip b{display:block;font:400 27px/1 'Lilita One','Fredoka',sans-serif;color:#fff}
+.ha-stat-strip small{display:block;margin-top:3px;font-size:10px;font-weight:1000;letter-spacing:1px;color:#a9cdf2;text-transform:uppercase}
+
+/* Colunas de modos/mapas */
+.ha-columns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;align-items:end;padding:12px 2px 2px;border-bottom:3px solid rgba(255,255,255,.25)}
+.ha-col{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;text-align:center}
+.ha-col-pct{font:400 17px/1 'Lilita One','Fredoka',sans-serif;text-shadow:0 2px rgba(0,0,0,.5)}
+.ha-col-track{width:min(48px,100%);height:132px;display:flex;align-items:flex-end;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.35);border-radius:11px 11px 4px 4px;overflow:hidden}
+.ha-col-track i{display:block;width:100%;border-top:3px solid rgba(255,255,255,.75);border-radius:8px 8px 0 0}
+.ha-col-name{font-weight:900;font-size:11.5px;line-height:1.2;min-height:28px;display:flex;align-items:flex-start;color:#fff}
+.ha-col small{font-size:10px;color:#a9cdf2;font-weight:800;line-height:1.35}
+
+/* Brawlers em partida */
+.ha-hbars{display:grid;gap:11px;padding:4px 0 2px}
+.ha-hbar{display:grid;grid-template-columns:66px 1fr 34px auto;gap:9px;align-items:center}
+.ha-hbar-name{font-weight:900;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+.ha-hbar-track{height:18px;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35);border-radius:999px;overflow:hidden}
+.ha-hbar-track i{display:block;height:100%;border-radius:999px}
+.ha-hbar>b{font:400 17px 'Lilita One','Fredoka',sans-serif;text-align:right;color:#fff}
+.ha-rate-chip{color:#07142e;font-size:10.5px;font-weight:1000;border:1.5px solid rgba(255,255,255,.65);border-radius:999px;padding:3px 8px;white-space:nowrap}
+
+/* Ritmo */
+.ha-heat{display:grid;grid-template-columns:36px repeat(4,1fr);gap:5px;align-items:center;padding:2px 0 6px}
+.ha-heat-head{font-size:10px;font-weight:1000;color:#a9cdf2;text-align:center;letter-spacing:.4px}
+.ha-heat-day{font-size:11px;font-weight:1000;color:#a9cdf2;text-transform:uppercase}
+.ha-heat-cell{height:32px;border:1.5px solid rgba(255,255,255,.28);border-radius:9px;display:grid;place-items:center;font:400 14px 'Lilita One','Fredoka',sans-serif;color:#fff}
+.ha-heat-cell.is-hot{color:#14243e}
+
+/* Dia a dia */
+.ha-days{display:grid;gap:9px}
+.ha-day{background:linear-gradient(165deg,rgba(16,32,92,.82),rgba(7,15,52,.9));border:2px solid rgba(255,255,255,.16);border-radius:16px;padding:12px 14px}
+.ha-day.is-today{border-color:var(--yellow);box-shadow:0 4px 0 rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,216,63,.35)}
+.ha-day-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ha-day-head b{font-size:14px;color:#fff}
+.ha-day-head b::first-letter{text-transform:uppercase}
+.ha-day-head strong{font:400 26px/1 'Lilita One','Fredoka',sans-serif}
+.ha-day small{font-size:11.5px;font-weight:800;color:#a9cdf2}
+
+/* Rankings: pódio de arena */
+.ha-ranking-hero{background:linear-gradient(180deg,rgba(5,10,42,.25),rgba(7,15,52,.94) 58%),url('/assets/starpark-ranking-arena.webp') center 18%/cover no-repeat}
+.ha-ranking-hero .ha-chip-row{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.ha-ranking-hero .ha-chip-row::-webkit-scrollbar{display:none}
+.ha-podium{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:10px;align-items:end;margin:16px 0 16px}
+.ha-podium-place{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
+.ha-podium-medal{font-size:30px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.55))}
+.ha-podium-place.is-1 .ha-podium-medal{font-size:42px}
+.ha-podium-place b{font:400 17px/1.1 'Lilita One','Fredoka',sans-serif;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;text-shadow:0 2px rgba(0,0,0,.6)}
+.ha-podium-place.is-1 b{font-size:21px;color:var(--yellow)}
+.ha-podium-place small{font-size:10.5px;color:#cfe9ff;font-weight:900;min-height:13px}
+.ha-podium-place strong{font:400 20px/1.1 'Lilita One','Fredoka',sans-serif;color:#fff}
+.ha-podium-place.is-1 strong{font-size:27px;color:var(--yellow)}
+.ha-podium-block{width:100%;margin-top:7px;border:3px solid #050b24;border-radius:13px 13px 0 0;display:grid;place-items:center;font:400 27px 'Lilita One','Fredoka',sans-serif;color:#14243e;box-shadow:0 5px 0 rgba(0,0,0,.5)}
+.ha-podium-place.is-1 .ha-podium-block{height:88px;background:linear-gradient(180deg,#fff3a0,#ffc83d 70%,#e88a27)}
+.ha-podium-place.is-2 .ha-podium-block{height:62px;background:linear-gradient(180deg,#ffffff,#a9cdf2 75%,#6f9fd0)}
+.ha-podium-place.is-3 .ha-podium-block{height:46px;background:linear-gradient(180deg,#ffd9ae,#ff9a48 75%,#d96f26)}
+.ha-ranking{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ha-ranking li{display:grid;grid-template-columns:38px 1fr auto;gap:10px;align-items:center;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.14);border-radius:15px;padding:10px 12px}
+.ha-ranking li:first-child{background:linear-gradient(120deg,rgba(255,216,63,.28),rgba(255,138,50,.18));border-color:rgba(255,216,63,.65)}
+.ha-rank-pos{font:400 21px/1 'Lilita One','Fredoka',sans-serif;color:#b4a5fa}
+.ha-ranking li:first-child .ha-rank-pos{color:var(--yellow)}
+.ha-rank-main{display:grid;gap:2px;min-width:0}
+.ha-rank-main b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+.ha-rank-main small{font-size:11px;color:#a9cdf2;font-weight:800}
+.ha-rank-track{height:9px;background:rgba(255,255,255,.12);border:1.5px solid rgba(255,255,255,.35);border-radius:999px;overflow:hidden;margin-top:3px}
+.ha-rank-track i{display:block;height:100%;background:linear-gradient(90deg,#42c5f1,#ffd83f);border-radius:999px}
+.ha-rank-track i.is-negative{background:linear-gradient(90deg,#ff8fab,#ff5c8a)}
+.ha-ranking li>strong{font:400 19px/1.1 'Lilita One','Fredoka',sans-serif;text-align:right;color:#fff}
+
+/* Duelo: versus de arena */
+.ha-duel-pickers{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;margin-bottom:14px}
+.ha-duel-pickers label{font-size:10px;font-weight:1000;letter-spacing:1px;text-transform:uppercase;color:#a9cdf2;display:grid;gap:6px}
+.ha-duel-pickers select{width:100%;padding:12px;border:2px solid rgba(255,255,255,.35);border-radius:13px;background:rgba(4,10,38,.85);color:#fff;font-weight:900}
+.ha-vs{font:400 19px/1 'Lilita One','Fredoka',sans-serif;color:#050b24;background:var(--yellow);border:2.5px solid #050b24;border-radius:50%;width:42px;height:42px;display:grid;place-items:center;box-shadow:0 3px 0 #050b24;margin-bottom:4px}
+.ha-duel-score{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;text-align:center;position:relative;overflow:hidden;background:linear-gradient(100deg,#3b2a8f 0,#5b3df0 42%,#8f1d5c 58%,#e83e7e 100%);border:3px solid #050b24;border-radius:20px;box-shadow:0 6px 0 rgba(0,0,0,.5);padding:22px 12px;margin-bottom:16px}
+.ha-duel-score:before{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 46%,rgba(255,255,255,.28) 50%,transparent 54%)}
+.ha-duel-side-name{position:relative;min-width:0}
+.ha-duel-side-name b{font:400 21px/1.12 'Lilita One','Fredoka',sans-serif;display:block;color:#fff;text-shadow:0 2px rgba(0,0,0,.55);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ha-duel-side-name small{font-weight:900;color:#e6f4ff}
+.ha-duel-score>strong{position:relative;font:400 68px/1 'Lilita One','Fredoka',sans-serif;color:var(--yellow);text-shadow:0 4px rgba(0,0,0,.55);white-space:nowrap}
+.ha-duel-score>strong span{font-size:34px;color:#fff;margin:0 3px}
+.ha-duel-rows{display:grid;gap:12px}
+.ha-duel-row{display:grid;grid-template-columns:64px 1fr 64px;gap:4px 10px;align-items:center}
+.ha-duel-val{font:400 18px/1.1 'Lilita One','Fredoka',sans-serif;text-align:center;padding:4px 2px;border-radius:10px;color:#d8efff}
+.ha-duel-val.is-winner{background:rgba(46,230,168,.18);border:2px solid #2ee6a8;color:#2ee6a8}
+.ha-duel-mirror{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.ha-duel-side{height:16px;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.35);border-radius:999px;overflow:hidden;display:flex}
+.ha-duel-side.is-a{justify-content:flex-end}
+.ha-duel-side i{display:block;height:100%;background:linear-gradient(90deg,#7b5cff,#b4a5fa)}
+.ha-duel-side.is-b i{background:linear-gradient(90deg,#ff5c8a,#ff9dbd)}
+.ha-duel-side i.is-winner{background:linear-gradient(90deg,#2ee6a8,#7dffce)}
+.ha-duel-label{grid-column:1/-1;text-align:center;font-size:11px;font-weight:900;color:#a9cdf2}
+.ha-warnings{font-size:11px;color:#8fb6d9;font-weight:700;line-height:1.5;margin:14px 4px 10px}
+.ha-warnings p{margin:3px 0}
+@media (max-width:560px){
+  #page-member-analytics{padding:14px 12px 6px;border-radius:22px}
+  #page-member-analytics .page-intro{margin-bottom:10px}
+  #page-member-analytics .page-intro h1{font-size:35px;max-width:none;white-space:nowrap}
+  #page-member-analytics .page-intro p{font-size:11px;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ha-controls{margin:10px 2px 10px}
+  .ha-sample{font-size:10.5px}
+  .ha-tabs button{font-size:13.5px;padding:10px 1px}
+  .ha-hero{min-height:512px}
+  .ha-hero-crew{width:398px;right:-126px;bottom:-14px;opacity:.9}
+  .ha-hero-copy{padding:18px 16px 16px}
+  .ha-hero-main{gap:10px}
+  .ha-donut{width:162px;height:162px}
+  .ha-hero-numbers{min-width:0}
+  .ha-hero-numbers strong{font-size:50px}
+  .ha-hero-numbers span{font-size:12px}
+  .ha-stat-strip{max-width:none}
+  .ha-block{padding:15px 13px}
+  .ha-screen-title{font-size:27px}
+  .ha-hbar{grid-template-columns:56px 1fr 30px auto;gap:7px}
+  .ha-duel-score>strong{font-size:46px}
+  .ha-duel-side-name b{font-size:15px;white-space:normal}
+  .ha-podium-place b{font-size:14px}
+  .ha-podium-place.is-1 b{font-size:17px}
+}
+
+/* 7.7.0 — Analítica da House · acabamento final escolhido pela Zilene */
+#page-member-analytics{background:radial-gradient(120% 340px at 50% -60px,rgba(255,216,63,.22),transparent 60%),linear-gradient(180deg,rgba(4,8,36,.02) 0,rgba(7,13,51,.66) 400px,#060c2e 620px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#060c2e}
+#page-member-analytics .page-intro{margin-bottom:12px}
+#page-member-analytics .page-intro .kicker{letter-spacing:2.6px}
+#page-member-analytics .page-intro h1{letter-spacing:.2px;text-shadow:0 3px #050b24,0 0 26px rgba(66,197,241,.45)}
+#page-member-analytics .page-intro p{color:#bfe0ff}
+.ha-tabs{border-color:rgba(255,255,255,.4);box-shadow:0 6px 0 rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.25)}
+.ha-tabs button{transition:transform .12s ease,background .12s ease}
+.ha-tabs button.is-active{background:linear-gradient(180deg,#fff3a0,var(--yellow) 55%,#ffb703);box-shadow:0 3px 0 #050b24,inset 0 1px #fff}
+.ha-controls{align-items:center;margin:12px 2px}
+.ha-chip{box-shadow:inset 0 1px rgba(255,255,255,.18)}
+.ha-chip.is-active{box-shadow:0 3px 0 #050b24,inset 0 1px #fff}
+.ha-sample{background:rgba(4,10,38,.66);border:1.5px solid rgba(255,255,255,.22);border-radius:999px;padding:6px 11px;color:#d8efff}
+.ha-block{border-color:rgba(255,255,255,.26);box-shadow:0 7px 0 rgba(0,0,0,.45),inset 0 1px rgba(255,255,255,.16)}
+.ha-block:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,transparent,#ffd83f 30%,#42c5f1 70%,transparent);opacity:.85}
+.ha-block h4{display:flex;align-items:center;gap:9px}
+.ha-block h4:before{content:"";width:6px;height:22px;border-radius:3px;background:linear-gradient(180deg,#ffe873,#ff8a32);box-shadow:0 2px rgba(0,0,0,.45)}
+.ha-screen-title{text-shadow:0 3px rgba(0,0,0,.5),0 0 22px rgba(66,197,241,.35)}
+.ha-copy{box-shadow:0 4px 0 #050b24,inset 0 1px #fff}
+.ha-grid{stroke:rgba(255,255,255,.13);stroke-width:1;stroke-dasharray:3 5}
+.ha-chart-label{font-size:11px;fill:#bfe0ff}
+.ha-net-label{font:400 11.5px 'Lilita One','Fredoka',sans-serif;paint-order:stroke;stroke:#07142e;stroke-width:3px}
+.ha-net-label.is-up{fill:#7dffce}.ha-net-label.is-down{fill:#ff9dbd}
+.ha-legend span{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.18);border-radius:999px;padding:4px 10px}
+/* Herói: turma visível, número dominante */
+.ha-hero{border-color:rgba(255,255,255,.3);box-shadow:0 7px 0 rgba(0,0,0,.45),inset 0 1px rgba(255,255,255,.2)}
+.ha-hero:before{content:"★";position:absolute;right:16px;top:8px;font-size:92px;color:rgba(255,216,63,.14);transform:rotate(14deg);pointer-events:none}
+.ha-hero-crew{right:-64px;bottom:-6px;opacity:1;filter:drop-shadow(0 16px 20px rgba(0,0,0,.6)) saturate(1.08)}
+.ha-hero-shade{background:linear-gradient(90deg,rgba(4,9,38,.9) 0,rgba(4,9,38,.52) 48%,rgba(4,9,38,0) 80%),linear-gradient(0deg,rgba(4,9,38,.82),rgba(4,9,38,0) 42%)}
+.ha-donut-pct{font-size:48px}
+.ha-hero-numbers strong{letter-spacing:.4px;text-shadow:0 4px rgba(0,0,0,.55),0 0 30px rgba(46,230,168,.35)}
+.ha-hero-numbers strong.ha-down{text-shadow:0 4px rgba(0,0,0,.55),0 0 30px rgba(255,92,138,.4)}
+.ha-hero-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.ha-pill{font-size:11.5px;font-weight:1000;border-radius:999px;padding:4px 9px;border:1.5px solid rgba(255,255,255,.35);background:rgba(4,10,38,.6)}
+.ha-pill.is-gain{color:#7dffce}.ha-pill.is-loss{color:#ff9dbd}
+.ha-hero-line b{text-shadow:0 2px rgba(0,0,0,.5)}
+.ha-stat-strip{border-color:rgba(255,255,255,.3);background:rgba(4,10,38,.72);box-shadow:inset 0 1px rgba(255,255,255,.18)}
+.ha-stat-strip b{text-shadow:0 2px rgba(0,0,0,.5)}
+/* Colunas e barras */
+.ha-col-pct{background:rgba(4,10,38,.72);border:1.5px solid rgba(255,255,255,.25);border-radius:999px;padding:3px 8px}
+.ha-col-track{background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.05));box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
+.ha-col-track i{box-shadow:inset 0 3px rgba(255,255,255,.65),inset -6px 0 rgba(0,0,0,.16)}
+.ha-hbar-track{box-shadow:inset 0 2px 5px rgba(0,0,0,.45)}
+.ha-hbar-track i{box-shadow:inset 0 2px rgba(255,255,255,.6)}
+.ha-heat-cell{box-shadow:inset 0 1px rgba(255,255,255,.25)}
+/* Dia a dia */
+.ha-day{position:relative;box-shadow:0 4px 0 rgba(0,0,0,.4)}
+.ha-day:before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:5px;border-radius:0 4px 4px 0;background:linear-gradient(180deg,#2ee6a8,#ff5c8a)}
+.ha-day.is-today{background:linear-gradient(165deg,rgba(92,64,8,.55),rgba(7,15,52,.94))}
+.ha-day-head strong{text-shadow:0 2px rgba(0,0,0,.5)}
+/* Rankings */
+.ha-podium-crown{font-size:26px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.6));margin-bottom:-4px}
+.ha-podium-place.is-1 .ha-podium-medal{filter:drop-shadow(0 0 14px rgba(255,216,63,.75))}
+.ha-podium-block{position:relative;overflow:hidden}
+.ha-podium-block:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.16) 0 10px,transparent 10px 22px)}
+.ha-ranking li{box-shadow:inset 0 1px rgba(255,255,255,.12)}
+.ha-ranking li:first-child{box-shadow:0 4px 0 rgba(0,0,0,.4),inset 0 1px rgba(255,255,255,.25)}
+.ha-rank-track i{box-shadow:inset 0 1px rgba(255,255,255,.65)}
+/* Duelo */
+.ha-duel-score{box-shadow:0 7px 0 rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.3)}
+.ha-duel-score:after{content:"★";position:absolute;left:50%;top:4px;transform:translateX(-50%);color:rgba(255,216,63,.5);font-size:15px}
+.ha-duel-score>strong{text-shadow:0 4px rgba(0,0,0,.6),0 0 26px rgba(255,216,63,.45)}
+.ha-vs{box-shadow:0 4px 0 #050b24,inset 0 1px #fff}
+.ha-duel-val.is-winner{box-shadow:0 0 14px rgba(46,230,168,.35)}
+.ha-duel-side{box-shadow:inset 0 2px 4px rgba(0,0,0,.45)}
+.ha-duel-side i{box-shadow:inset 0 2px rgba(255,255,255,.55)}
+@media (max-width:560px){
+  .ha-hero{min-height:528px}
+  .ha-hero-crew{width:420px;right:-104px;bottom:-8px;opacity:1}
+  .ha-stat-strip{max-width:74%}
+  .ha-hero-numbers strong{font-size:56px}
+  .ha-donut{width:168px;height:168px}
+  .ha-sample{font-size:10px;padding:5px 9px}
+  .ha-controls{gap:8px}
+}
+
+/* Rankings: Brawler representante de corpo inteiro sobre o bloco do pódio */
+.ha-podium-art{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:118px;margin-top:2px}
+.ha-podium-place.is-1 .ha-podium-art{height:150px}
+.ha-podium-art:before{content:"";position:absolute;left:50%;bottom:2px;transform:translateX(-50%);width:72%;height:16px;border-radius:50%;background:radial-gradient(50% 50% at 50% 50%,rgba(255,216,63,.45),transparent 70%)}
+.ha-podium-character{position:relative;z-index:1;margin-bottom:-3px;width:auto;max-width:96%;height:100%;max-height:none;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 6px 6px rgba(0,0,0,.55))}
+.ha-podium-place.is-1 .ha-podium-character{filter:drop-shadow(0 6px 10px rgba(0,0,0,.6)) drop-shadow(0 0 16px rgba(255,216,63,.35))}
+.ha-podium-block{margin-top:0}
+.ha-art-fallback{position:relative;z-index:1;display:grid;place-items:center;align-content:center;gap:0;width:74px;height:96px;border:2.5px dashed rgba(255,216,63,.65);border-radius:18px;background:linear-gradient(165deg,rgba(255,216,63,.18),rgba(7,15,52,.72));color:#ffd83f}
+.ha-podium-place.is-1 .ha-art-fallback{width:88px;height:122px}
+.ha-art-fallback i{font-style:normal;font-size:26px;line-height:1;text-shadow:0 2px rgba(0,0,0,.55)}
+.ha-art-fallback b{font:400 21px/1.1 'Lilita One','Fredoka',sans-serif;color:#fff}
+.ha-podium-character + .ha-art-fallback,.ha-rank-character + .ha-art-fallback{display:none}
+.ha-podium-character.image-unavailable + .ha-art-fallback,.ha-rank-character.image-unavailable + .ha-art-fallback{display:grid}
+.ha-ranking li{grid-template-columns:34px 40px minmax(0,1fr) auto}
+.ha-rank-art{display:flex;align-items:flex-end;justify-content:center;width:40px;height:46px}
+.ha-rank-character{width:auto;max-width:100%;height:100%;max-height:none;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 3px 3px rgba(0,0,0,.5))}
+.ha-rank-art .ha-art-fallback{width:36px;height:42px;border-radius:11px}
+.ha-rank-art .ha-art-fallback i{font-size:14px}
+.ha-rank-art .ha-art-fallback b{font-size:11px}
+@media (max-width:560px){
+  .ha-podium{gap:7px}
+  .ha-podium-art{height:104px}
+  .ha-podium-place.is-1 .ha-podium-art{height:134px}
+  .ha-podium-medal{font-size:24px}
+  .ha-podium-place.is-1 .ha-podium-medal{font-size:32px}
+  .ha-podium-crown{font-size:21px}
+  .ha-ranking li{grid-template-columns:28px 34px minmax(0,1fr) auto;gap:8px;padding:9px 10px}
+  .ha-rank-art{width:34px;height:40px}
+}

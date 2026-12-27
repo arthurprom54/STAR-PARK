@@ -1,4 +1,9 @@
-# STAR PARK 7.6.12
+# STAR PARK 7.7.0
+
+## Analítica da House (7.7.0)
+
+- Área nova para os membros, em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período.
+- Bem precisa e sem gastar cota inutilmente: nenhuma consulta nova à API oficial e nenhuma escrita extra — calcula só dos dados que a sincronização já guarda, com resultado em cache de memória no servidor. Partida jogada por 2+ membros juntos conta uma vez no total do grupo; porcentagem sempre com numerador e denominador; período e tamanho da amostra escritos na tela. A API oficial só expõe batalhas recentes e o site guarda as últimas 100 por membro, então "tudo observado" é o que continua guardado, com aviso na tela. Sem telefone nem tag na resposta.
 
 ## Desatualizado de verdade e clubes oficiais (7.6.12)
 
