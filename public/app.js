@@ -22,7 +22,7 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
 function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
 function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
 window.starParkHasRole=userHasRole;
-const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS'};
+const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS','member-analytics':'ANALÍTICA DA HOUSE'};
 // 7.6.11: fusão de verdade — Gestão de membros + Candidaturas +
 // Monitoramento numa lista só de pessoas, sem seções trocáveis.
 // Os atalhos antigos caem na lista já filtrada do jeito certo.
@@ -41,7 +41,7 @@ function setPage(name){
  if(PEOPLE_ALIASES[name]){setPeopleFilter(PEOPLE_ALIASES[name],{render:false});name='admin-people';}
  const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
  const isAdminPage=name.startsWith('admin-')&&name!=='admin-gate';
- if(isMemberPage&&!userHasRole('MEMBER'))name='member-gate';
+ if(isMemberPage&&!userHasRole('MEMBER')&&!(name==='member-analytics'&&userHasRole('ADMIN')))name='member-gate';
  if(isAdminPage&&!userHasRole('ADMIN'))name='admin-gate';
  const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
  $$('.page').forEach(p=>p.classList.toggle('active',p===page));
@@ -54,6 +54,7 @@ function setPage(name){
  window.scrollTo({top:0,behavior:'smooth'});
  if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();
  if(name==='admin-master')loadMaster();
+ if(name==='member-analytics')loadHouseAnalytics();
 }
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
 document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
@@ -2303,3 +2304,386 @@ function renderSupremeAndGhost(session){
     if(exit)exit.onclick=async()=>{try{await api('/api/admin/master/ghost/exit',{method:'POST',body:'{}'});await loadSession();setPage('admin-master');}catch(error){toast(error.message);}};
   }
 }
+
+// 7.7.0 — Analítica da House. Só leitura: busca o resultado
+// pronto do servidor, calculado dos dados que a sincronização já guarda.
+let houseAnalyticsState = { period: '7', data: null, ranking: 'trophies', duelA: '', duelB: '', tab: 'grupo' };
+const HA_RANKINGS = {
+  trophies: { label: 'Mais troféus', format: (v) => fmt(v) },
+  evolution7: { label: 'Evolução em 7 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+  evolution30: { label: 'Evolução em 30 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+  winRate: { label: 'Melhor taxa de vitória', format: (v, e) => `${String(v).replace('.', ',')}% (${e.wins} de ${e.decided})` },
+  mostPlayed: { label: 'Quem mais jogou no período', format: (v) => `${fmt(v)} partidas` },
+  collection: { label: 'Maior coleção', format: (v) => `${fmt(v)} Brawlers` },
+  weekGain: { label: 'Maior saldo da semana', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+};
+const haSigned = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + fmt(v));
+const haPct = (v) => (v == null ? '—' : String(v).replace('.', ',') + '%');
+const haDayLabel = (day) => {
+  const d = new Date(day + 'T12:00:00');
+  return d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+};
+async function loadHouseAnalytics() {
+  const box = $('#houseAnalyticsContent');
+  if (!box) return;
+  const { period, duelA, duelB } = houseAnalyticsState;
+  const query = new URLSearchParams({ period });
+  if (duelA && duelB && duelA !== duelB) { query.set('a', duelA); query.set('b', duelB); }
+  try {
+    houseAnalyticsState.data = await api(`/api/member/analytics?${query.toString()}`);
+    renderHouseAnalytics();
+  } catch (error) {
+    box.innerHTML = `<div class="empty-box"><b>Não deu para carregar a Analítica da House.</b><p>${esc(error.message)}</p></div>`;
+  }
+}
+// ---- Gráficos da Analítica da House (SVG/CSS próprios, sem biblioteca) ----
+const haRateColor = (rate) => (rate == null ? '#8fb6d9' : rate >= 60 ? '#2ee6a8' : rate >= 50 ? '#42c5f1' : rate >= 42 ? '#ffb03a' : '#ff6b9d');
+
+function haDonut(g) {
+  const decided = Math.max(0, g.decided || 0);
+  const r = 74; const c = 2 * Math.PI * r;
+  const winFrac = decided ? g.wins / decided : 0;
+  const lossFrac = decided ? g.losses / decided : 0;
+  return `<svg class="ha-donut" viewBox="0 0 190 190" role="img" aria-label="${esc(haPct(g.winRate))} de vitórias, ${fmt(g.wins)} vitórias e ${fmt(g.losses)} derrotas em ${fmt(decided)} partidas decididas">
+    <defs>
+      <linearGradient id="haWinGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dffce"/><stop offset="1" stop-color="#12b981"/></linearGradient>
+      <linearGradient id="haLossGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9dbd"/><stop offset="1" stop-color="#e83e7e"/></linearGradient>
+      <radialGradient id="haDonutGlow"><stop offset="0" stop-color="#ffd83f" stop-opacity=".28"/><stop offset="1" stop-color="#ffd83f" stop-opacity="0"/></radialGradient>
+    </defs>
+    <circle cx="95" cy="95" r="90" fill="url(#haDonutGlow)"/>
+    <circle cx="95" cy="95" r="${r}" fill="rgba(4,10,38,.55)" stroke="#ffffff2e" stroke-width="26"/>
+    <circle cx="95" cy="95" r="${r}" fill="none" stroke="url(#haWinGrad)" stroke-width="26" stroke-linecap="round"
+      stroke-dasharray="${(winFrac * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 95 95)"/>
+    <circle cx="95" cy="95" r="${r}" fill="none" stroke="url(#haLossGrad)" stroke-width="26" stroke-linecap="round"
+      stroke-dasharray="${(lossFrac * c).toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-winFrac * c).toFixed(1)}" transform="rotate(-90 95 95)"/>
+    <circle cx="95" cy="95" r="58" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="1.5" stroke-dasharray="3 5"/>
+    <text x="95" y="96" text-anchor="middle" class="ha-donut-pct">${esc(haPct(g.winRate))}</text>
+    <text x="95" y="120" text-anchor="middle" class="ha-donut-sub">de vitórias</text>
+  </svg>`;
+}
+
+function haAreaChart(days) {
+  const pts = [];
+  let acc = 0;
+  for (const d of days) { acc += d.net; pts.push({ day: d.day, acc, net: d.net }); }
+  if (!pts.length) return '';
+  const W = 350; const H = 168; const padL = 24; const padR = 24; const padT = 22; const padB = 26;
+  const vals = [0, ...pts.map((p) => p.acc)];
+  const min = Math.min(...vals); const max = Math.max(...vals);
+  const span = Math.max(1, max - min);
+  const x = (i) => padL + (pts.length === 1 ? (W - padL - padR) / 2 : (i / (pts.length - 1)) * (W - padL - padR));
+  const y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.acc).toFixed(1)}`).join(' ');
+  const area = `${line} L${x(pts.length - 1).toFixed(1)},${y(Math.max(min, 0)).toFixed(1)} L${x(0).toFixed(1)},${y(Math.max(min, 0)).toFixed(1)} Z`;
+  const last = pts.at(-1);
+  const labelEvery = Math.ceil(pts.length / 6);
+  return `<svg class="ha-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo acumulado de troféus no período, terminando em ${esc(haSigned(last.acc))}">
+    <defs><linearGradient id="haAreaFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2ee6a8" stop-opacity=".55"/><stop offset="1" stop-color="#1686e7" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="haLineGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#42c5f1"/><stop offset=".55" stop-color="#2ee6a8"/><stop offset="1" stop-color="#ffd83f"/></linearGradient></defs>
+    ${[0.25, 0.5, 0.75].map((f) => `<line x1="${padL}" x2="${W - padR}" y1="${(padT + f * (H - padT - padB)).toFixed(1)}" y2="${(padT + f * (H - padT - padB)).toFixed(1)}" class="ha-grid"/>`).join('')}
+    ${min < 0 ? `<line x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}" class="ha-zero"/>` : ''}
+    <path d="${area}" fill="url(#haAreaFill)"/>
+    <path d="${line}" fill="none" stroke="url(#haLineGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${x(pts.length - 1).toFixed(1)}" cy="${y(last.acc).toFixed(1)}" r="11" fill="#ffd83f" opacity=".25"/>
+    ${pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.acc).toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3}" fill="${p.net >= 0 ? '#2ee6a8' : '#ff5c8a'}" stroke="#07142e" stroke-width="1.6"/>`).join('')}
+    <text x="${Math.min(x(pts.length - 1), W - 34)}" y="${Math.max(14, y(last.acc) - 12)}" text-anchor="middle" class="ha-chart-end">${esc(haSigned(last.acc))}</text>
+    ${pts.map((p, i) => (i % labelEvery === 0 || i === pts.length - 1)
+      ? `<text x="${x(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" class="ha-chart-label">${esc(haDayLabel(p.day).split(',')[1]?.trim() || haDayLabel(p.day))}</text>` : '').join('')}
+  </svg>`;
+}
+
+function haColumnChart(rows, emptyText) {
+  const top = (rows || []).slice(0, 6);
+  if (!top.length) return `<div class="empty-box small-empty">${esc(emptyText)}</div>`;
+  return `<div class="ha-columns">${top.map((row) => {
+    const name = modeLabel(row.name) === row.name ? row.name : modeLabel(row.name);
+    const height = row.winRate == null ? 6 : Math.max(8, Math.round(row.winRate));
+    return `<div class="ha-col">
+      <b class="ha-col-pct" style="color:${haRateColor(row.winRate)}">${esc(haPct(row.winRate))}</b>
+      <div class="ha-col-track"><i style="height:${height}%;background:linear-gradient(180deg,${haRateColor(row.winRate)},${haRateColor(row.winRate)}bb)"></i></div>
+      <span class="ha-col-name">${esc(name)}</span>
+      <small>${row.decided ? `${row.wins} de ${row.decided}` : 'sem decisão'}<br>${fmt(row.battles)} partidas</small>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function haBrawlerBars(rows) {
+  const top = (rows || []).slice(0, 6);
+  if (!top.length) return '<div class="empty-box small-empty">Sem partidas observadas neste período.</div>';
+  const max = Math.max(1, top[0].battles);
+  const palette = ['#8662e8', '#1686e7', '#ff568b', '#ff8a32', '#1db584', '#42c5f1'];
+  return `<div class="ha-hbars">${top.map((row, i) => `
+    <div class="ha-hbar">
+      <span class="ha-hbar-name">${esc(row.name)}</span>
+      <span class="ha-hbar-track"><i style="width:${Math.max(5, Math.round(row.battles / max * 100))}%;background:linear-gradient(90deg,${palette[i % palette.length]},${palette[i % palette.length]}99)"></i></span>
+      <b>${fmt(row.battles)}</b>
+      <span class="ha-rate-chip" style="background:${haRateColor(row.winRate)}">${row.decided ? `${esc(haPct(row.winRate))} · ${row.wins}/${row.decided}` : 'sem decisão'}</span>
+    </div>`).join('')}</div>`;
+}
+
+function haHeatmap(heat) {
+  if (!heat || !heat.max) return '';
+  const short = { 'segunda-feira': 'seg', 'terça-feira': 'ter', 'quarta-feira': 'qua', 'quinta-feira': 'qui', 'sexta-feira': 'sex', 'sábado': 'sáb', 'domingo': 'dom' };
+  return `<div class="ha-heat" role="img" aria-label="Mapa de calor do ritmo da House por dia da semana e faixa de horário">
+    <span></span>${heat.blocks.map((b) => `<span class="ha-heat-head">${esc(b)}</span>`).join('')}
+    ${heat.rows.map((row) => `<span class="ha-heat-day">${esc(short[row.weekday] || row.weekday)}</span>${row.cells.map((n) => {
+      const t = n / heat.max;
+      const bg = n === 0 ? 'rgba(255,255,255,.06)' : `rgba(255,216,63,${(0.16 + t * 0.84).toFixed(2)})`;
+      return `<span class="ha-heat-cell ${t > 0.55 ? 'is-hot' : ''}" style="background:${bg}">${n || ''}</span>`;
+    }).join('')}`).join('')}
+  </div>`;
+}
+
+function haDailyChart(days) {
+  if (!days.length) return '';
+  const W = 350; const H = 238; const padT = 24; const padB = 26; const padX = 6;
+  const max = Math.max(1, ...days.map((d) => Math.max(d.gained, d.lost, Math.abs(d.net))));
+  const midY = padT + (H - padT - padB) / 2;
+  const scale = (H - padT - padB) / 2 / max;
+  const slot = (W - padX * 2) / days.length;
+  const barW = Math.min(20, slot * 0.34);
+  const netLine = days.map((d, i) => `${i ? 'L' : 'M'}${(padX + slot * i + slot / 2).toFixed(1)},${(midY - d.net * scale).toFixed(1)}`).join(' ');
+  const labelEvery = Math.ceil(days.length / 7);
+  const labelY = Math.min(H - 6, midY + Math.max(...days.map((d) => d.lost)) * scale + 20);
+  return `<svg class="ha-chart ha-daily-chart" viewBox="0 0 ${W} ${labelY + 8}" role="img" aria-label="Gráfico dia a dia: troféus ganhos para cima, perdidos para baixo, linha do saldo">
+    <defs>
+      <linearGradient id="haGainGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dffce"/><stop offset="1" stop-color="#12b981"/></linearGradient>
+      <linearGradient id="haLossBarGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5c8a"/><stop offset="1" stop-color="#c9184a"/></linearGradient>
+    </defs>
+    <line x1="${padX}" x2="${W - padX}" y1="${midY}" y2="${midY}" class="ha-zero"/>
+    ${days.map((d, i) => {
+      const cx = padX + slot * i + slot / 2;
+      const gainH = d.gained * scale; const lossH = d.lost * scale;
+      return `<rect x="${(cx - barW - 1).toFixed(1)}" y="${(midY - gainH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(gainH, d.gained ? 2 : 0).toFixed(1)}" rx="4" fill="url(#haGainGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
+      <rect x="${(cx + 1).toFixed(1)}" y="${midY}" width="${barW.toFixed(1)}" height="${Math.max(lossH, d.lost ? 2 : 0).toFixed(1)}" rx="4" fill="url(#haLossBarGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
+      ${i % labelEvery === 0 || i === days.length - 1 ? `<text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" class="ha-chart-label">${esc(haDayLabel(d.day).split(',')[1]?.trim() || '')}</text>` : ''}`;
+    }).join('')}
+    <path d="${netLine}" fill="none" stroke="#ffd83f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    ${days.map((d, i) => `<circle cx="${(padX + slot * i + slot / 2).toFixed(1)}" cy="${(midY - d.net * scale).toFixed(1)}" r="${d.isToday ? 4.6 : 3.4}" fill="#ffd83f" stroke="#101d32" stroke-width="1.5"/>`).join('')}
+    ${days.map((d, i) => (days.length <= 8 || i % labelEvery === 0 || i === days.length - 1)
+      ? `<text x="${(padX + slot * i + slot / 2).toFixed(1)}" y="${Math.max(11, midY - d.net * scale - 9).toFixed(1)}" text-anchor="middle" class="ha-net-label ${d.net >= 0 ? 'is-up' : 'is-down'}">${esc(haSigned(d.net))}</text>` : '').join('')}
+  </svg>
+  <p class="ha-legend"><span><i class="ha-dot ha-dot-gain"></i>ganhou</span><span><i class="ha-dot ha-dot-loss"></i>perdeu</span><span><i class="ha-dot ha-dot-net"></i>saldo do dia</span></p>`;
+}
+
+function haRepresentativeArt(entry, extraClass) {
+  // Pódio só com corpo inteiro: usa apenas o modelo completo que o catálogo já
+  // carrega (modelImageUrl). Nada de retrato/medalhão de reserva — sem modelo,
+  // cai no fallback elegante de estrela + inicial.
+  const brawler = entry.representedBrawlerName ? findRosterBrawler(entry.representedBrawlerName) : null;
+  const fullBody = brawler ? safeImageUrl(brawler.modelImageUrl) : null;
+  const label = entry.representedBrawlerName || cleanDisplayName(entry.displayName);
+  const fallback = `<span class="ha-art-fallback" role="img" aria-label="Imagem de corpo inteiro de ${esc(label)} indisponível"><i aria-hidden="true">★</i><b>${esc(initials(label))}</b></span>`;
+  if (!fullBody) return fallback;
+  return `<img class="brawler-character ${extraClass}" src="${esc(fullBody)}" alt="${esc(brawler.name)} de corpo inteiro" loading="eager" decoding="async" referrerpolicy="no-referrer">${fallback}`;
+}
+
+function haPodium(rows, meta) {
+  const top3 = rows.slice(0, 3);
+  if (!top3.length) return '';
+  const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
+  const places = top3.length === 3 ? [2, 1, 3] : top3.map((_, i) => i + 1);
+  const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  return `<div class="ha-podium">${order.map((entry, i) => `
+    <div class="ha-podium-place is-${places[i]}">
+      ${places[i] === 1 ? '<span class="ha-podium-crown" aria-hidden="true">👑</span>' : ''}
+      <span class="ha-podium-medal" aria-hidden="true">${medals[places[i]]}</span>
+      <b>${esc(cleanDisplayName(entry.displayName))}</b>
+      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) : ''}</small>
+      <strong>${esc(meta.format(entry.value, entry))}</strong>
+      <span class="ha-podium-art">${haRepresentativeArt(entry, 'ha-podium-character')}</span>
+      <div class="ha-podium-block">${places[i]}º</div>
+    </div>`).join('')}</div>`;
+}
+
+function haRankingList(rows, meta) {
+  if (!rows.length) return '<div class="empty-box small-empty">Ainda não há dados suficientes para este ranking no período.</div>';
+  const maxAbs = Math.max(1, ...rows.map((e) => Math.abs(e.value || 0)));
+  return `${haPodium(rows, meta)}
+  <ol class="ha-ranking">${rows.map((entry, index) => `
+    <li>
+      <span class="ha-rank-pos">${index + 1}º</span>
+      <span class="ha-rank-art">${haRepresentativeArt(entry, 'ha-rank-character')}</span>
+      <span class="ha-rank-main"><b>${esc(cleanDisplayName(entry.displayName))}</b>
+      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) + ' · ' : ''}${fmt(entry.battles)} partidas no período${entry.partialBase ? ' · base parcial' : ''}</small>
+      <span class="ha-rank-track"><i style="width:${Math.max(4, Math.round(Math.abs(entry.value || 0) / maxAbs * 100))}%" class="${(entry.value || 0) < 0 ? 'is-negative' : ''}"></i></span></span>
+      <strong>${esc(meta.format(entry.value, entry))}</strong>
+    </li>`).join('')}</ol>`;
+}
+
+function haDuelBars(duel) {
+  return `<div class="ha-duel-rows">${duel.categories.map((c) => {
+    const format = (v) => v == null ? 'sem dados' : c.format === 'percent' ? haPct(v) : c.format === 'signed' ? haSigned(v) : fmt(v);
+    const aAbs = Math.abs(c.aValue || 0); const bAbs = Math.abs(c.bValue || 0);
+    const max = Math.max(1, aAbs, bAbs);
+    const aW = c.aValue == null ? 0 : Math.max(4, Math.round(aAbs / max * 100));
+    const bW = c.bValue == null ? 0 : Math.max(4, Math.round(bAbs / max * 100));
+    const note = c.note ? (c.id === 'strongMode' ? c.note.split(' × ').map((n) => modeLabel(n)).join(' × ') : c.note) : '';
+    return `<div class="ha-duel-row">
+      <span class="ha-duel-val ${c.winner === 'a' ? 'is-winner' : ''}">${esc(format(c.aValue))}</span>
+      <span class="ha-duel-mirror">
+        <span class="ha-duel-side is-a"><i style="width:${aW}%" class="${c.winner === 'a' ? 'is-winner' : ''}"></i></span>
+        <span class="ha-duel-side is-b"><i style="width:${bW}%" class="${c.winner === 'b' ? 'is-winner' : ''}"></i></span>
+      </span>
+      <span class="ha-duel-val ${c.winner === 'b' ? 'is-winner' : ''}">${esc(format(c.bValue))}</span>
+      <small class="ha-duel-label">${esc(c.label)}${note ? ` · ${esc(note)}` : ''}${c.winner === 'tie' ? ' · empate' : ''}</small>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function renderHouseAnalytics() {
+  const box = $('#houseAnalyticsContent');
+  const data = houseAnalyticsState.data;
+  if (!box || !data) return;
+  const g = data.group;
+  const tab = houseAnalyticsState.tab || 'grupo';
+  const periodLabel = data.period === 'all' ? 'tudo guardado' : `${data.period} dias`;
+  const rankingMeta = HA_RANKINGS[houseAnalyticsState.ranking];
+  const rankingRows = data.rankings[houseAnalyticsState.ranking] || [];
+  const duel = data.duel;
+  const memberOptions = (selected) => '<option value="">Escolher membro</option>' + data.members
+    .map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? 'selected' : ''}>${esc(cleanDisplayName(m.displayName))}</option>`).join('');
+  const tabs = [['grupo', 'Grupo'], ['diaadia', 'Dia a dia'], ['rankings', 'Rankings'], ['duelo', 'Duelo']];
+  const groupTab = `
+  <section class="ha-screen ha-screen-group">
+    <div class="ha-hero">
+      <img class="ha-hero-crew" src="/assets/hero-crew.svg" alt="" aria-hidden="true">
+      <div class="ha-hero-shade" aria-hidden="true"></div>
+      <div class="ha-hero-copy">
+        <span class="ha-kicker">A HOUSE JOGANDO JUNTA</span>
+        <div class="ha-hero-main">
+          ${haDonut(g)}
+          <div class="ha-hero-numbers">
+            <small>SALDO DE TROFÉUS</small>
+            <strong class="${g.net >= 0 ? 'ha-up' : 'ha-down'}">${haSigned(g.net)}</strong>
+            <span class="ha-hero-pills"><b class="ha-pill is-gain">+${fmt(g.gained)} ganhou</b><b class="ha-pill is-loss">−${fmt(g.lost)} perdeu</b></span>
+          </div>
+        </div>
+        <p class="ha-hero-line"><b>${fmt(g.wins)} vitórias</b> em ${fmt(g.decided)} decididas · ${fmt(g.losses)} derrotas</p>
+        <div class="ha-stat-strip">
+          <div><b>${fmt(g.battles)}</b><small>partidas</small></div>
+          <div><b>${fmt(data.sample.activeMembers)}/${fmt(data.sample.totalMembers)}</b><small>membros</small></div>
+          <div><b>${data.rhythm.peakHour ? esc(data.rhythm.peakHour.name) : '—'}</b><small>${data.rhythm.peakWeekday ? esc(data.rhythm.peakWeekday.name.replace('-feira','')) : 'ritmo'}</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="ha-block">
+      <h4>Saldo acumulado</h4>
+      ${haAreaChart(data.daily.days)}
+    </div>
+    <div class="ha-block">
+      <h4>Modos</h4>
+      ${data.modeStrength.strong ? `<p class="ha-note">Forte: <b>${esc(modeLabel(data.modeStrength.strong.name))}</b> ${haPct(data.modeStrength.strong.winRate)} (${data.modeStrength.strong.wins}/${data.modeStrength.strong.decided}) · fraco: <b>${esc(modeLabel(data.modeStrength.weak.name))}</b> ${haPct(data.modeStrength.weak.winRate)} (${data.modeStrength.weak.wins}/${data.modeStrength.weak.decided})</p>` : ''}
+      ${haColumnChart(data.modes, 'Sem partidas observadas neste período.')}
+    </div>
+    <div class="ha-block">
+      <h4>Mapas</h4>
+      ${data.mapStrength.strong ? `<p class="ha-note">Forte: <b>${esc(data.mapStrength.strong.name)}</b> ${haPct(data.mapStrength.strong.winRate)} (${data.mapStrength.strong.wins}/${data.mapStrength.strong.decided}) · fraco: <b>${esc(data.mapStrength.weak.name)}</b> ${haPct(data.mapStrength.weak.winRate)} (${data.mapStrength.weak.wins}/${data.mapStrength.weak.decided})</p>` : ''}
+      ${haColumnChart(data.maps, 'Sem partidas observadas neste período.')}
+    </div>
+    <div class="ha-block">
+      <h4>Brawlers em partida</h4>
+      ${haBrawlerBars(data.brawlersUsed)}
+    </div>
+    <div class="ha-block">
+      <h4>Ritmo da House</h4>
+      ${haHeatmap(data.rhythm.heatmap)}
+      ${data.collection ? `<p class="ha-note">Coleção: <b>${String(data.collection.averageBrawlers).replace('.', ',')} Brawlers</b> por membro · ${fmt(data.collection.gadgets)} acessórios · ${fmt(data.collection.starPowers)} poderes estrela · ${fmt(data.collection.gears)} equipamentos</p>` : ''}
+    </div>
+  </section>`;
+  const dailyTab = `
+  <section class="ha-screen">
+    <div class="ha-block ha-block-hero">
+      <span class="ha-kicker">DIA A DIA · 00:00–23:59</span>
+      <h3 class="ha-screen-title">Ganhou, perdeu, saldo</h3>
+      ${haDailyChart(data.daily.days)}
+      <p class="ha-note ha-note-center">${data.daily.bestDay ? `Melhor: <b>${esc(haDayLabel(data.daily.bestDay.day))}</b> ${haSigned(data.daily.bestDay.net)}` : 'Sem dias com partidas neste período.'}${data.daily.worstDay ? ` · pior: <b>${esc(haDayLabel(data.daily.worstDay.day))}</b> ${haSigned(data.daily.worstDay.net)}` : ''}${data.daily.positiveStreak ? ` · <b>${fmt(data.daily.positiveStreak)} dias no positivo</b>` : ''}</p>
+    </div>
+    <div class="ha-days">
+      ${[...data.daily.days].reverse().map((d) => `
+      <div class="ha-day ${d.isToday ? 'is-today' : ''}">
+        <div class="ha-day-head"><b>${esc(haDayLabel(d.day))}${d.isToday ? ' · hoje, ainda contando' : ''}</b><strong class="${d.net >= 0 ? 'ha-up' : 'ha-down'}">${haSigned(d.net)}</strong></div>
+        <small>ganhou <b class="ha-up">+${fmt(d.gained)}</b> · perdeu <b class="ha-down">−${fmt(d.lost)}</b> · ${fmt(d.battles)} partidas (${fmt(d.wins)}V × ${fmt(d.losses)}D) · ${fmt(d.activeMembers)} membros</small>
+      </div>`).join('')}
+    </div>
+  </section>`;
+  const rankingsTab = `
+  <section class="ha-screen">
+    <div class="ha-block ha-block-hero ha-ranking-hero">
+      <div class="ha-block-head"><div><span class="ha-kicker">RANKINGS DA HOUSE</span><h3 class="ha-screen-title">${esc(rankingMeta.label)}</h3></div>
+      <button type="button" class="ha-copy" data-ha-copy-ranking>Copiar</button></div>
+      <div class="ha-chip-row" role="group" aria-label="Tipo de ranking">
+        ${Object.entries(HA_RANKINGS).map(([key, meta]) => `<button type="button" class="ha-chip ${houseAnalyticsState.ranking === key ? 'is-active' : ''}" data-ha-ranking="${key}">${esc(meta.label)}</button>`).join('')}
+      </div>
+      ${houseAnalyticsState.ranking === 'winRate' ? `<p class="ha-note">Mínimo de ${fmt(data.rankings.winRateMinDecided)} partidas decididas.</p>` : ''}
+      ${haRankingList(rankingRows, rankingMeta)}
+    </div>
+  </section>`;
+  const duelTab = `
+  <section class="ha-screen">
+    <div class="ha-block ha-block-hero">
+      <div class="ha-block-head"><div><span class="ha-kicker">DUELO DE PERFIL</span><h3 class="ha-screen-title">Um de frente pro outro</h3></div>
+      ${duel ? '<button type="button" class="ha-copy" data-ha-copy-duel>Copiar</button>' : ''}</div>
+      <div class="ha-duel-pickers">
+        <label>Primeiro<select id="haDuelA">${memberOptions(houseAnalyticsState.duelA)}</select></label>
+        <span class="ha-vs">VS</span>
+        <label>Segundo<select id="haDuelB">${memberOptions(houseAnalyticsState.duelB)}</select></label>
+      </div>
+      ${duel ? `
+      <div class="ha-duel-score">
+        <div class="ha-duel-side-name is-a"><b>${esc(cleanDisplayName(duel.a.displayName))}</b><small>${duel.a.representedBrawlerName ? esc(duel.a.representedBrawlerName) + ' · ' : ''}${fmt(duel.a.battles)} partidas</small></div>
+        <strong>${duel.scoreA}<span>×</span>${duel.scoreB}</strong>
+        <div class="ha-duel-side-name is-b"><b>${esc(cleanDisplayName(duel.b.displayName))}</b><small>${duel.b.representedBrawlerName ? esc(duel.b.representedBrawlerName) + ' · ' : ''}${fmt(duel.b.battles)} partidas</small></div>
+      </div>
+      ${haDuelBars(duel)}` : '<p class="ha-note ha-note-center">Escolha dois membros. Mesmo período, empate é empate.</p>'}
+    </div>
+  </section>`;
+  box.innerHTML = `
+  <div class="ha-arena">
+    <nav class="ha-tabs" aria-label="Analítica da House">
+      ${tabs.map(([key, label]) => `<button type="button" class="${tab === key ? 'is-active' : ''}" data-ha-tab="${key}" aria-pressed="${tab === key}">${label}</button>`).join('')}
+    </nav>
+    <div class="ha-controls">
+      <div class="ha-chip-row" role="group" aria-label="Período">
+        ${[['7', '7 dias'], ['30', '30 dias'], ['all', 'Tudo observado']].map(([value, label]) => `<button type="button" class="ha-chip ${data.period === value ? 'is-active' : ''}" data-ha-period="${value}">${label}</button>`).join('')}
+      </div>
+      <p class="ha-sample">★ ${fmt(data.sample.uniqueBattles)} partidas observadas · dia 00:00–23:59</p>
+    </div>
+    ${tab === 'diaadia' ? dailyTab : tab === 'rankings' ? rankingsTab : tab === 'duelo' ? duelTab : groupTab}
+    <div class="ha-warnings">${data.warnings.map((w) => `<p>• ${esc(w)}</p>`).join('')}</div>
+  </div>`;
+}
+function haCopyText(text) {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => toast('Resultado copiado.'));
+  toast('Não deu para copiar neste navegador.');
+  return Promise.resolve();
+}
+document.addEventListener('click', (event) => {
+  const tabButton = event.target.closest('[data-ha-tab]');
+  if (tabButton) { houseAnalyticsState.tab = tabButton.dataset.haTab; renderHouseAnalytics(); return; }
+  const periodButton = event.target.closest('[data-ha-period]');
+  if (periodButton) { houseAnalyticsState.period = periodButton.dataset.haPeriod; loadHouseAnalytics(); return; }
+  const rankingButton = event.target.closest('[data-ha-ranking]');
+  if (rankingButton) { houseAnalyticsState.ranking = rankingButton.dataset.haRanking; renderHouseAnalytics(); return; }
+  const data = houseAnalyticsState.data;
+  if (!data) return;
+  if (event.target.closest('[data-ha-copy-ranking]')) {
+    const meta = HA_RANKINGS[houseAnalyticsState.ranking];
+    const lines = (data.rankings[houseAnalyticsState.ranking] || []).map((e, i) => `${i + 1}º ${cleanDisplayName(e.displayName)} — ${meta.format(e.value, e)}`);
+    haCopyText(`⭐ STAR PARK · ${meta.label}\n${lines.join('\n')}`);
+  }
+  if (event.target.closest('[data-ha-copy-duel]') && data.duel) {
+    const d = data.duel;
+    haCopyText(`⚔️ Duelo de perfil STAR PARK\n${cleanDisplayName(d.a.displayName)} ${d.scoreA} × ${d.scoreB} ${cleanDisplayName(d.b.displayName)}${d.ties ? ` (${d.ties} empate(s))` : ''}`);
+  }
+});
+document.addEventListener('change', (event) => {
+  if (event.target.id === 'haDuelA' || event.target.id === 'haDuelB') {
+    houseAnalyticsState.duelA = $('#haDuelA')?.value || '';
+    houseAnalyticsState.duelB = $('#haDuelB')?.value || '';
+    if (houseAnalyticsState.duelA && houseAnalyticsState.duelA === houseAnalyticsState.duelB) { toast('Escolha dois membros diferentes.'); return; }
+    loadHouseAnalytics();
+  }
+});
