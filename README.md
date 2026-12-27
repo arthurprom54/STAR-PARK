@@ -1,4 +1,8 @@
-# STAR PARK 7.6.10
+# STAR PARK 7.6.11
+
+## Fusão: Membros e candidaturas numa lista só (7.6.11)
+
+- Gestão de membros, Candidaturas e Monitoramento fundidos de verdade numa lista só de pessoas, sem seções trocáveis: quem espera vem primeiro, filtros Todos/Esperando/Membros/Desatualizados sobre a mesma lista, busca única e monitoramento dentro do cartão de cada membro. Contador grande de candidaturas esperando no topo e atalhos antigos caindo na lista já filtrada. Nenhuma regra de negócio muda.
 
 ## Pacote Mestre da Conta principal (7.6.10)
 

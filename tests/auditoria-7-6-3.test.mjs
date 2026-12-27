@@ -16,7 +16,7 @@ function section(html, id) {
 
 test('7.6.3 lista dos administradores na Gestão de membros, candidato na Gestão de Brawlers', async () => {
   const html = await read('public/index.html');
-  const members = section(html, 'admin-members');
+  const members = section(html, 'admin-people');
   const brawlers = section(html, 'admin-brawlers');
   assert.match(members, /id="copyBrawlerAdminList"[^>]*>COPIAR LISTA \(ADMINISTRAÇÃO\)/);
   assert.match(members, /id="adminListFeedback"/);
@@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
     read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
   ]);
   const version = JSON.parse(pkg).version;
-  assert.equal(version, '7.6.10');
+  assert.equal(version, '7.6.11');
   assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
   const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
   assert.ok(versions.length >= 9, 'index tem assets versionados');

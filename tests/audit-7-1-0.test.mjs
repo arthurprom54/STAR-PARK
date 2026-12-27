@@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é 
   assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
   assert.match(sp7, /member-journal/);
   assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
-  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.10/);
-  assert.match(html, /app\.js\?v=7\.6\.10/);
-  assert.match(sw, /7\.6\.10/);
-  assert.equal(JSON.parse(pkg).version, '7.6.10');
+  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.11/);
+  assert.match(html, /app\.js\?v=7\.6\.11/);
+  assert.match(sw, /7\.6\.11/);
+  assert.equal(JSON.parse(pkg).version, '7.6.11');
 });

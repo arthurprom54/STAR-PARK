@@ -4,7 +4,7 @@
 // do candidato saía no formato antigo. Agora é network-first: busca na rede
 // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
 // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
-const CACHE='star-park-public-shell-7.6.10';
+const CACHE='star-park-public-shell-7.6.11';
 const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(CACHE)

@@ -45,8 +45,8 @@ test('7.2.1 membro nao troca Brawler representante; administracao continua', asy
   assert.doesNotMatch(server, /Brawler representante alterado pelo membro/);
   // administracao preservada
   assert.match(server, /api\\\/admin\\\/members\\\/\(\[\^\/\]\+\)\\\/representative-brawler/);
-  assert.match(next, /data-set-representative/);
-  assert.match(next, /Alterar Brawler representante/);
+  assert.match(app, /data-set-representative/); // 7.6.11 fusão: administração troca pelo cartão, na lista única
+  assert.match(app, /Alterar Brawler representante/);
   // perfil do membro explica a regra
   assert.match(app, /member-representative-note/);
   assert.match(app, /definido pela administração da House/);
@@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
   const [pkg, server, html, sw] = await Promise.all([
     read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.6.10');
-  assert.match(server, /APP_VERSION = '7\.6\.10'/);
-  assert.match(html, /replay-7-2\.css\?v=7\.6\.10/);
-  assert.match(sw, /star-park-public-shell-7\.6\.10/);
+  assert.equal(JSON.parse(pkg).version, '7.6.11');
+  assert.match(server, /APP_VERSION = '7\.6\.11'/);
+  assert.match(html, /replay-7-2\.css\?v=7\.6\.11/);
+  assert.match(sw, /star-park-public-shell-7\.6\.11/);
 });
 
 test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {

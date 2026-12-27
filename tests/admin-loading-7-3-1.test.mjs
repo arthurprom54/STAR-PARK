@@ -31,12 +31,12 @@ test('7.3.2 admin carrega antes da parte pública e em duas etapas', async () =>
   const app = await read('public/app.js');
   const init = app.slice(app.indexOf('async function init()'));
   assert.ok(init.indexOf('await loadAdminData()') < init.indexOf('void loadPublic()'));
-  assert.match(app, /const first=\['overview','applications','members'\]/);
+  assert.match(app, /const first=\['overview','applications','members','monitoring'\]/); // 7.6.11 fusão: monitoramento entra na primeira etapa, para a lista única já nascer completa
   assert.match(app, /const rest=\['events','announcements','audit','users','account-requests','privacy','settings'\]/);
 });
 
 test('renderização inicial do admin não quebra sem settings carregado (regressão 7.3.2)', async () => {
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],gateway:\{\},settings:\{\}\}/);
+  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],monitoring:\[\],monitoringSummary:\{\},events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],gateway:\{\},settings:\{\}\}/); // 7.6.11 fusão
   assert.match(app, /function renderSettings\(\)\{const f=\$\('#settingsForm'\),s=admin\.settings\|\|\{\};/);
 });
