@@ -175,7 +175,7 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
   const appJs = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
   assert.match(appJs, /SINCRONIZAR TAG DA CANDIDATURA/);
   assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
-  assert.match(appJs, /app\.id===m\.applicationId\|\|tagA===tagM/);
+  assert.match(appJs, /app\.id===member\.applicationId\|\|clean\(app\.playerTag\)===clean\(member\.playerTag\)/); // 7.6.11 fusão: mesma regra, no cartão único
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.6.10');
+  assert.equal(health.appVersion, '7.6.11');
 });

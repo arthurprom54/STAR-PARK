@@ -39,7 +39,7 @@
     'member-home': 'grid', 'member-profile': 'user', 'member-trophies': 'bolt',
     'member-events': 'calendar', 'member-news': 'news', 'member-privacy': 'shield',
     'member-season': 'target', 'member-representative': 'star', 'member-journal': 'journal',
-    'admin-home': 'grid', 'admin-applications': 'inbox', 'admin-members': 'users',
+    'admin-home': 'grid', 'admin-people': 'users', 'admin-applications': 'inbox', 'admin-members': 'users',
     'admin-monitor': 'activity', 'admin-clubs': 'clubs', 'admin-member-accounts': 'key',
     'admin-brawlers': 'star', 'admin-events': 'calendar', 'admin-announcements': 'news',
     'admin-messages': 'mail', 'admin-team': 'flag', 'admin-audit': 'list',

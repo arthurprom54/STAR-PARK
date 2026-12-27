@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import net from 'node:net';import os from 'node:os';import path from 'node:path';
 import fs from 'node:fs/promises';import crypto from 'node:crypto';
 import {promisify} from 'node:util';import {fileURLToPath} from 'node:url';
-// 7.6.10 Pacote Mestre da Conta principal.
+// 7.6.11 Pacote Mestre da Conta principal.
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 let child,base,tempData,principal,propriedade,admin,membro;
 const PW='Principal!Forte2026',PW2='Equipe!Forte2026';
