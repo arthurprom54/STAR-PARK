@@ -1,0 +1,863 @@
+name: "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais (arquivo único)"
+
+# Uma única execução sobre a 7.6.11. Pedido da Zilene em 27/12/2026:
+# a página de membros dizia que quase todo mundo estava DESATUALIZADO
+# mesmo com a conferência dando certo, e o gráfico de clubes contava
+# qualquer clube do perfil em vez dos clubes oficiais da casa.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.6.12 (desatualizados e clubes oficiais) em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_DESATUALIZADOS_7_6_12"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-6-12-desatualizados
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.6.12 (desatualizados), testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_DESATUALIZADOS_7_6_12' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-6-12-desatualizados-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.6.12 (desatualizados e clubes oficiais) de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.6.11':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.6.11, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-6-12-desatualizados.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index 2c01613..4636f7a 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,4 +1,10 @@
+          -# STAR PARK 7.6.11
+          +# STAR PARK 7.6.12
+          +
+          +## Desatualizado de verdade e clubes oficiais (7.6.12)
+          +
+          +- O selo DESATUALIZADO parou de mentir: ele só aparece quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API). Data antiga da última mudança, sozinha, não marca mais ninguém — quando nada muda, a casa não grava de novo para economizar a cota. Quem veio parcial (perfil conferido, histórico de batalhas faltando) ganha o selo PARCIAL, sem contar como desatualizado. O cartão mostra "ÚLTIMA MUDANÇA REGISTRADA" e a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco.
+          +- O gráfico "No clube × fora" (que contava qualquer clube do perfil) virou "Clubes oficiais da STAR PARK": os clubes cadastrados da casa, com jogadores x/30, vagas, troféus do clube e quantos membros da casa estão em cada um, mais o total dentro × fora dos clubes oficiais.
+          +
+           
+           ## Fusão: Membros e candidaturas numa lista só (7.6.11)
+           
+          diff --git a/lib/vault.mjs b/lib/vault.mjs
+          index d20cbed..462bd31 100644
+          --- a/lib/vault.mjs
+          +++ b/lib/vault.mjs
+          @@ -48,6 +48,7 @@ export function emptyVaultMeta() {
+               survivalHistory: [],
+               controls: { syncsPaused: false, forceEconomic: false, updateLockReleased: false },
+               reconciliations: [],
+          +    playerSyncHeartbeat: null, // 7.6.12: última rodada de jogadores, sem cota
+             };
+           }
+           
+          diff --git a/package.json b/package.json
+          index 6d5e15d..4170e52 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.6.11",
+          +  "version": "7.6.12",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index e844a85..0d7142c 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -921,9 +921,18 @@ function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEED
+           // Candidaturas rejeitadas/canceladas ficam no fim, com o botão de ocultar.
+           // O monitoramento mora dentro do cartão do membro; os números gerais
+           // ficam no "Números da casa", no topo da mesma página.
+          +// 7.6.12: desatualizado DE VERDADE é só quem nunca foi capturado ou cuja
+          +// última conferência falhou (pendente, erro ou limite da API). A data da
+          +// última mudança pode ser antiga sem problema: quando nada muda, a casa
+          +// não grava de novo, para economizar a cota — e o perfil continua certo.
+          +// PARCIAL (perfil conferido, só o histórico de batalhas faltou) não conta.
+           function peopleIsStale(member){
+          - const last=member.currentTrophiesCapturedAt||member.lastSyncAttemptAt||null;
+          - return !last||Date.now()-Date.parse(last)>10*60*1000||(member.apiSyncStatus&&member.apiSyncStatus!=='OK');
+          + if(!member||!member.currentTrophiesCapturedAt)return true;
+          + return !['OK','PARTIAL'].includes(member.apiSyncStatus||'PENDING');
+          +}
+          +function peopleSyncLabel(member){
+          + if(peopleIsStale(member))return 'DESATUALIZADO';
+          + return member.apiSyncStatus==='PARTIAL'?'PARCIAL':'ATUALIZADO';
+           }
+           function peopleSearchText(value){
+            return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+          @@ -1007,7 +1016,8 @@ function peopleMemberMonitoring(member,summary){
+              <div class="sp-monitor-owned">${owned.map(b=>`<span><b>${esc(b.name)}</b> · ${b.trophies==null?'—':fmt(b.trophies)} troféus · Poder ${b.power==null?'—':esc(b.power)}<small>${[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))].map(esc).join(' · ')}</small></span>`).join('')||'<small>O perfil não forneceu coleção detalhada nesta consulta.</small>'}</div>
+              <p><b>Últimas ações administrativas relacionadas:</b> ${(member.adminHistory||[]).length?(member.adminHistory||[]).map(entry=>`${esc(entry.action)} · ${esc(entry.detail||'')} · ${esc(entry.actorName||'Sistema')} · ${esc(dateTime(entry.at))}`).join(' | '):'Nenhuma ação vinculada encontrada no registro recente de auditoria.'}</p>
+              <p><b>Cosméticos, pins, sprays e ícones:</b> ${Array.isArray(member.cosmetics)&&member.cosmetics.length?member.cosmetics.map(x=>esc(x.name||x)).join(' · '):'Inventário completo não disponibilizado pela API nesta consulta; nenhum item é presumido.'}</p>
+          -   <p><b>Última sincronização:</b> ${esc(lastSync?dateTime(lastSync):'Nunca sincronizado')} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
+          +   <p><b>Última mudança registrada:</b> ${esc(lastSync?dateTime(lastSync):'Nunca registrado')} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
+          +   <p>A casa confere os perfis sozinha de tempos em tempos. Quando nada mudou, ela não grava de novo, para economizar a cota — por isso a data da última mudança pode ser antiga mesmo com o perfil atualizado.</p>
+              <p><b>Batalhas:</b> são somente registros recentes observados pelo Star Park; o Battle Log oficial pode atrasar e não representa o histórico completo da conta.</p>
+             </div>
+             <div class="sp-monitor-actions">
+          @@ -1023,7 +1033,8 @@ function peopleMemberCard(member,monitoring,summary){
+            const m={...member,...(monitoring||{})};
+            const {app,linked,tagDiverged}=peopleLinkedApplication(member);
+            const stale=peopleIsStale(m);
+          - const lastSync=m.currentTrophiesCapturedAt||m.lastSyncAttemptAt||null;
+          + const lastChange=m.currentTrophiesCapturedAt||null;
+          + const syncLabel=peopleSyncLabel(m);
+            const lastPair=(m.trophyHistory||[]).filter(item=>Number.isFinite(Number(item.trophies))).slice(-2);
+            const suddenDrop=lastPair.length===2?Number(lastPair[1].trophies)-Number(lastPair[0].trophies)<-500:false;
+            const portrait=window.starParkBrawlerPortraitMarkup?.(m.representedBrawlerName,'sp-person-brawler')||'';
+          @@ -1045,7 +1056,7 @@ function peopleMemberCard(member,monitoring,summary){
+            return `<article class="sp-person-card is-member ${stale&&m.status==='ACTIVE'?'is-stale':''}" data-person-kind="member" data-id="${esc(m.id)}">
+             <div class="sp-person-head">${avatar}
+              <div class="sp-person-title"><b>${esc(m.displayName)}</b><small>${esc(m.gameNickname||'Nickname não disponível na API')} · ${esc(tagLabel(m.playerTag))}</small></div>
+          -   <span class="sp-person-tags"><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span><span class="status-tag ${stale?'warn':'good'}">${stale?'DESATUALIZADO':'ATUALIZADO'}</span></span></div>
+          +   <span class="sp-person-tags"><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span><span class="status-tag ${stale?'warn':syncLabel==='PARCIAL'?'':'good'}">${syncLabel}</span></span></div>
+             <p class="sp-person-kind">★ Membro da casa · entrada em ${esc(dateTime(m.joinedAt))}</p>
+             <div class="sp-person-facts">
+              ${peopleFact('REPRESENTANTE',m.representedBrawlerName)}
+          @@ -1054,9 +1065,9 @@ function peopleMemberCard(member,monitoring,summary){
+              ${peopleFact('CLUBE',club)}
+              ${peopleFact('FAIXA ETÁRIA',ageRange)}
+              ${phone?peopleFact('TELEFONE',phone):''}
+          -   ${peopleFact('ÚLTIMA SINCRONIZAÇÃO',lastSync?dateTime(lastSync):'Nunca sincronizado')}
+          +   ${peopleFact('ÚLTIMA MUDANÇA REGISTRADA',lastChange?dateTime(lastChange):'Nunca registrado')}
+             </div>
+          -  ${stale?`<span class="sp-monitor-alert">Sincronização desatualizada ou indisponível · ${esc(genericStatusLabel(m.apiSyncStatus||'Sem registro'))}</span>`:''}
+          +  ${stale?`<span class="sp-monitor-alert">A última conferência não deu certo · ${esc(genericStatusLabel(m.apiSyncStatus||'Sem registro'))}</span>`:syncLabel==='PARCIAL'?'<span class="sp-monitor-alert">Perfil atualizado; o histórico de batalhas não veio nesta consulta.</span>':''}
+             ${suddenDrop?'<span class="sp-monitor-alert">Queda superior a 500 troféus entre os dois últimos snapshots.</span>':''}
+             ${linked?(tagDiverged?'<small class="rank-pending-note">Candidatura vinculada, mas com a tag antiga. Sincronize para deixar tudo igual.</small>':''):'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}
+             <div class="sp-person-chart"><div class="sp-person-chart-head"><b>★ Evolução de troféus</b><small>Registros guardados pelo Star Park</small></div>${peopleTrophyLine(m.trophyHistory||[])}</div>
+          @@ -1128,6 +1139,19 @@ function peopleHouseEvolution(active){
+            const dayLabel=day=>{const parts=day.split('-');return `${parts[2]}/${parts[1]}`;};
+            return `<section class="sp-chart-card sp-chart-wide"><h3>Evolução dos troféus da casa</h3><p>Soma do último troféu registrado de cada membro até cada dia (${last.count} membro(s) com registro no último dia).</p><div class="sp-house-line"><svg viewBox="0 0 100 52" preserveAspectRatio="none" role="img" aria-label="Evolução dos troféus da casa: de ${fmt(first.total)} para ${fmt(last.total)}"><polygon points="0,47 ${coords} 100,47" fill="#168fe8" opacity=".16"/><polyline points="${coords}" fill="none" stroke="#6852ca" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/><circle cx="100" cy="${(46-(last.total-min)/span*38).toFixed(2)}" r="2.6" fill="#ffb703" stroke="#fff" stroke-width="1"/></svg><div class="sp-house-line-meta"><span>${dayLabel(first.day)} · ${fmt(first.total)}</span><strong class="${delta>0?'is-up':delta<0?'is-down':''}">${delta>0?'+':''}${fmt(delta)} troféus</strong><span>${dayLabel(last.day)} · ${fmt(last.total)}</span></div></div></section>`;
+           }
+          +// 7.6.12: os clubes oficiais da casa de verdade (Rede de Clubes), com
+          +// jogadores x/30, vagas e troféus — não qualquer clube do perfil.
+          +function peopleOfficialClubsHtml(summary){
+          + const data=summary&&summary.officialClubs;
+          + if(!data||!Array.isArray(data.clubs)||!data.clubs.length)
+          +  return '<section class="sp-chart-card"><h3>Clubes oficiais da STAR PARK</h3><p>Nenhum clube oficial cadastrado na Rede de Clubes ainda.</p></section>';
+          + const rows=data.clubs.map(club=>{
+          +  const players=Number(club.players)||0,capacity=Number(club.capacity)||30;
+          +  const vacancies=Math.max(0,capacity-players);
+          +  return `<div class="sp-club-row"><div class="sp-club-row-head"><b>${esc(club.name)}</b><span>${fmt(players)}/${capacity} jogadores</span></div><div class="sp-club-bar"><i style="width:${Math.min(100,capacity?players/capacity*100:0)}%"></i></div><small>${vacancies?`${vacancies} vaga(s)`:'Lotado'} · ${club.trophies==null?'troféus do clube sem dado':`${fmt(club.trophies)} troféus do clube`} · ${fmt(club.siteMembers||0)} membro(s) da casa aqui</small></div>`;
+          + }).join('');
+          + return `<section class="sp-chart-card"><h3>Clubes oficiais da STAR PARK</h3><p>Os clubes cadastrados da casa, com jogadores e vagas. ${fmt(data.siteMembersInside||0)} membro(s) da casa estão nos clubes oficiais e ${fmt(data.siteMembersOutside||0)} estão fora deles.</p>${rows}</section>`;
+          +}
+           function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
+            const source=monitoring.length?monitoring:members;
+            const active=source.filter(m=>m.status==='ACTIVE');
+          @@ -1140,27 +1164,20 @@ function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
+            for(const value of trophyValues){const band=trophyBands.find(item=>value>=item.min&&value<=item.max);if(band)band.count++;}
+            const knownTrophyMembers=trophyBands.reduce((sum,item)=>sum+item.count,0);
+            const updated=active.length-stale;
+          - const clubKnown=active.filter(m=>typeof m.inClub==='boolean');
+          - const inClub=clubKnown.length?clubKnown.filter(m=>m.inClub).length:active.filter(m=>cleanDisplayName(m.playerStats?.club?.name)).length;
+          - const clubTotal=clubKnown.length||active.length;
+          - const clubNote=clubKnown.length?'Membros ativos no clube da casa.':'Membros ativos com clube informado no perfil.';
+            const donuts=[
+          -  peopleDonut('Atualizados × desatualizados','Saúde da sincronização dos membros ativos.',[
+          +  peopleDonut('Atualizados × desatualizados','Atualizado = a última conferência deu certo, mesmo sem mudança de troféus.',[
+              {label:'Atualizados',value:updated,color:'#168fe8'},
+              {label:'Desatualizados',value:stale,color:'#ff568b'}],'atualizados'),
+             peopleDonut('Esperando × membros','Candidaturas esperando entrar e membros ativos na casa.',[
+              {label:'Membros ativos',value:active.length,color:'#6852ca'},
+          -   {label:'Esperando',value:waitingCount,color:'#ffb703'}],'membros'),
+          -  peopleDonut('No clube × fora',clubNote,[
+          -   {label:'No clube',value:inClub,color:'#0871c9'},
+          -   {label:'Fora do clube',value:Math.max(0,clubTotal-inClub),color:'#c9d8e6'}],'no clube')
+          +   {label:'Esperando',value:waitingCount,color:'#ffb703'}],'membros')
+            ].join('');
+            return `<div class="sp-monitor-overview"><article><small>MEMBROS ATIVOS</small><b>${summary.active??active.length}</b></article><article><small>NOVOS (7 DIAS)</small><b>${summary.newLast7Days??'—'}</b></article><article><small>SUSPENSOS</small><b>${summary.suspended??'—'}</b></article><article><small>SAÍDAS REGISTRADAS</small><b>${summary.exitRecords??'—'}</b></article><article><small>TROFÉUS DOS ATIVOS</small><b>${summary.totalTrophies==null?'Sem dado':fmt(summary.totalTrophies)}</b></article><article><small>MÉDIA POR MEMBRO</small><b>${summary.averageTrophies==null?'Sem dado':fmt(summary.averageTrophies)}</b></article></div>
+          - <div class="sp-charts-grid">${donuts}${peopleHouseEvolution(active)}${peopleColumns('Distribuição de troféus',`${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.`,trophyBands.map(item=>({label:item.label,value:item.count,color:item.color})))}
+          + <div class="sp-charts-grid">${donuts}${peopleOfficialClubsHtml(summary)}${peopleHouseEvolution(active)}${peopleColumns('Distribuição de troféus',`${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.`,trophyBands.map(item=>({label:item.label,value:item.count,color:item.color})))}
+            <section class="sp-chart-card"><h3>Distribuição por faixa etária</h3><p>Somente candidaturas com faixa preenchida (${knownAges} registro(s)).</p>${ageChart}</section>
+           </div>
+            <label class="sp-people-period">Período do monitoramento nos cartões<select id="peoplePeriod"><option value="7" ${peoplePeriod===7?'selected':''}>7 dias</option><option value="30" ${peoplePeriod===30?'selected':''}>30 dias</option><option value="90" ${peoplePeriod===90?'selected':''}>90 dias</option><option value="0" ${peoplePeriod===0?'selected':''}>Todo o período coletado</option></select></label>
+          - <p class="sp-monitor-note">Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
+          + <p class="sp-monitor-note">${summary.lastPlayerSync&&summary.lastPlayerSync.at?`Última conferência geral dos perfis: ${esc(dateTime(summary.lastPlayerSync.at))}${summary.lastPlayerSync.ok?' (deu certo)':' (com problema)'}. `:''}Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
+           }
+           function renderPeople(){
+            const host=$('#peopleList');if(!host)return;
+          diff --git a/public/index.html b/public/index.html
+          index 164a079..be28c6f 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.6.11">
+          -  <link rel="stylesheet" href="styles.css?v=7.6.11"><link rel="stylesheet" href="starpark-next.css?v=7.6.11">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.6.11">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.6.11">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.6.12">
+          +  <link rel="stylesheet" href="styles.css?v=7.6.12"><link rel="stylesheet" href="starpark-next.css?v=7.6.12">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.6.12">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.6.12">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -196,7 +196,7 @@
+                 <section class="page" id="page-admin-master"><div id="masterContent"></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.11</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.6.12</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -224,8 +224,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.6.11" defer></script>
+          -<script src="starpark-next.js?v=7.6.11" defer></script>
+          -<script src="/starpark-7.js?v=7.6.11" defer></script>
+          -<script src="/replay-7-2.js?v=7.6.11" defer></script>
+          +<script src="app.js?v=7.6.12" defer></script>
+          +<script src="starpark-next.js?v=7.6.12" defer></script>
+          +<script src="/starpark-7.js?v=7.6.12" defer></script>
+          +<script src="/replay-7-2.js?v=7.6.12" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index 5e6fb27..ce51218 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -134,8 +134,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.11';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.11';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.6.12';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.6.12';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          diff --git a/public/styles.css b/public/styles.css
+          index 0fd1580..3e9d2f7 100644
+          --- a/public/styles.css
+          +++ b/public/styles.css
+          @@ -590,3 +590,12 @@ body.modal-open{overflow:hidden}
+           .sp-person-card.is-waiting{background:linear-gradient(180deg,#fff6da,#fff 170px)}
+           .sp-person-facts{border-radius:16px;box-shadow:inset 0 1px #fff}
+           .sp-person-chart{background:linear-gradient(180deg,#fffdf7,#eef6ff);border-radius:20px}
+          +
+          +/* 7.6.12 clubes oficiais nos Números da casa */
+          +.sp-club-row{margin:12px 0}
+          +.sp-club-row-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+          +.sp-club-row-head b{font-size:14px;color:#173752}
+          +.sp-club-row-head span{font:400 15px 'Lilita One','Fredoka',sans-serif;color:#173752;white-space:nowrap}
+          +.sp-club-bar{height:14px;margin:6px 0 5px;border:2px solid var(--outline);border-radius:999px;background:#eef5fb;overflow:hidden}
+          +.sp-club-bar i{display:block;height:100%;background:linear-gradient(90deg,#168fe8,#6852ca)}
+          +.sp-club-row small{font-size:11.5px;font-weight:700;color:#71869a}
+          diff --git a/public/sw.js b/public/sw.js
+          index 69a2d58..6aec755 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.6.11';
+          +const CACHE='star-park-public-shell-7.6.12';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index fbb70cd..de58081 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -17,7 +17,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.6.11';
+          +const APP_VERSION = '7.6.12';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -156,11 +156,11 @@ function scheduleReconnect(delayMs = 60_000) {
+           function namedSyncProblems() {
+             const now = Date.now();
+             return store.members
+          -    .filter((m) => m.status === 'ACTIVE' && !m.hiddenAt && ['PARTIAL', 'STALE', 'RATE_LIMITED', 'PENDING'].includes(m.apiSyncStatus || 'PENDING'))
+          +    .filter((m) => m.status === 'ACTIVE' && !m.hiddenAt && (!m.currentTrophiesCapturedAt || !['OK', 'PARTIAL'].includes(m.apiSyncStatus || 'PENDING')))
+               .map((m) => ({
+                 id: m.id, displayName: m.displayName, playerTag: m.playerTag,
+                 status: m.apiSyncStatus || 'PENDING',
+          -      reason: m.apiSyncError || (m.apiSyncStatus === 'PARTIAL' ? 'Perfil parcial: parte dos dados não veio da API oficial.' : 'Sincronização pendente ou desatualizada.'),
+          +      reason: m.apiSyncError || 'Sincronização pendente ou com problema.',
+                 since: m.lastSyncAttemptAt || m.joinedAt || m.createdAt || null,
+                 ageMs: (m.lastSyncAttemptAt || m.joinedAt) ? Math.max(0, now - Date.parse(m.lastSyncAttemptAt || m.joinedAt)) : null,
+               }));
+          @@ -205,6 +205,7 @@ function gatewayPanelSnapshot() {
+                 }
+                 return {
+                   lastSyncAt: lastPlayerSyncAt, lastError: lastPlayerSyncError, inProgress: playerSyncInProgress,
+          +        heartbeat: vaultMeta.playerSyncHeartbeat || null,
+                   durationMs: lastPlayerSyncDurationMs,
+                   intervalSeconds: PLAYER_SYNC_INTERVAL_SECONDS,
+                   minRequestIntervalMs: API_MIN_REQUEST_INTERVAL_MS,
+          @@ -379,9 +380,15 @@ async function syncAllMembers(){
+               lastPlayerSyncAt=nowISO();
+               lastPlayerSyncError=failed.length||partial?`${failed.length} falha(s) e ${partial} perfil(is) parcial(is) na última rodada.${failed[0]?.error?` Primeira falha: ${failed[0].error}`:''}`:null;
+               lastPlayerSyncDurationMs=Date.now()-startedAt;
+          +    // 7.6.12: heartbeat da rodada no cofre local (sem escrita no banco).
+          +    vaultMeta.playerSyncHeartbeat={at:lastPlayerSyncAt,ok:failed.length===0,updated:successful.length,partial,failed:failed.length,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
+          +    persistVaultSoon();
+               return {ok:failed.length===0,activeMembers:active.length,updated:successful.length,partial,failed:failed.length,durationMs:lastPlayerSyncDurationMs};
+             }catch(error){
+          -    lastPlayerSyncError=fmtError(error);lastPlayerSyncDurationMs=Date.now()-startedAt;throw error;
+          +    lastPlayerSyncError=fmtError(error);lastPlayerSyncDurationMs=Date.now()-startedAt;
+          +    vaultMeta.playerSyncHeartbeat={at:nowISO(),ok:false,updated:0,partial:0,failed:active.length,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
+          +    persistVaultSoon();
+          +    throw error;
+             }finally{playerSyncInProgress=false;}
+           }
+           async function expireAbandonedReservations(){const now=Date.now();const expired=store.applications.filter(a=>a.status==='PENDING'&&a.reservationExpiresAt&&Date.parse(a.reservationExpiresAt)<now);if(!expired.length)return;await mutate(()=>{for(const app of expired){app.status='CANCELLED';app.updatedAt=nowISO();app.history.push({status:'CANCELLED',at:nowISO(),by:'Sistema',reason:'Reserva expirada por candidatura sem início de análise.'});audit(null,'Reserva expirada',`${app.displayName} • ${app.desiredBrawlerName}`);}});}
+          @@ -390,7 +397,9 @@ async function initStore(){
+             // Cofre primeiro: contador, sessões, fila e sobrevivência restaurados
+             // antes de qualquer leitura no banco (contador não zera no deploy).
+             const vaultData=await vault.load().catch(()=>null);
+          -  if(vaultData?.meta){vaultMeta={...emptyVaultMeta(),...vaultData.meta};if(vaultMeta.gatewayState)importFirestoreGatewayState(vaultMeta.gatewayState);}
+          +  if(vaultData?.meta){vaultMeta={...emptyVaultMeta(),...vaultData.meta};if(vaultMeta.gatewayState)importFirestoreGatewayState(vaultMeta.gatewayState);
+          +    // 7.6.12: a última rodada de jogadores sobrevive ao deploy pelo cofre.
+          +    if(vaultMeta.playerSyncHeartbeat?.at){lastPlayerSyncAt=vaultMeta.playerSyncHeartbeat.at;lastPlayerSyncError=vaultMeta.playerSyncHeartbeat.ok?null:(vaultMeta.playerSyncHeartbeat.error||'A última rodada de jogadores teve problema.');lastPlayerSyncDurationMs=vaultMeta.playerSyncHeartbeat.durationMs??null;}}
+             if(vaultMeta.survival)survival=vaultMeta.survival;
+             for(const s of vaultMeta.sessions||[]){if(s?.sessionId&&s.expiresAt>Date.now())sessions.set(s.sessionId,{userId:s.userId,csrf:s.csrf,expiresAt:s.expiresAt,ghostMemberId:s.ghostMemberId||null});}
+             const readsBeforeBoot=getFirestoreGatewaySnapshot().usage.reads.used;
+          @@ -819,6 +828,24 @@ function memberInHouseClub(member){
+             return Boolean(statsClubTag&&clubTags.has(statsClubTag));
+           }
+           
+          +// 7.6.12: clubes oficiais da casa para os Números da casa — só leitura do
+          +// que já está guardado, sem escrita nova. Casa por tag, igual ao resto.
+          +function officialClubsSummary(activeMembers){
+          +  const clubs=(store.clubs||[]).filter(club=>!club.archivedAt);
+          +  const items=clubs.map(club=>{
+          +    const rosterTags=new Set((Array.isArray(club.members)?club.members:[]).map(player=>cleanTag(player?.tag)).filter(Boolean));
+          +    const clubTag=cleanTag(club.tag);
+          +    const siteMembers=(activeMembers||[]).filter(member=>{
+          +      const tag=cleanTag(member.playerTag);
+          +      return Boolean((tag&&rosterTags.has(tag))||(clubTag&&cleanTag(member.playerStats?.club?.tag)===clubTag));
+          +    }).length;
+          +    const players=validNumber(club.memberCount)?Number(club.memberCount):rosterTags.size;
+          +    return {id:club.id,name:cleanDisplayName(club.name,80)||'Clube sem nome',players,capacity:30,vacancies:Math.max(0,30-players),trophies:validNumber(club.trophies)?Number(club.trophies):null,siteMembers,lastSyncedAt:club.lastSyncedAt||null};
+          +  });
+          +  const inside=(activeMembers||[]).filter(member=>memberInHouseClub(member)).length;
+          +  return {clubs:items,siteMembersInside:inside,siteMembersOutside:Math.max(0,(activeMembers||[]).length-inside)};
+          +}
+          +
+           // 7.6.7: promoção de administrador a owner. A conta principal é a owner
+           // original, marcada com primaryOwner:true na migração; se a marca ainda não
+           // existir (base antiga), a owner mais antiga é tratada como principal para a
+          @@ -1135,7 +1162,7 @@ function publicSummary(){
+               battleStats:{...battleStats,modes:battleStats.modes.map(item=>({...item,name:translateMode(item.name)})),brawlers:battleStats.brawlers.map(item=>({...item,name:cleanDisplayName(item.name,80)}))},clubs:clubs.map(item=>({...item,name:cleanDisplayName(item.name,80)})),
+               topPlayers:valid.sort((a,b)=>b.currentTrophies-a.currentTrophies).slice(0,5).map(publicMember),
+               updatedAt:valid.reduce((max,m)=>!max||String(m.currentTrophiesCapturedAt)>max?m.currentTrophiesCapturedAt:max,null),
+          -    playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
+          +    playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,heartbeat:vaultMeta.playerSyncHeartbeat||null,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
+             };
+           }
+           function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,ageRange,phone,brawler,motivation=''},user){
+          @@ -1776,7 +1803,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                     const memberIdentity=cleanTag(member.playerTag),adminHistory=store.audit.filter(entry=>{const detail=String(entry.detail||'');return detail.includes(String(member.displayName||''))||detail.includes(memberIdentity);}).slice(0,12);
+                     return {...member,ageRange:application?.ageRange||null,contactPhone:application?.phone||null,gameNickname:member.gameNickname||null,trophyHistory:(member.trophyHistory||[]).slice(-180),battleHistory:(member.battleHistory||[]).slice(-150),brawlers:(member.brawlers||[]).slice(0,120),adminHistory};
+                   });
+          -        const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-7*86400000).length;const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast7Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:knownTrophies.reduce((sum,value)=>sum+value,0),averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
+          +        const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-7*86400000).length;const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast7Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:knownTrophies.reduce((sum,value)=>sum+value,0),averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null,officialClubs:officialClubsSummary(active),lastPlayerSync:vaultMeta.playerSyncHeartbeat||null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
+                 }
+                 if(req.method==='GET'&&url.pathname==='/api/admin/hidden'){
+                   requirePermission(user,'members.read');
+          @@ -1813,7 +1840,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+                 if(req.method==='DELETE'&&deleteExit){checkCsrf(req);requirePermission(user,'members.write');await mutate(()=>{const record=(store.memberExitArchive||[]).find(item=>item.id===deleteExit[1]);if(!record)throw httpError(404,'Registro de saída não encontrado.');store.memberExitArchive=store.memberExitArchive.filter(item=>item.id!==record.id);audit(user,'Registro de saída removido do arquivo',`${record.displayName||record.memberId} • trilha de auditoria preservada`);});return sendJSON(res,200,{ok:true});}
+                 const deleteArchivedApplication=url.pathname.match(/^\/api\/admin\/hidden\/applications\/([^/]+)$/);
+                 if(req.method==='DELETE'&&deleteArchivedApplication){checkCsrf(req);requirePermission(user,'applications.write');const item=store.applications.find(app=>app.id===deleteArchivedApplication[1]);if(!item||!item.archivedAt)throw httpError(404,'Candidatura arquivada não encontrada.');if(store.members.some(member=>member.applicationId===item.id&&member.status==='ACTIVE'))throw httpError(409,'Candidatura vinculada a membro ativo não pode ser apagada.');await mutate(()=>{audit(user,'Candidatura excluída permanentemente',`${item.displayName} • ${item.playerTag}`);store.applications=store.applications.filter(app=>app.id!==item.id);});return sendJSON(res,200,{ok:true});}
+          -      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>m.apiSyncStatus!=='OK').length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
+          +      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>!m.currentTrophiesCapturedAt||!['OK','PARTIAL'].includes(m.apiSyncStatus||'PENDING')).length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
+                 if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{const copy={...a};if(!hasPermission(user,'applications.phone'))delete copy.phone;return copy;});return sendJSON(res,200,{items});}
+                 const memberRosterExportData=()=>{
+               const visibleMembers=store.members.filter(member=>!member.hiddenAt&&['ACTIVE','SUSPENDED','LEFT'].includes(member.status));
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index 079ce18..2b8b7c8 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.11/);
+          -  assert.match(html, /app\.js\?v=7\.6\.11/);
+          -  assert.match(sw, /7\.6\.11/);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.11');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.6\.12/);
+          +  assert.match(html, /app\.js\?v=7\.6\.12/);
+          +  assert.match(sw, /7\.6\.12/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.12');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index 50f9476..7009c81 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.6.11');
+          +  assert.equal(version, '7.6.12');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/corrigir-membro-7-6-9.test.mjs b/tests/corrigir-membro-7-6-9.test.mjs
+          index 91f3458..6d23c14 100644
+          --- a/tests/corrigir-membro-7-6-9.test.mjs
+          +++ b/tests/corrigir-membro-7-6-9.test.mjs
+          @@ -181,10 +181,10 @@ test('7.6.11 permissão: membro não corrige e administração sem telefone não
+           
+           test('7.6.11 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+             const html = await (await fetch(`${base}/`)).text();
+             assert.match(html, /id="page-admin-member-correct"/);
+          -  const js = await (await fetch(`${base}/app.js?v=7.6.11`)).text();
+          +  const js = await (await fetch(`${base}/app.js?v=7.6.12`)).text();
+             assert.match(js, /data-correct-member/);
+             assert.match(js, />CORRIGIR<\/button>/);
+             assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');
+          diff --git a/tests/desatualizados-7-6-12.test.mjs b/tests/desatualizados-7-6-12.test.mjs
+          new file mode 100644
+          index 0000000..e8395de
+          --- /dev/null
+          +++ b/tests/desatualizados-7-6-12.test.mjs
+          @@ -0,0 +1,176 @@
+          +import test, { before, after } from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import { spawn } from 'node:child_process';
+          +import net from 'node:net';
+          +import os from 'node:os';
+          +import path from 'node:path';
+          +import fs from 'node:fs/promises';
+          +import crypto from 'node:crypto';
+          +import { fileURLToPath } from 'node:url';
+          +
+          +// 7.6.12 — o selo DESATUALIZADO parou de mentir e o gráfico de clubes
+          +// mostra os clubes oficiais da casa. Todos os dados aqui são fictícios.
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +const read = (name) => fs.readFile(path.join(ROOT, name), 'utf8');
+          +let child, base, tempData, ownerAuth;
+          +
+          +function hashed(password) {
+          +  const salt = crypto.randomBytes(16).toString('hex');
+          +  return { salt, passwordHash: crypto.scryptSync(password, salt, 64).toString('hex') };
+          +}
+          +async function freePort() { const s = net.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const p = s.address().port; await new Promise(r => s.close(r)); return p; }
+          +async function wait() { for (let i = 0; i < 80; i++) { try { const r = await fetch(`${base}/api/health`); if (r.ok) return r.json(); } catch {} await new Promise(r => setTimeout(r, 100)); } throw new Error('Servidor de teste não iniciou.'); }
+          +function get(url) { return fetch(`${base}${url}`, { headers: { cookie: ownerAuth.cookie } }); }
+          +
+          +before(async () => {
+          +  const port = await freePort(); base = `http://127.0.0.1:${port}`;
+          +  tempData = await fs.mkdtemp(path.join(os.tmpdir(), 'starpark-7612-'));
+          +  const old = '2026-12-21T10:00:00.000Z'; // 6 dias atrás: mudança antiga, perfil certo
+          +  const store = {
+          +    users: [{ id: 'u-owner', name: 'Dona Teste', username: 'dona', role: 'OWNER', roles: ['OWNER'], memberId: null, permissions: ['*'], ...hashed('SenhaDaDona!2026'), createdAt: old, disabled: false }],
+          +    applications: [],
+          +    members: [
+          +      // Ana: conferida com sucesso, sem mudança há 6 dias, dentro do clube oficial.
+          +      { id: 'm-ana', displayName: 'Ana Teste', gameNickname: 'AnaNick', playerTag: 'PYLQG', representedBrawlerName: 'Bibi', status: 'ACTIVE', joinedAt: old, currentTrophies: 30000, currentTrophiesCapturedAt: old, apiSyncStatus: 'OK', playerStats: { club: { name: 'STAR PARK Oficial', tag: 'OFICIAL1' } } },
+          +      // Beto: parcial antigo, num clube qualquer (não oficial).
+          +      { id: 'm-beto', displayName: 'Beto Teste', gameNickname: 'BetoNick', playerTag: 'QRGPL', representedBrawlerName: 'Shade', status: 'ACTIVE', joinedAt: old, currentTrophies: 20000, currentTrophiesCapturedAt: old, apiSyncStatus: 'PARTIAL', playerStats: { club: { name: 'Clube Qualquer', tag: 'QUALQUER' } } },
+          +      // Cida: última conferência falhou agora há pouco.
+          +      { id: 'm-cida', displayName: 'Cida Teste', gameNickname: 'CidaNick', playerTag: 'V2P9Q', representedBrawlerName: 'Gray', status: 'ACTIVE', joinedAt: old, currentTrophies: 10000, currentTrophiesCapturedAt: old, apiSyncStatus: 'STALE', lastSyncAttemptAt: new Date().toISOString(), playerStats: null },
+          +      // Duda: nunca capturada.
+          +      { id: 'm-duda', displayName: 'Duda Teste', gameNickname: null, playerTag: 'JY2P9', representedBrawlerName: 'Colt', status: 'ACTIVE', joinedAt: old, currentTrophies: null, currentTrophiesCapturedAt: null, apiSyncStatus: 'PENDING', playerStats: null },
+          +    ],
+          +    events: [], announcements: [], weeklyJournal: [], audit: [], privacyRequests: [], snapshots: [],
+          +    messageLogs: [], accountRequests: [], memberExitArchive: [],
+          +    clubs: [
+          +      { id: 'club-1', name: 'STAR PARK Oficial', tag: 'OFICIAL1', trophies: 123456, memberCount: 27, members: [{ tag: 'PYLQG', name: 'AnaNick' }], lastSyncedAt: old },
+          +      { id: 'club-2', name: 'STAR PARK Cheio', tag: 'OFICIAL2', trophies: 654321, memberCount: 30, members: [], lastSyncedAt: old },
+          +      { id: 'club-3', name: 'Clube Arquivado', tag: 'ARQUIVADO', trophies: 1, memberCount: 5, members: [{ tag: 'QRGPL', name: 'BetoNick' }], archivedAt: old },
+          +    ],
+          +    clubExitArchive: [],
+          +    settings: { recruitmentOpen: true, showNickname: true, showTag: false, showEvolution: true, reservationHours: 72 },
+          +  };
+          +  await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+          +  child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex') }, stdio: 'ignore' });
+          +  const health = await wait();
+          +  assert.equal(health.appVersion, '7.6.12');
+          +  const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+          +  assert.equal(login.status, 200);
+          +  ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          +});
+          +after(async () => { if (child && !child.killed) child.kill('SIGTERM'); if (tempData) await fs.rm(tempData, { recursive: true, force: true }); });
+          +
+          +test('7.6.12 regra de verdade: data antiga não desatualiza, falha sim', async () => {
+          +  const app = await read('public/app.js');
+          +  const start = app.indexOf('function peopleIsStale');
+          +  const end = app.indexOf('function peopleSearchText');
+          +  assert.ok(start >= 0 && end > start, 'peopleIsStale presente');
+          +  const { peopleIsStale, peopleSyncLabel } = new Function(
+          +    `${app.slice(start, end)}; return { peopleIsStale, peopleSyncLabel };`)();
+          +  const sixDaysAgo = new Date(Date.now() - 6 * 86400000).toISOString();
+          +  const now = new Date().toISOString();
+          +  // Conferido com sucesso, sem mudança há 6 dias: atualizado.
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: sixDaysAgo, apiSyncStatus: 'OK' }), false);
+          +  assert.equal(peopleSyncLabel({ currentTrophiesCapturedAt: sixDaysAgo, apiSyncStatus: 'OK' }), 'ATUALIZADO');
+          +  // Parcial antigo: não é desatualizado, é PARCIAL.
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: sixDaysAgo, apiSyncStatus: 'PARTIAL' }), false);
+          +  assert.equal(peopleSyncLabel({ currentTrophiesCapturedAt: sixDaysAgo, apiSyncStatus: 'PARTIAL' }), 'PARCIAL');
+          +  // Falha recente, pendente, limite da API, desconhecido e sem captura: desatualizado.
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: sixDaysAgo, apiSyncStatus: 'STALE', lastSyncAttemptAt: now }), true);
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: now, apiSyncStatus: 'PENDING' }), true);
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: now, apiSyncStatus: 'RATE_LIMITED' }), true);
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: now, apiSyncStatus: 'QUALQUER' }), true);
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: null, apiSyncStatus: 'OK' }), true);
+          +  assert.equal(peopleIsStale({ currentTrophiesCapturedAt: null, apiSyncStatus: 'PARTIAL' }), true);
+          +  assert.equal(peopleSyncLabel({ currentTrophiesCapturedAt: null, apiSyncStatus: 'PENDING' }), 'DESATUALIZADO');
+          +  // O limite de 10 minutos sumiu da regra.
+          +  assert.doesNotMatch(app.slice(start, end), /10\*60\*1000|Date\.now/);
+          +});
+          +
+          +test('7.6.12 cartão e números falam a verdade, sem contradição', async () => {
+          +  const app = await read('public/app.js');
+          +  assert.match(app, /peopleFact\('ÚLTIMA MUDANÇA REGISTRADA'/);
+          +  assert.doesNotMatch(app, /ÚLTIMA SINCRONIZAÇÃO/);
+          +  assert.doesNotMatch(app, /Sincronização desatualizada ou indisponível/);
+          +  assert.match(app, /Perfil atualizado; o histórico de batalhas não veio nesta consulta\./);
+          +  assert.match(app, /[Qq]uando nada mudou, ela não grava de novo, para economizar a cota/);
+          +  assert.match(app, /Atualizado = a última conferência deu certo, mesmo sem mudança de troféus\./);
+          +  assert.match(app, /Última conferência geral dos perfis/);
+          +  // Contador, filtro e gráfico usam a mesma função.
+          +  assert.match(app, /const stale=active\.filter\(peopleIsStale\)\.length/);
+          +  assert.match(app, /staleActive=members\.filter\(m=>m\.status==='ACTIVE'&&peopleIsStale/);
+          +});
+          +
+          +test('7.6.12 clubes oficiais: só os da casa contam, com vagas x/30', async () => {
+          +  const monitoring = await (await get('/api/admin/monitoring')).json();
+          +  const official = monitoring.summary.officialClubs;
+          +  assert.ok(official, 'resumo traz os clubes oficiais');
+          +  assert.equal(official.clubs.length, 2, 'arquivado fora');
+          +  const [first, second] = official.clubs;
+          +  assert.equal(first.name, 'STAR PARK Oficial');
+          +  assert.equal(first.players, 27);
+          +  assert.equal(first.capacity, 30);
+          +  assert.equal(first.vacancies, 3);
+          +  assert.equal(first.trophies, 123456);
+          +  assert.equal(first.siteMembers, 1, 'Ana está no clube oficial');
+          +  assert.equal(second.vacancies, 0, 'clube cheio sem vaga');
+          +  // Beto está num clube qualquer: não conta como dentro.
+          +  assert.equal(official.siteMembersInside, 1);
+          +  assert.equal(official.siteMembersOutside, 3);
+          +  // Heartbeat exposto no resumo (sem rodada ainda neste teste: null).
+          +  assert.ok('lastPlayerSync' in monitoring.summary);
+          +});
+          +
+          +test('7.6.12 tela dos clubes oficiais e fim do reserva antigo', async () => {
+          +  const app = await read('public/app.js');
+          +  assert.doesNotMatch(app, /peopleDonut\('No clube × fora'/);
+          +  assert.doesNotMatch(app, /Membros ativos com clube informado no perfil/);
+          +  assert.doesNotMatch(app, /clubKnown/);
+          +  const start = app.indexOf('function peopleOfficialClubsHtml');
+          +  const end = app.indexOf('function peopleNumbersHtml');
+          +  assert.ok(start >= 0 && end > start, 'função dos clubes oficiais presente');
+          +  const esc = (v) => String(v ?? '').replace(/[&<>"]/g, '');
+          +  const fmt = (v) => Number(v || 0).toLocaleString('pt-BR');
+          +  const { peopleOfficialClubsHtml } = new Function('esc', 'fmt',
+          +    `${app.slice(start, end)}; return { peopleOfficialClubsHtml };`)(esc, fmt);
+          +  const html = peopleOfficialClubsHtml({ officialClubs: {
+          +    clubs: [{ name: 'STAR PARK Oficial', players: 27, capacity: 30, vacancies: 3, trophies: 123456, siteMembers: 1 }],
+          +    siteMembersInside: 1, siteMembersOutside: 3,
+          +  } });
+          +  assert.match(html, /Clubes oficiais da STAR PARK/);
+          +  assert.match(html, /27\/30 jogadores/);
+          +  assert.match(html, /3 vaga\(s\)/);
+          +  assert.match(html, /123\.456 troféus do clube/);
+          +  assert.match(html, /1 membro\(s\) da casa aqui/);
+          +  assert.match(html, /estão fora deles/);
+          +  const empty = peopleOfficialClubsHtml({ officialClubs: { clubs: [], siteMembersInside: 0, siteMembersOutside: 4 } });
+          +  assert.match(empty, /Nenhum clube oficial cadastrado/);
+          +});
+          +
+          +test('7.6.12 Dashboard e heartbeat: parcial não é falha, rodada fica no cofre', async () => {
+          +  const overview = await (await get('/api/admin/overview')).json();
+          +  // Só Cida (falhou) e Duda (nunca capturada). Beto parcial não conta.
+          +  assert.equal(overview.apiFailures, 2);
+          +  const [server, vault] = await Promise.all([read('server.mjs'), read('lib/vault.mjs')]);
+          +  assert.match(vault, /playerSyncHeartbeat: null/);
+          +  assert.match(server, /vaultMeta\.playerSyncHeartbeat=\{at:lastPlayerSyncAt,ok:failed\.length===0/);
+          +  assert.match(server, /vaultMeta\.playerSyncHeartbeat=\{at:nowISO\(\),ok:false/);
+          +  assert.match(server, /if\(vaultMeta\.playerSyncHeartbeat\?\.at\)\{lastPlayerSyncAt=/);
+          +  assert.match(server, /heartbeat: vaultMeta\.playerSyncHeartbeat \|\| null/);
+          +  assert.match(server, /officialClubs:officialClubsSummary\(active\)/);
+          +  // Nenhuma gravação nova por membro para carimbar conferência sem mudança.
+          +  assert.match(server, /ignoredMetadata=new Set\(\['currentTrophiesCapturedAt'/);
+          +});
+          +
+          +test('7.6.12 versão consistente em tudo', async () => {
+          +  const [pkg, server, html, sw, readme] = await Promise.all([
+          +    read('package.json'), read('server.mjs'), read('public/index.html'),
+          +    read('public/sw.js'), read('README.md'),
+          +  ]);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.12');
+          +  assert.match(server, /APP_VERSION = '7\.6\.12'/);
+          +  assert.match(html, /\?v=7\.6\.12/);
+          +  assert.match(html, /PAINEL COMPLETO · 7\.6\.12/);
+          +  assert.doesNotMatch(html, /7\.6\.11/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.12/);
+          +  assert.match(readme, /^# STAR PARK 7\.6\.12/);
+          +});
+          diff --git a/tests/fusao-7-6-11.test.mjs b/tests/fusao-7-6-11.test.mjs
+          index cdca995..db7b07b 100644
+          --- a/tests/fusao-7-6-11.test.mjs
+          +++ b/tests/fusao-7-6-11.test.mjs
+          @@ -88,7 +88,8 @@ test('7.6.11 fusão: cartão completo de membro, com monitoramento dentro', asyn
+             const app = await read('public/app.js');
+             const card = app.slice(app.indexOf('function peopleMemberCard'), app.indexOf('function peopleNumbersHtml'));
+             for (const label of ['REPRESENTANTE', 'TROFÉUS', 'BASELINE', 'CLUBE', 'FAIXA ETÁRIA',
+          -    'TELEFONE', 'ÚLTIMA SINCRONIZAÇÃO', 'ATUALIZADO', 'DESATUALIZADO']) {
+          +    // 7.6.12: a data é da última mudança registrada; selo vem de peopleSyncLabel.
+          +    'TELEFONE', 'ÚLTIMA MUDANÇA REGISTRADA', 'syncLabel', 'PARCIAL']) {
+               assert.match(card, new RegExp(label), label);
+             }
+             for (const action of ['CORRIGIR', 'SINCRONIZAR', 'SUSPENDER', 'REATIVAR', 'ENCERRAR',
+          @@ -104,10 +105,10 @@ test('7.6.11 fusão: cartão completo de membro, com monitoramento dentro', asyn
+               assert.match(monitor, new RegExp(label), label);
+             }
+             // Números gerais do monitoramento no topo da mesma página.
+          -  const numbers = app.slice(app.indexOf('function peopleNumbersHtml'), app.indexOf('function renderPeople'));
+          +  const numbers = app.slice(app.indexOf('function peopleOfficialClubsHtml'), app.indexOf('function renderPeople'));
+             for (const label of ['NOVOS \\(7 DIAS\\)', 'Distribuição por faixa etária',
+               'Distribuição de troféus',
+          -    'Atualizados × desatualizados', 'Esperando × membros', 'No clube × fora']) {
+          +    'Atualizados × desatualizados', 'Esperando × membros', 'Clubes oficiais da STAR PARK']) {
+               assert.match(numbers, new RegExp(label), label);
+             }
+           });
+          @@ -126,8 +127,8 @@ test('7.6.11 fusão: ordenação, filtro de desatualizados e busca', async () =>
+             // Busca cobre nome, nickname e Brawler dos dois tipos de cartão.
+             assert.match(render, /matches\(a\.displayName,a\.gameNickname,a\.desiredBrawlerName/);
+             assert.match(render, /matches\(m\.displayName,m\.gameNickname,m\.representedBrawlerName/);
+          -  // Mesma regra de desatualizado do monitoramento antigo (10 minutos/API).
+          -  assert.match(app, /function peopleIsStale[\s\S]{0,220}10\*60\*1000/);
+          +  // 7.6.12: desatualizado só por falha/sem captura, sem limite de minutos.
+          +  assert.doesNotMatch(app.slice(app.indexOf('function peopleIsStale'), app.indexOf('function peopleSearchText')), /10\*60\*1000/);
+           });
+           
+           test('7.6.11 fusão: atalhos antigos caem na lista já filtrada', async () => {
+          @@ -172,7 +173,7 @@ test('7.6.11 fusão: gráficos visíveis no topo, sem esconder em bloco fechado'
+             }
+             assert.match(app, /peopleDonut\('Atualizados × desatualizados'/);
+             assert.match(app, /peopleDonut\('Esperando × membros'/);
+          -  assert.match(app, /peopleDonut\('No clube × fora'/);
+          +  assert.match(app, /peopleOfficialClubsHtml\(summary\)/); // 7.6.12: clubes oficiais no lugar do gráfico antigo
+             assert.match(app, /peopleColumns\('Distribuição de troféus'/);
+             assert.match(app, /peopleHouseEvolution\(active\)/);
+             // Esperando vem da mesma lista fundida.
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index d8b370e..0bbaf2f 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 46c83c4..64c8933 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index b3bcda7..75ad8a0 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.11/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.12/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.6.11`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.6.12`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index 2cafeb3..e4d5462 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index 727bdf4..ccfb65a 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -125,8 +125,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.11/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.6\.11/);
+          -  assert.match(html, /app\.js\?v=7\.6\.11/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.12/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.6\.12/);
+          +  assert.match(html, /app\.js\?v=7\.6\.12/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index fbb6f53..d28ba28 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.11');
+          -  assert.match(server, /APP_VERSION = '7\.6\.11'/);
+          -  assert.match(html, /\?v=7\.6\.11/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.12');
+          +  assert.match(server, /APP_VERSION = '7\.6\.12'/);
+          +  assert.match(html, /\?v=7\.6\.12/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.11/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.12/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index 8dcad1c..5dad870 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.6.11');
+          -  assert.match(server, /APP_VERSION = '7\.6\.11'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.6\.11/);
+          -  assert.match(sw, /star-park-public-shell-7\.6\.11/);
+          +  assert.equal(JSON.parse(pkg).version, '7.6.12');
+          +  assert.match(server, /APP_VERSION = '7\.6\.12'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.6\.12/);
+          +  assert.match(sw, /star-park-public-shell-7\.6\.12/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          diff --git a/tests/vinculo-candidatura-7-6-8.test.mjs b/tests/vinculo-candidatura-7-6-8.test.mjs
+          index 3eb11b1..34ec192 100644
+          --- a/tests/vinculo-candidatura-7-6-8.test.mjs
+          +++ b/tests/vinculo-candidatura-7-6-8.test.mjs
+          @@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
+             assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
+             assert.match(appJs, /app\.id===member\.applicationId\|\|clean\(app\.playerTag\)===clean\(member\.playerTag\)/); // 7.6.11 fusão: mesma regra, no cartão único
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.6.11');
+          +  assert.equal(health.appVersion, '7.6.12');
+           });
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-6-12-desatualizados.patch
+          git apply /tmp/star-park-7-6-12-desatualizados.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/sw.js
+          node --check server.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais" --body "Pedido da Zilene (27/12/2026). Causa do falso DESATUALIZADO: a página marcava desatualizado quem tinha a última mudança registrada há mais de 10 minutos, mas a conferência automática roda a cada 15 minutos (120 no modo econômico) e, quando nada muda, a casa não grava de novo para economizar a cota — então quem foi conferido com sucesso aparecia desatualizado, com o aviso contraditório de sincronização desatualizada e estado Atualizado ao mesmo tempo. Correção: desatualizado só quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API); parcial ganha o selo PARCIAL e não conta como desatualizado; o cartão mostra ÚLTIMA MUDANÇA REGISTRADA; a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco; o Dashboard para de contar parcial como falha. Clubes: o gráfico No clube × fora contava qualquer clube informado no perfil; agora é Clubes oficiais da STAR PARK, com os clubes cadastrados da casa, jogadores x/30, vagas, troféus do clube, quantos membros da casa estão em cada um e o total dentro × fora dos clubes oficiais, só lendo o que já está guardado. Testes locais 203/203 (197 da 7.6.11 + 6 novos), patch conferido sobre uma cópia limpa da 7.6.11. Sem merge e sem deploy automáticos."
