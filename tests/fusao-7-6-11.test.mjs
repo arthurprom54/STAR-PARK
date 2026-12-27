@@ -88,7 +88,8 @@ test('7.6.11 fusão: cartão completo de membro, com monitoramento dentro', asyn
   const app = await read('public/app.js');
   const card = app.slice(app.indexOf('function peopleMemberCard'), app.indexOf('function peopleNumbersHtml'));
   for (const label of ['REPRESENTANTE', 'TROFÉUS', 'BASELINE', 'CLUBE', 'FAIXA ETÁRIA',
-    'TELEFONE', 'ÚLTIMA SINCRONIZAÇÃO', 'ATUALIZADO', 'DESATUALIZADO']) {
+    // 7.6.12: a data é da última mudança registrada; selo vem de peopleSyncLabel.
+    'TELEFONE', 'ÚLTIMA MUDANÇA REGISTRADA', 'syncLabel', 'PARCIAL']) {
     assert.match(card, new RegExp(label), label);
   }
   for (const action of ['CORRIGIR', 'SINCRONIZAR', 'SUSPENDER', 'REATIVAR', 'ENCERRAR',
@@ -104,10 +105,10 @@ test('7.6.11 fusão: cartão completo de membro, com monitoramento dentro', asyn
     assert.match(monitor, new RegExp(label), label);
   }
   // Números gerais do monitoramento no topo da mesma página.
-  const numbers = app.slice(app.indexOf('function peopleNumbersHtml'), app.indexOf('function renderPeople'));
+  const numbers = app.slice(app.indexOf('function peopleOfficialClubsHtml'), app.indexOf('function renderPeople'));
   for (const label of ['NOVOS \\(7 DIAS\\)', 'Distribuição por faixa etária',
     'Distribuição de troféus',
-    'Atualizados × desatualizados', 'Esperando × membros', 'No clube × fora']) {
+    'Atualizados × desatualizados', 'Esperando × membros', 'Clubes oficiais da STAR PARK']) {
     assert.match(numbers, new RegExp(label), label);
   }
 });
@@ -126,8 +127,8 @@ test('7.6.11 fusão: ordenação, filtro de desatualizados e busca', async () =>
   // Busca cobre nome, nickname e Brawler dos dois tipos de cartão.
   assert.match(render, /matches\(a\.displayName,a\.gameNickname,a\.desiredBrawlerName/);
   assert.match(render, /matches\(m\.displayName,m\.gameNickname,m\.representedBrawlerName/);
-  // Mesma regra de desatualizado do monitoramento antigo (10 minutos/API).
-  assert.match(app, /function peopleIsStale[\s\S]{0,220}10\*60\*1000/);
+  // 7.6.12: desatualizado só por falha/sem captura, sem limite de minutos.
+  assert.doesNotMatch(app.slice(app.indexOf('function peopleIsStale'), app.indexOf('function peopleSearchText')), /10\*60\*1000/);
 });
 
 test('7.6.11 fusão: atalhos antigos caem na lista já filtrada', async () => {
@@ -172,7 +173,7 @@ test('7.6.11 fusão: gráficos visíveis no topo, sem esconder em bloco fechado'
   }
   assert.match(app, /peopleDonut\('Atualizados × desatualizados'/);
   assert.match(app, /peopleDonut\('Esperando × membros'/);
-  assert.match(app, /peopleDonut\('No clube × fora'/);
+  assert.match(app, /peopleOfficialClubsHtml\(summary\)/); // 7.6.12: clubes oficiais no lugar do gráfico antigo
   assert.match(app, /peopleColumns\('Distribuição de troféus'/);
   assert.match(app, /peopleHouseEvolution\(active\)/);
   // Esperando vem da mesma lista fundida.
