@@ -1,13 +1,13 @@
 {
   "name": "star-park-house",
-  "version": "7.6.11",
+  "version": "7.6.12",
   "private": true,
   "type": "module",
   "description": "Plataforma comunitária independente para a House STAR PARK.",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "dev": "node --watch --env-file-if-exists=.env server.mjs",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1",
     "migrate:firestore": "node scripts/migrate-json-to-firestore.mjs",
     "backup:firestore": "node scripts/export-firestore-to-json.mjs"
   },

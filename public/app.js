@@ -921,9 +921,18 @@ function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEED
 // Candidaturas rejeitadas/canceladas ficam no fim, com o botão de ocultar.
 // O monitoramento mora dentro do cartão do membro; os números gerais
 // ficam no "Números da casa", no topo da mesma página.
+// 7.6.12: desatualizado DE VERDADE é só quem nunca foi capturado ou cuja
+// última conferência falhou (pendente, erro ou limite da API). A data da
+// última mudança pode ser antiga sem problema: quando nada muda, a casa
+// não grava de novo, para economizar a cota — e o perfil continua certo.
+// PARCIAL (perfil conferido, só o histórico de batalhas faltou) não conta.
 function peopleIsStale(member){
- const last=member.currentTrophiesCapturedAt||member.lastSyncAttemptAt||null;
- return !last||Date.now()-Date.parse(last)>10*60*1000||(member.apiSyncStatus&&member.apiSyncStatus!=='OK');
+ if(!member||!member.currentTrophiesCapturedAt)return true;
+ return !['OK','PARTIAL'].includes(member.apiSyncStatus||'PENDING');
+}
+function peopleSyncLabel(member){
+ if(peopleIsStale(member))return 'DESATUALIZADO';
+ return member.apiSyncStatus==='PARTIAL'?'PARCIAL':'ATUALIZADO';
 }
 function peopleSearchText(value){
  return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -1007,7 +1016,8 @@ function peopleMemberMonitoring(member,summary){
    <div class="sp-monitor-owned">${owned.map(b=>`<span><b>${esc(b.name)}</b> · ${b.trophies==null?'—':fmt(b.trophies)} troféus · Poder ${b.power==null?'—':esc(b.power)}<small>${[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))].map(esc).join(' · ')}</small></span>`).join('')||'<small>O perfil não forneceu coleção detalhada nesta consulta.</small>'}</div>
    <p><b>Últimas ações administrativas relacionadas:</b> ${(member.adminHistory||[]).length?(member.adminHistory||[]).map(entry=>`${esc(entry.action)} · ${esc(entry.detail||'')} · ${esc(entry.actorName||'Sistema')} · ${esc(dateTime(entry.at))}`).join(' | '):'Nenhuma ação vinculada encontrada no registro recente de auditoria.'}</p>
    <p><b>Cosméticos, pins, sprays e ícones:</b> ${Array.isArray(member.cosmetics)&&member.cosmetics.length?member.cosmetics.map(x=>esc(x.name||x)).join(' · '):'Inventário completo não disponibilizado pela API nesta consulta; nenhum item é presumido.'}</p>
-   <p><b>Última sincronização:</b> ${esc(lastSync?dateTime(lastSync):'Nunca sincronizado')} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
+   <p><b>Última mudança registrada:</b> ${esc(lastSync?dateTime(lastSync):'Nunca registrado')} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
+   <p>A casa confere os perfis sozinha de tempos em tempos. Quando nada mudou, ela não grava de novo, para economizar a cota — por isso a data da última mudança pode ser antiga mesmo com o perfil atualizado.</p>
    <p><b>Batalhas:</b> são somente registros recentes observados pelo Star Park; o Battle Log oficial pode atrasar e não representa o histórico completo da conta.</p>
   </div>
   <div class="sp-monitor-actions">
@@ -1023,7 +1033,8 @@ function peopleMemberCard(member,monitoring,summary){
  const m={...member,...(monitoring||{})};
  const {app,linked,tagDiverged}=peopleLinkedApplication(member);
  const stale=peopleIsStale(m);
- const lastSync=m.currentTrophiesCapturedAt||m.lastSyncAttemptAt||null;
+ const lastChange=m.currentTrophiesCapturedAt||null;
+ const syncLabel=peopleSyncLabel(m);
  const lastPair=(m.trophyHistory||[]).filter(item=>Number.isFinite(Number(item.trophies))).slice(-2);
  const suddenDrop=lastPair.length===2?Number(lastPair[1].trophies)-Number(lastPair[0].trophies)<-500:false;
  const portrait=window.starParkBrawlerPortraitMarkup?.(m.representedBrawlerName,'sp-person-brawler')||'';
@@ -1045,7 +1056,7 @@ function peopleMemberCard(member,monitoring,summary){
  return `<article class="sp-person-card is-member ${stale&&m.status==='ACTIVE'?'is-stale':''}" data-person-kind="member" data-id="${esc(m.id)}">
   <div class="sp-person-head">${avatar}
    <div class="sp-person-title"><b>${esc(m.displayName)}</b><small>${esc(m.gameNickname||'Nickname não disponível na API')} · ${esc(tagLabel(m.playerTag))}</small></div>
-   <span class="sp-person-tags"><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span><span class="status-tag ${stale?'warn':'good'}">${stale?'DESATUALIZADO':'ATUALIZADO'}</span></span></div>
+   <span class="sp-person-tags"><span class="status-tag ${m.status==='ACTIVE'?'good':'warn'}">${esc(genericStatusLabel(m.status))}</span><span class="status-tag ${stale?'warn':syncLabel==='PARCIAL'?'':'good'}">${syncLabel}</span></span></div>
   <p class="sp-person-kind">★ Membro da casa · entrada em ${esc(dateTime(m.joinedAt))}</p>
   <div class="sp-person-facts">
    ${peopleFact('REPRESENTANTE',m.representedBrawlerName)}
@@ -1054,9 +1065,9 @@ function peopleMemberCard(member,monitoring,summary){
    ${peopleFact('CLUBE',club)}
    ${peopleFact('FAIXA ETÁRIA',ageRange)}
    ${phone?peopleFact('TELEFONE',phone):''}
-   ${peopleFact('ÚLTIMA SINCRONIZAÇÃO',lastSync?dateTime(lastSync):'Nunca sincronizado')}
+   ${peopleFact('ÚLTIMA MUDANÇA REGISTRADA',lastChange?dateTime(lastChange):'Nunca registrado')}
   </div>
-  ${stale?`<span class="sp-monitor-alert">Sincronização desatualizada ou indisponível · ${esc(genericStatusLabel(m.apiSyncStatus||'Sem registro'))}</span>`:''}
+  ${stale?`<span class="sp-monitor-alert">A última conferência não deu certo · ${esc(genericStatusLabel(m.apiSyncStatus||'Sem registro'))}</span>`:syncLabel==='PARCIAL'?'<span class="sp-monitor-alert">Perfil atualizado; o histórico de batalhas não veio nesta consulta.</span>':''}
   ${suddenDrop?'<span class="sp-monitor-alert">Queda superior a 500 troféus entre os dois últimos snapshots.</span>':''}
   ${linked?(tagDiverged?'<small class="rank-pending-note">Candidatura vinculada, mas com a tag antiga. Sincronize para deixar tudo igual.</small>':''):'<small class="rank-pending-note">Candidatura não vinculada ou aprovação não localizada.</small>'}
   <div class="sp-person-chart"><div class="sp-person-chart-head"><b>★ Evolução de troféus</b><small>Registros guardados pelo Star Park</small></div>${peopleTrophyLine(m.trophyHistory||[])}</div>
@@ -1128,6 +1139,19 @@ function peopleHouseEvolution(active){
  const dayLabel=day=>{const parts=day.split('-');return `${parts[2]}/${parts[1]}`;};
  return `<section class="sp-chart-card sp-chart-wide"><h3>Evolução dos troféus da casa</h3><p>Soma do último troféu registrado de cada membro até cada dia (${last.count} membro(s) com registro no último dia).</p><div class="sp-house-line"><svg viewBox="0 0 100 52" preserveAspectRatio="none" role="img" aria-label="Evolução dos troféus da casa: de ${fmt(first.total)} para ${fmt(last.total)}"><polygon points="0,47 ${coords} 100,47" fill="#168fe8" opacity=".16"/><polyline points="${coords}" fill="none" stroke="#6852ca" stroke-width="2.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/><circle cx="100" cy="${(46-(last.total-min)/span*38).toFixed(2)}" r="2.6" fill="#ffb703" stroke="#fff" stroke-width="1"/></svg><div class="sp-house-line-meta"><span>${dayLabel(first.day)} · ${fmt(first.total)}</span><strong class="${delta>0?'is-up':delta<0?'is-down':''}">${delta>0?'+':''}${fmt(delta)} troféus</strong><span>${dayLabel(last.day)} · ${fmt(last.total)}</span></div></div></section>`;
 }
+// 7.6.12: os clubes oficiais da casa de verdade (Rede de Clubes), com
+// jogadores x/30, vagas e troféus — não qualquer clube do perfil.
+function peopleOfficialClubsHtml(summary){
+ const data=summary&&summary.officialClubs;
+ if(!data||!Array.isArray(data.clubs)||!data.clubs.length)
+  return '<section class="sp-chart-card"><h3>Clubes oficiais da STAR PARK</h3><p>Nenhum clube oficial cadastrado na Rede de Clubes ainda.</p></section>';
+ const rows=data.clubs.map(club=>{
+  const players=Number(club.players)||0,capacity=Number(club.capacity)||30;
+  const vacancies=Math.max(0,capacity-players);
+  return `<div class="sp-club-row"><div class="sp-club-row-head"><b>${esc(club.name)}</b><span>${fmt(players)}/${capacity} jogadores</span></div><div class="sp-club-bar"><i style="width:${Math.min(100,capacity?players/capacity*100:0)}%"></i></div><small>${vacancies?`${vacancies} vaga(s)`:'Lotado'} · ${club.trophies==null?'troféus do clube sem dado':`${fmt(club.trophies)} troféus do clube`} · ${fmt(club.siteMembers||0)} membro(s) da casa aqui</small></div>`;
+ }).join('');
+ return `<section class="sp-chart-card"><h3>Clubes oficiais da STAR PARK</h3><p>Os clubes cadastrados da casa, com jogadores e vagas. ${fmt(data.siteMembersInside||0)} membro(s) da casa estão nos clubes oficiais e ${fmt(data.siteMembersOutside||0)} estão fora deles.</p>${rows}</section>`;
+}
 function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
  const source=monitoring.length?monitoring:members;
  const active=source.filter(m=>m.status==='ACTIVE');
@@ -1140,27 +1164,20 @@ function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
  for(const value of trophyValues){const band=trophyBands.find(item=>value>=item.min&&value<=item.max);if(band)band.count++;}
  const knownTrophyMembers=trophyBands.reduce((sum,item)=>sum+item.count,0);
  const updated=active.length-stale;
- const clubKnown=active.filter(m=>typeof m.inClub==='boolean');
- const inClub=clubKnown.length?clubKnown.filter(m=>m.inClub).length:active.filter(m=>cleanDisplayName(m.playerStats?.club?.name)).length;
- const clubTotal=clubKnown.length||active.length;
- const clubNote=clubKnown.length?'Membros ativos no clube da casa.':'Membros ativos com clube informado no perfil.';
  const donuts=[
-  peopleDonut('Atualizados × desatualizados','Saúde da sincronização dos membros ativos.',[
+  peopleDonut('Atualizados × desatualizados','Atualizado = a última conferência deu certo, mesmo sem mudança de troféus.',[
    {label:'Atualizados',value:updated,color:'#168fe8'},
    {label:'Desatualizados',value:stale,color:'#ff568b'}],'atualizados'),
   peopleDonut('Esperando × membros','Candidaturas esperando entrar e membros ativos na casa.',[
    {label:'Membros ativos',value:active.length,color:'#6852ca'},
-   {label:'Esperando',value:waitingCount,color:'#ffb703'}],'membros'),
-  peopleDonut('No clube × fora',clubNote,[
-   {label:'No clube',value:inClub,color:'#0871c9'},
-   {label:'Fora do clube',value:Math.max(0,clubTotal-inClub),color:'#c9d8e6'}],'no clube')
+   {label:'Esperando',value:waitingCount,color:'#ffb703'}],'membros')
  ].join('');
  return `<div class="sp-monitor-overview"><article><small>MEMBROS ATIVOS</small><b>${summary.active??active.length}</b></article><article><small>NOVOS (7 DIAS)</small><b>${summary.newLast7Days??'—'}</b></article><article><small>SUSPENSOS</small><b>${summary.suspended??'—'}</b></article><article><small>SAÍDAS REGISTRADAS</small><b>${summary.exitRecords??'—'}</b></article><article><small>TROFÉUS DOS ATIVOS</small><b>${summary.totalTrophies==null?'Sem dado':fmt(summary.totalTrophies)}</b></article><article><small>MÉDIA POR MEMBRO</small><b>${summary.averageTrophies==null?'Sem dado':fmt(summary.averageTrophies)}</b></article></div>
- <div class="sp-charts-grid">${donuts}${peopleHouseEvolution(active)}${peopleColumns('Distribuição de troféus',`${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.`,trophyBands.map(item=>({label:item.label,value:item.count,color:item.color})))}
+ <div class="sp-charts-grid">${donuts}${peopleOfficialClubsHtml(summary)}${peopleHouseEvolution(active)}${peopleColumns('Distribuição de troféus',`${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.`,trophyBands.map(item=>({label:item.label,value:item.count,color:item.color})))}
  <section class="sp-chart-card"><h3>Distribuição por faixa etária</h3><p>Somente candidaturas com faixa preenchida (${knownAges} registro(s)).</p>${ageChart}</section>
 </div>
  <label class="sp-people-period">Período do monitoramento nos cartões<select id="peoplePeriod"><option value="7" ${peoplePeriod===7?'selected':''}>7 dias</option><option value="30" ${peoplePeriod===30?'selected':''}>30 dias</option><option value="90" ${peoplePeriod===90?'selected':''}>90 dias</option><option value="0" ${peoplePeriod===0?'selected':''}>Todo o período coletado</option></select></label>
- <p class="sp-monitor-note">Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
+ <p class="sp-monitor-note">${summary.lastPlayerSync&&summary.lastPlayerSync.at?`Última conferência geral dos perfis: ${esc(dateTime(summary.lastPlayerSync.at))}${summary.lastPlayerSync.ok?' (deu certo)':' (com problema)'}. `:''}Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
 }
 function renderPeople(){
  const host=$('#peopleList');if(!host)return;

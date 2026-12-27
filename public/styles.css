@@ -590,3 +590,12 @@ body.modal-open{overflow:hidden}
 .sp-person-card.is-waiting{background:linear-gradient(180deg,#fff6da,#fff 170px)}
 .sp-person-facts{border-radius:16px;box-shadow:inset 0 1px #fff}
 .sp-person-chart{background:linear-gradient(180deg,#fffdf7,#eef6ff);border-radius:20px}
+
+/* 7.6.12 clubes oficiais nos Números da casa */
+.sp-club-row{margin:12px 0}
+.sp-club-row-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.sp-club-row-head b{font-size:14px;color:#173752}
+.sp-club-row-head span{font:400 15px 'Lilita One','Fredoka',sans-serif;color:#173752;white-space:nowrap}
+.sp-club-bar{height:14px;margin:6px 0 5px;border:2px solid var(--outline);border-radius:999px;background:#eef5fb;overflow:hidden}
+.sp-club-bar i{display:block;height:100%;background:linear-gradient(90deg,#168fe8,#6852ca)}
+.sp-club-row small{font-size:11.5px;font-weight:700;color:#71869a}

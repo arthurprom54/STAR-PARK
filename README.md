@@ -1,4 +1,11 @@
-# STAR PARK 7.6.11
+# STAR PARK 7.6.12
+
+## Desatualizado de verdade e clubes oficiais (7.6.12)
+
+- O selo DESATUALIZADO parou de mentir: ele só aparece quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API). Data antiga da última mudança, sozinha, não marca mais ninguém — quando nada muda, a casa não grava de novo para economizar a cota. Quem veio parcial (perfil conferido, histórico de batalhas faltando) ganha o selo PARCIAL, sem contar como desatualizado. O cartão mostra "ÚLTIMA MUDANÇA REGISTRADA" e a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco.
+- O gráfico "No clube × fora" (que contava qualquer clube do perfil) virou "Clubes oficiais da STAR PARK": os clubes cadastrados da casa, com jogadores x/30, vagas, troféus do clube e quantos membros da casa estão em cada um, mais o total dentro × fora dos clubes oficiais.
+- Testes serializados (`npm test` com `--test-concurrency=1`): vários arquivos de teste sobem um servidor de verdade numa porta livre sorteada; em paralelo, dois arquivos podiam sortear a mesma porta antes de o primeiro servidor terminar de subir, e o segundo acabava falando com o servidor do outro teste (login 401 no CI). Um arquivo por vez elimina a corrida sem afrouxar nenhuma asserção.
+
 
 ## Fusão: Membros e candidaturas numa lista só (7.6.11)
 
