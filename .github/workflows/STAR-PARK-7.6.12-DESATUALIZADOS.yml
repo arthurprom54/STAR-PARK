@@ -64,10 +64,10 @@ jobs:
           PYEOF
           cat > /tmp/star-park-7-6-12-desatualizados.patch <<'PATCH_EOF'
           diff --git a/README.md b/README.md
-          index 2c01613..4636f7a 100644
+          index 2c01613..9e89370 100644
           --- a/README.md
           +++ b/README.md
-          @@ -1,4 +1,10 @@
+          @@ -1,4 +1,11 @@
           -# STAR PARK 7.6.11
           +# STAR PARK 7.6.12
           +
@@ -75,6 +75,7 @@ jobs:
           +
           +- O selo DESATUALIZADO parou de mentir: ele só aparece quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API). Data antiga da última mudança, sozinha, não marca mais ninguém — quando nada muda, a casa não grava de novo para economizar a cota. Quem veio parcial (perfil conferido, histórico de batalhas faltando) ganha o selo PARCIAL, sem contar como desatualizado. O cartão mostra "ÚLTIMA MUDANÇA REGISTRADA" e a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco.
           +- O gráfico "No clube × fora" (que contava qualquer clube do perfil) virou "Clubes oficiais da STAR PARK": os clubes cadastrados da casa, com jogadores x/30, vagas, troféus do clube e quantos membros da casa estão em cada um, mais o total dentro × fora dos clubes oficiais.
+          +- Testes serializados (`npm test` com `--test-concurrency=1`): vários arquivos de teste sobem um servidor de verdade numa porta livre sorteada; em paralelo, dois arquivos podiam sortear a mesma porta antes de o primeiro servidor terminar de subir, e o segundo acabava falando com o servidor do outro teste (login 401 no CI). Um arquivo por vez elimina a corrida sem afrouxar nenhuma asserção.
           +
            
            ## Fusão: Membros e candidaturas numa lista só (7.6.11)
@@ -92,10 +93,10 @@ jobs:
            }
            
           diff --git a/package.json b/package.json
-          index 6d5e15d..4170e52 100644
+          index 6d5e15d..c0618c9 100644
           --- a/package.json
           +++ b/package.json
-          @@ -1,6 +1,6 @@
+          @@ -1,13 +1,13 @@
            {
              "name": "star-park-house",
           -  "version": "7.6.11",
@@ -103,6 +104,14 @@ jobs:
              "private": true,
              "type": "module",
              "description": "Plataforma comunitária independente para a House STAR PARK.",
+             "scripts": {
+               "start": "node --env-file-if-exists=.env server.mjs",
+               "dev": "node --watch --env-file-if-exists=.env server.mjs",
+          -    "test": "node --test",
+          +    "test": "node --test --test-concurrency=1",
+               "migrate:firestore": "node scripts/migrate-json-to-firestore.mjs",
+               "backup:firestore": "node scripts/export-firestore-to-json.mjs"
+             },
           diff --git a/public/app.js b/public/app.js
           index e844a85..0d7142c 100644
           --- a/public/app.js
@@ -860,4 +869,4 @@ jobs:
           git add -A
           git commit -m "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais"
           git push origin "HEAD:${{ steps.branch.outputs.branch }}"
-          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais" --body "Pedido da Zilene (27/12/2026). Causa do falso DESATUALIZADO: a página marcava desatualizado quem tinha a última mudança registrada há mais de 10 minutos, mas a conferência automática roda a cada 15 minutos (120 no modo econômico) e, quando nada muda, a casa não grava de novo para economizar a cota — então quem foi conferido com sucesso aparecia desatualizado, com o aviso contraditório de sincronização desatualizada e estado Atualizado ao mesmo tempo. Correção: desatualizado só quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API); parcial ganha o selo PARCIAL e não conta como desatualizado; o cartão mostra ÚLTIMA MUDANÇA REGISTRADA; a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco; o Dashboard para de contar parcial como falha. Clubes: o gráfico No clube × fora contava qualquer clube informado no perfil; agora é Clubes oficiais da STAR PARK, com os clubes cadastrados da casa, jogadores x/30, vagas, troféus do clube, quantos membros da casa estão em cada um e o total dentro × fora dos clubes oficiais, só lendo o que já está guardado. Testes locais 203/203 (197 da 7.6.11 + 6 novos), patch conferido sobre uma cópia limpa da 7.6.11. Sem merge e sem deploy automáticos."
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.6.12 — Desatualizado de verdade e clubes oficiais" --body "Pedido da Zilene (27/12/2026). Causa do falso DESATUALIZADO: a página marcava desatualizado quem tinha a última mudança registrada há mais de 10 minutos, mas a conferência automática roda a cada 15 minutos (120 no modo econômico) e, quando nada muda, a casa não grava de novo para economizar a cota — então quem foi conferido com sucesso aparecia desatualizado, com o aviso contraditório de sincronização desatualizada e estado Atualizado ao mesmo tempo. Correção: desatualizado só quando nunca houve captura ou a última conferência falhou (pendente, erro ou limite da API); parcial ganha o selo PARCIAL e não conta como desatualizado; o cartão mostra ÚLTIMA MUDANÇA REGISTRADA; a última rodada de conferência fica guardada no cofre local, sem escrita nova no banco; o Dashboard para de contar parcial como falha. Clubes: o gráfico No clube × fora contava qualquer clube informado no perfil; agora é Clubes oficiais da STAR PARK, com os clubes cadastrados da casa, jogadores x/30, vagas, troféus do clube, quantos membros da casa estão em cada um e o total dentro × fora dos clubes oficiais, só lendo o que já está guardado. Testes locais 203/203 (197 da 7.6.11 + 6 novos), repetidos 3 vezes, patch conferido sobre uma cópia limpa da 7.6.11. A primeira execução deste workflow falhou nos testes por corrida de porta entre arquivos de teste que sobem servidor em paralelo (login 401 no corrigir-membro); a suíte agora roda serializada (npm test com --test-concurrency=1), sem afrouxar asserção. Sem merge e sem deploy automáticos."
