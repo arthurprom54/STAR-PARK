@@ -6,7 +6,7 @@ const read = (file) => readFile(new URL('../' + file, import.meta.url), 'utf8');
 
 test('7.3.2 perfil parcial não faz o scheduler repetir a sincronização', async () => {
   const server = await read('server.mjs');
-  assert.match(server, /return \{ok:failed\.length===0,activeMembers:active\.length/);
+  assert.match(server, /return \{ok:failed\.length===0,activeMembers:activeAll\.length/);
   assert.doesNotMatch(server, /ok:failed\.length===0&&partial===0/);
 });
 

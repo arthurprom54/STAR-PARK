@@ -181,10 +181,10 @@ test('7.6.11 permissão: membro não corrige e administração sem telefone não
 
 test('7.6.11 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.7.4');
+  assert.equal(health.appVersion, '7.7.5');
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /id="page-admin-member-correct"/);
-  const js = await (await fetch(`${base}/app.js?v=7.7.4`)).text();
+  const js = await (await fetch(`${base}/app.js?v=7.7.5`)).text();
   assert.match(js, /data-correct-member/);
   assert.match(js, />CORRIGIR<\/button>/);
   assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');

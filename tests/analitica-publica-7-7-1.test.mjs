@@ -59,8 +59,8 @@ test('totais de Estatísticas migrados, com cobertura honesta e ausente sem zero
   assert.equal(d.houseTotals.officialVictories.victories3v3, 2000);
   assert.equal(d.houseTotals.officialVictories.total,
     d.houseTotals.officialVictories.victories3v3 + d.houseTotals.officialVictories.victoriesSolo + d.houseTotals.officialVictories.victoriesDuo);
-  assert.equal(d.houseTotals.cumulativeObserved.totalObserved, 20);
-  assert.equal(d.houseTotals.cumulativeObserved.decided, 18);
+  assert.equal(d.houseTotals.cumulativeObserved.totalObserved, 5); // 7.7.5: participações reais do arquivo, não contador battleUsage
+  assert.equal(d.houseTotals.cumulativeObserved.decided, 4);
   assert.equal(d.houseTotals.mostUsedCumulative.name, 'Piper');
   assert.equal(d.houseTotals.mostTrophyBrawler.trophies, 1000);
   // Perfil faltando: soma da House inteira vira null, cobertura aparece.

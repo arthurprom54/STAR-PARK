@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildHouseAnalytics } from '../lib/house-analytics.mjs';
 
-// 7.7.4 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
+// 7.7.5 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
 // catálogo some por corte de 10 ou por falta de dado no período.
 // Todos os dados deste teste são fictícios.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,7 +63,7 @@ test('todos os 38 membros ativos aparecem em cada ranking, sem corte de 10', () 
       assert.ok(rows.slice(firstUnranked).every((r) => !r.ranked), `${key}: sem dados fora do fim`);
       for (const r of rows.slice(firstUnranked)) {
         assert.equal(r.position, null, `${key}: sem dados com posição inventada`);
-        assert.equal(r.value, null, `${key}: sem dados com valor inventado`);
+        assert.ok(r.value === null || (key === 'mostPlayed' && r.value === 0), `${key}: sem dados com valor inventado`);
         assert.ok(r.note, `${key}: sem dados sem marcação honesta`);
       }
     }
@@ -87,9 +87,10 @@ test('todos os 38 membros ativos aparecem em cada ranking, sem corte de 10', () 
   const taxa = data.rankings.winRate.filter((r) => !r.ranked);
   assert.equal(taxa.length, 23);
   assert.ok(taxa.every((r) => /sem partidas decididas|amostra insuficiente/.test(r.note)));
-  // Mais jogou: 0 partidas é dado real, fica ordenado no fim com valor 0.
+  // Mais jogou: 0 partidas é dado real no fim, sem posição (7.7.5).
   assert.equal(data.rankings.mostPlayed.at(-1).value, 0);
-  assert.equal(data.rankings.mostPlayed.at(-1).ranked, true);
+  assert.equal(data.rankings.mostPlayed.at(-1).ranked, false);
+  assert.equal(data.rankings.mostPlayed.at(-1).position, null);
 });
 
 test('todos os 111 Brawlers do catálogo aparecem, sem corte', () => {
