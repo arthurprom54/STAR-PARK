@@ -4,14 +4,13 @@ import fs from 'node:fs/promises';
 
 const read=path=>fs.readFile(new URL(path,import.meta.url),'utf8');
 
-test('Rankings usam a lista completa de membros e a página inicial conserva o Top 5',async()=>{
+test('7.7.1 Analítica pública concentra rankings e a página inicial conserva o Top 5',async()=>{
   const app=await read('../public/app.js');
   const html=await read('../public/index.html');
-  assert.match(app,/rows=members\.map\(member=>/);
   assert.match(app,/top\.slice\(0,5\)/);
-  assert.match(html,/id="rankSearch"/);
-  assert.match(html,/id="rankPagination"/);
-  assert.match(app,/rankPageSize/);
+  assert.match(html,/id="page-analytics"/);
+  assert.doesNotMatch(html,/id="page-rankings"/);
+  assert.doesNotMatch(html,/id="page-statistics"/);
   assert.match(app,/CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO/);
   const login=app.slice(app.indexOf('async function login('),app.indexOf("\n$('#memberLoginForm')"));
   assert.match(login,/auth\.csrf=result\.csrf/);

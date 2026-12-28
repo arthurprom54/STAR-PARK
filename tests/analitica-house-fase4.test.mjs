@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildHouseAnalytics, analyticsDayKey, parseBattleTime } from '../lib/house-analytics.mjs';
 
-// 7.7.0 — Analítica da House. Todos os dados dos testes são fictícios.
+// 7.7.1 — Analítica da House. Todos os dados dos testes são fictícios.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 27/12/2026 12:00 em America/Belem (UTC-3).
 const NOW = new Date('2026-12-27T15:00:00.000Z');
@@ -171,12 +171,12 @@ after(async () => {
   if (tempData) await fs.rm(tempData, { recursive: true, force: true });
 });
 
-test('sem login não vê a analítica nem dado privado', async () => {
-  const response = await fetch(`${base}/api/member/analytics?period=7`);
-  assert.equal(response.status, 401);
+test('sem login vê a analítica pública, sem dado privado', async () => {
+  const response = await fetch(`${base}/api/public/analytics?period=7`);
+  assert.equal(response.status, 200);
   const body = await response.text();
   assert.ok(!body.includes('5591999999999'));
-  assert.ok(!body.includes('Ana Fictícia'));
+  assert.ok(!body.includes('PYLQG'));
 });
 
 test('membro logado vê a analítica sem telefone nem tag, sem gravar nada', async () => {
@@ -231,7 +231,7 @@ test('tela da analítica v4 é arena à noite em abas, com gráficos e sem gráf
   assert.ok(app.includes('data-ha-tab'));
   assert.ok(app.includes('/assets/hero-crew.svg'));
   assert.ok(css.includes("starpark-ranking-arena.webp"));
-  assert.ok(css.includes('#page-member-analytics'));
+  assert.ok(css.includes('#page-analytics'));
   assert.ok(!app.includes('game-panel ha-panel'), 'v3 não usa painel branco de relatório');
   assert.ok(!app.includes('representantes em partida'));
   assert.ok(!app.toLowerCase().includes('analítica da casa'));

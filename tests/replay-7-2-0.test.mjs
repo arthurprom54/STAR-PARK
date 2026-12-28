@@ -66,20 +66,15 @@ test('7.2.0 Brawlers unificado: sem Mapa vivo no menu, hash antigo redireciona',
   assert.match(app, /classLabel\(b\.class\)\} \$\{rarityLabel\(b\.rarity\)\}/);
 });
 
-test('7.2.0 Duelo cartaz e Rankings podio', async () => {
+test('7.7.1 Duelo e Rankings vivem na Analítica pública, com pódio', async () => {
   const [sp7, app, css] = await Promise.all([
-    read('public/starpark-7.js'), read('public/app.js'), read('public/replay-7-2.css'),
+    read('public/starpark-7.js'), read('public/app.js'), read('public/styles.css'),
   ]);
-  assert.match(sp7, /duel-poster/);
-  assert.match(sp7, /class="duel-vs"/);
-  assert.match(sp7, /duelBars\(\[/);
-  assert.match(sp7, /LADO AZUL/);
-  assert.match(css, /\.duel-vs\{[^}]*width:92px;height:92px/);
-  assert.match(css, /\.duel-art\{[^}]*height:230px/);
-  assert.match(app, /PÓDIO DA ARENA/);
-  assert.match(app, /CAMPEÃO DA ARENA/);
-  assert.match(app, /sp-rank-bar/);
-  assert.match(css, /sp-rank-top-card\[data-place="1"\]\{order:2/);
+  assert.doesNotMatch(sp7, /addPage\('compare'/);
+  assert.match(app, /function haPodium/);
+  assert.match(app, /ha-podium-crown/);
+  assert.match(app, /function haDuelBars/);
+  assert.match(css, /\.ha-podium-block/);
 });
 
 test('7.2.0 perfil carta de atleta sem dado privado', async () => {
@@ -125,8 +120,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
 
 test('7.2.0 index carrega replay com cache 7.2.0', async () => {
   const html = await read('public/index.html');
-  assert.match(html, /replay-7-2\.css\?v=7\.7\.0/);
-  assert.match(html, /replay-7-2\.js\?v=7\.7\.0/);
-  assert.match(html, /app\.js\?v=7\.7\.0/);
+  assert.match(html, /replay-7-2\.css\?v=7\.7\.1/);
+  assert.match(html, /replay-7-2\.js\?v=7\.7\.1/);
+  assert.match(html, /app\.js\?v=7\.7\.1/);
   assert.doesNotMatch(html, /\?v=7\.1\.1/);
 });
