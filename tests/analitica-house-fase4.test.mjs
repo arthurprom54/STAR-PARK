@@ -95,7 +95,7 @@ test('ranking de taxa de vitória exige mínimo de partidas decididas', () => {
     member('m1', 'Ana Fictícia', many),
     member('m2', 'Beto Fictício', few),
   ], { period: '30', now: NOW });
-  // 7.7.4: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
+  // 7.7.5: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
   assert.deepEqual(data.rankings.winRate.map((r) => r.id), ['m1', 'm2']);
   assert.equal(data.rankings.winRate[1].ranked, false);
   assert.equal(data.rankings.winRate[1].position, null);
@@ -208,7 +208,7 @@ test('mapa de calor do ritmo soma as participações por dia e faixa de horário
       battle('m1', '20261227T180000.000Z', { mode: 'heist' }),
       battle('m1', '20261227T010000.000Z', { mode: 'brawlBall' }), // 26/12 22:00 em Belém, sábado
     ]),
-  ], { period: '7', now: NOW });
+  ], { period: '7', now: new Date('2026-12-27T23:00:00.000Z') }); // depois das partidas (futura não conta, 7.7.5)
   const heat = data.rhythm.heatmap;
   assert.deepEqual(heat.blocks, ['0h–5h', '6h–11h', '12h–17h', '18h–23h']);
   const sunday = heat.rows.find((r) => r.weekday === 'domingo');

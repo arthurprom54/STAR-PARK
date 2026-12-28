@@ -1,6 +1,6 @@
 'use strict';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const fmt=v=>v==null?'—':new Intl.NumberFormat('pt-BR').format(v);
+const fmt=v=>{if(v==null||v==='')return '—';const n=Number(v);return Number.isFinite(n)?new Intl.NumberFormat('pt-BR').format(n):'—';};
 const dateTime=v=>{const d=typeof parseAnyDate==='function'?parseAnyDate(v):(v?new Date(v):null);return d&&!Number.isNaN(d.getTime())?d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Data não informada';};
 const dateLabel=v=>{const d=typeof parseAnyDate==='function'?parseAnyDate(v):null;return d?d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'}):'Data não informada';};
 const initials=v=>String(v||'SP').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
@@ -221,27 +221,29 @@ async function loadPublic(){
 }
 function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',h.status!=='online');pill.querySelector('span').textContent=h.status==='online'?'Site no ar':h.status==='survival'?'Modo sobrevivência':'Manutenção';pill.title='Estado do site. Detalhes de cota e sincronização ficam no painel Cota e Gateway da administração.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='API indisponível';});}
 function renderHome(){
- const brawlerCount=roster.length||summary.brawlerCount||0;
- const represented=summary.representedBrawlers||0;
- const reserved=summary.reservedBrawlers||0;
- const available=summary.availableBrawlers??Math.max(0,brawlerCount-represented-reserved);
- $('#statMembers').textContent=fmt(summary.activeMembers||0);
+ const hasSummary=Boolean(summary&&Object.keys(summary).length);
+ const brawlerCount=roster.length||summary.brawlerCount||null;
+ const represented=summary.representedBrawlers??null;
+ const reserved=summary.reservedBrawlers??null;
+ const available=summary.availableBrawlers??(brawlerCount!=null&&represented!=null&&reserved!=null?Math.max(0,brawlerCount-represented-reserved):null);
+ $('#statMembers').textContent=fmt(summary.activeMembers);
  $('#statTrophies').textContent=summary.totalTrophies==null?'—':fmt(summary.totalTrophies);
  $('#statRepresented').textContent=`${fmt(represented)}/${fmt(brawlerCount)}`;
  $('#statMostUsed').textContent=summary.mostUsedBrawler?.name||'—';
  $('#brawlerTotal').textContent=fmt(brawlerCount);
- $('#representedPercent').textContent=`${brawlerCount?Math.round((represented/brawlerCount)*100):0}%`;
+ $('#representedPercent').textContent=represented!=null&&brawlerCount?`${Math.round((represented/brawlerCount)*100)}%`:'—';
  $('#availableCount').textContent=`${fmt(available)} disponíveis`;
  $('#reservedCount').textContent=`${fmt(reserved)} reservados`;
  $('#activeBrawlerCount').textContent=`${fmt(represented)} representados`;
- const pct=brawlerCount?Math.max(0,Math.min(100,(represented/brawlerCount)*100)):0;
+ const pct=brawlerCount&&represented!=null?Math.max(0,Math.min(100,(represented/brawlerCount)*100)):0;
  $('#brawlerDonut').style.background=`conic-gradient(#9d82ef ${pct*3.6}deg,#e8eef3 ${pct*3.6}deg)`;
- $('#updatedAt').innerHTML=summary.updatedAt?`<i></i> Troféus atualizados ${esc(dateTime(summary.updatedAt))}`:'<i></i> Aguardando primeira sincronização';
+ $('#updatedAt').innerHTML=summary.updatedAt?`<i></i> Última mudança de troféus registrada ${esc(dateTime(summary.updatedAt))}`:hasSummary?'<i></i> Sem mudança de troféus registrada ainda':'<i></i> Dados da House indisponíveis agora';
  const top=summary.topPlayers||[];
- $('#homeTopPlayers').innerHTML=top.length?`<div class="home-rank-list">${top.slice(0,5).map((m,i)=>{
+ $('#homeTopPlayers').innerHTML=top.length?`<div class="home-rank-list">${top.slice(0,5).map((m)=>{
    const b=findRosterBrawler(m.representedBrawlerName);
-   return `<article class="home-rank-row"><span class="home-rank-place">${['🥇','🥈','🥉'][i]||String(i+1).padStart(2,'0')}</span><span class="home-rank-avatar">${b?brawlerImageMarkup(b,'home-rank-character'):`<span class="brawler-character-fallback standalone unavailable" role="img" aria-label="${esc(m.displayName)}">${esc(initials(m.displayName))}</span>`}</span><span class="home-rank-meta"><b>${esc(m.displayName)}</b><small>${esc(m.representedBrawlerName||'Sem Brawler informado')}</small></span><strong>${fmt(m.currentTrophies)} <small>🏆</small></strong></article>`;
- }).join('')}</div>`:'<div class="empty-box"><span>♛</span><b>O pódio está esperando por vocês.</b><p>Quando os primeiros membros forem cadastrados e sincronizados, o ranking aparece aqui.</p></div>';
+   const place=m.currentTrophies==null?null:1+top.filter(x=>x.currentTrophies!=null&&Number(x.currentTrophies)>Number(m.currentTrophies)).length;
+   return `<article class="home-rank-row"><span class="home-rank-place">${place?(['🥇','🥈','🥉'][place-1]||String(place).padStart(2,'0')):'—'}</span><span class="home-rank-avatar">${b?brawlerImageMarkup(b,'home-rank-character'):`<span class="brawler-character-fallback standalone unavailable" role="img" aria-label="${esc(m.displayName)}">${esc(initials(m.displayName))}</span>`}</span><span class="home-rank-meta"><b>${esc(m.displayName)}</b><small>${esc(m.representedBrawlerName||'Sem Brawler informado')}</small></span><strong>${fmt(m.currentTrophies)} <small>🏆</small></strong></article>`;
+ }).join('')}</div>`:hasSummary?'<div class="empty-box"><span>♛</span><b>O pódio está esperando por vocês.</b><p>Quando os primeiros membros forem cadastrados e sincronizados, o ranking aparece aqui.</p></div>':'<div class="empty-box"><span>♛</span><b>Ranking indisponível agora.</b><p>Não deu para carregar os dados da House; isso não significa que a House esteja vazia.</p></div>';
  $('#homeNews').innerHTML=announcements.slice(0,2).map(newsMarkup).join('')||'<div class="empty-box small-empty"><span>▤</span><b>Nenhum comunicado publicado.</b><p>Os avisos da House aparecerão aqui.</p></div>';
  $('#homeEvents').innerHTML=events.slice(0,2).map(eventMarkup).join('')||'<div class="empty-box small-empty"><span>◷</span><b>A agenda está livre.</b><p>Os próximos desafios aparecerão aqui.</p></div>';
 }
@@ -426,7 +428,9 @@ function findRosterBrawler(value){
  return roster.find(item=>normalizeRankingName(item.name)===needle||normalizeRankingName(item.key)===needle)||null;
 }
 
-function eventMarkup(e){return `<article class="event-card"><div class="event-date"><strong>${esc(String(e.date||'').slice(8,10)||'—')}</strong><small>${esc(dateLabel(e.date).split(' ')[1]||'')}</small></div><div class="event-main"><b>${esc(e.title)}</b><small>${esc(e.type||'Evento')} · ${esc(e.time||'Horário a definir')}</small><p>${esc(e.description||'Sem descrição adicional.')}</p><span class="event-status">${e.limit?`${e.registrations?.length||0}/${e.limit} participantes`:'Inscrições abertas'}</span></div></article>`;}
+const showingNote=(shown,total,label='')=>total>shown?`<p class="ha-note" style="color:inherit;opacity:.8">Mostrando ${fmt(shown)} de ${fmt(total)}${label?' '+label:''}.</p>`:'';
+const eventRegistrationsCount=e=>e.registrationsCount??(Array.isArray(e.registrations)?e.registrations.length:null);
+function eventMarkup(e){return `<article class="event-card"><div class="event-date"><strong>${esc(String(e.date||'').slice(8,10)||'—')}</strong><small>${esc(dateLabel(e.date).split(' ')[1]||'')}</small></div><div class="event-main"><b>${esc(e.title)}</b><small>${esc(e.type||'Evento')} · ${esc(e.time||'Horário a definir')}</small><p>${esc(e.description||'Sem descrição adicional.')}</p><span class="event-status">${e.limit?`${fmt(eventRegistrationsCount(e))}/${fmt(e.limit)} participantes`:`${fmt(eventRegistrationsCount(e))} participante(s) · inscrições abertas`}</span></div></article>`;}
 function renderEvents(){$('#publicEventList').innerHTML=events.length?events.map(eventMarkup).join(''):'<div class="empty-box"><span>◷</span><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div>';}
 function newsMarkup(a){return `<article class="news-card"><span class="news-icon">${a.category==='Notícia'?'✦':'▤'}</span><div class="news-main"><b>${esc(a.title)}</b><small>${esc(a.category||'Comunicado')} · ${dateTime(a.createdAt)} ${a.author?`· ${esc(a.author)}`:''}</small><p>${esc(a.content)}</p></div>${a.pinned?'<span class="news-pin">FIXADO</span>':''}</article>`;}
 function renderAnnouncements(){$('#publicNewsList').innerHTML=announcements.length?announcements.map(newsMarkup).join(''):'<div class="empty-box"><span>▤</span><b>O mural está silencioso.</b><p>Os comunicados oficiais aparecerão aqui.</p></div>';}
@@ -537,7 +541,7 @@ async function loadMemberPortal(){
   $('#memberWelcome').textContent=m.displayName;
   const evolution=m.currentTrophies!=null&&m.baselineTrophies!=null?m.currentTrophies-m.baselineTrophies:null;
   $('#memberDashboard').innerHTML=`
-   <article class="member-card"><small>TROFÉUS ATUAIS</small><b>${fmt(m.currentTrophies)}</b><p>Última sincronização: ${dateTime(m.lastSyncedAt)}</p></article>
+   <article class="member-card"><small>TROFÉUS ATUAIS</small><b>${fmt(m.currentTrophies)}</b><p>Última mudança registrada: ${m.lastSyncedAt?dateTime(m.lastSyncedAt):'nunca registrada'}</p></article>
    <article class="member-card"><small>MARCO INICIAL</small><b>${m.baselineTrophies==null?'Pendente':fmt(m.baselineTrophies)}</b><p>${m.baselineCapturedAt?`Capturado em ${dateTime(m.baselineCapturedAt)}`:'Aguardando consulta oficial.'}</p></article>
    <article class="member-card"><small>EVOLUÇÃO</small><b>${evolution==null?'—':`${evolution>=0?'+':''}${fmt(evolution)}`}</b><p>Diferença desde sua entrada na House.</p></article>
    <article class="member-card"><small>RECORDE DE TROFÉUS</small><b>${fmt(stats.highestTrophies)}</b><p>Maior marca informada pela API oficial.</p></article>
@@ -853,7 +857,7 @@ function peopleWaitingCard(a){
    ${peopleFact('CONSULTA NA API',genericStatusLabel(a.apiLookupStatus))}
   </div>
   ${a.createdByAdmin?'<span class="application-source-admin">CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO</span>':''}
-  ${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}
+  ${a.playerStatsAtApplication?`<details class="application-api-details"><summary>ESTATÍSTICAS DA API</summary><small>Vitórias 3v3: ${fmt(a.playerStatsAtApplication.victories3v3)} · Solo: ${fmt(a.playerStatsAtApplication.victoriesSolo)} · Duo: ${fmt(a.playerStatsAtApplication.victoriesDuo)} · Brawlers: ${fmt(a.playerStatsAtApplication.brawlerCount)} · Nível: ${fmt(a.playerStatsAtApplication.experienceLevel)}</small><small>Brawlers no perfil${(a.brawlersAtApplication||[]).length>6?` (mostrando 6 de ${fmt((a.brawlersAtApplication||[]).length)})`:''}: ${(a.brawlersAtApplication||[]).slice(0,6).map(b=>`${esc(b.name)} (${fmt(b.trophies)})`).join(' · ')||'Não informado'}</small></details>`:''}
   <div class="sp-person-actions">${actions||'<span class="status-tag">Sem ação pendente</span>'}</div>
  </article>`;
 }
@@ -877,7 +881,7 @@ function peopleMemberMonitoring(member,summary){
  const wins=battles.filter(item=>String(item.result||'').toLowerCase()==='victory').length;
  const losses=battles.filter(item=>String(item.result||'').toLowerCase()==='defeat').length;
  const owned=Array.isArray(member.brawlers)?member.brawlers:[];
- const lastSync=member.currentTrophiesCapturedAt||member.lastSyncAttemptAt||null;
+ const lastSync=member.currentTrophiesCapturedAt||null;const lastAttempt=member.lastSyncAttemptAt||null;
  const representativeOptions=roster.map(item=>`<option value="${esc(item.key)}" ${(item.key===member.representedBrawlerKey||(item.id!=null&&String(item.id)===String(member.representedBrawlerId))||item.name===member.representedBrawlerName)?'selected':''}>${esc(item.name)}</option>`).join('');
  return `<details class="sp-person-monitor"><summary>Monitoramento completo <span>Troféus, atividade, coleção e cópias</span></summary>
   <div class="sp-monitor-facts">
@@ -896,7 +900,7 @@ function peopleMemberMonitoring(member,summary){
    <div class="sp-monitor-owned">${owned.map(b=>`<span><b>${esc(b.name)}</b> · ${b.trophies==null?'—':fmt(b.trophies)} troféus · Poder ${b.power==null?'—':esc(b.power)}<small>${[...(b.gadgets||[]).map(x=>'Acessório: '+(x.name||'disponível')),...(b.starPowers||[]).map(x=>'Poder de estrela: '+(x.name||'disponível')),...(b.gears||[]).map(x=>'Equipamento: '+(x.name||'disponível'))].map(esc).join(' · ')}</small></span>`).join('')||'<small>O perfil não forneceu coleção detalhada nesta consulta.</small>'}</div>
    <p><b>Últimas ações administrativas relacionadas:</b> ${(member.adminHistory||[]).length?(member.adminHistory||[]).map(entry=>`${esc(entry.action)} · ${esc(entry.detail||'')} · ${esc(entry.actorName||'Sistema')} · ${esc(dateTime(entry.at))}`).join(' | '):'Nenhuma ação vinculada encontrada no registro recente de auditoria.'}</p>
    <p><b>Cosméticos, pins, sprays e ícones:</b> ${Array.isArray(member.cosmetics)&&member.cosmetics.length?member.cosmetics.map(x=>esc(x.name||x)).join(' · '):'Inventário completo não disponibilizado pela API nesta consulta; nenhum item é presumido.'}</p>
-   <p><b>Última mudança registrada:</b> ${esc(lastSync?dateTime(lastSync):'Nunca registrado')} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
+   <p><b>Última mudança registrada:</b> ${esc(lastSync?dateTime(lastSync):'Nunca registrada')}${lastAttempt&&lastAttempt!==lastSync?` · <b>Última tentativa de conferência:</b> ${esc(dateTime(lastAttempt))}`:''} · <b>Estado:</b> ${esc(genericStatusLabel(member.apiSyncStatus||'PENDING'))} · ${esc(member.apiSyncError||'Sem erro informado')}</p>
    <p>A casa confere os perfis sozinha de tempos em tempos. Quando nada mudou, ela não grava de novo, para economizar a cota — por isso a data da última mudança pode ser antiga mesmo com o perfil atualizado.</p>
    <p><b>Batalhas:</b> são somente registros recentes observados pelo Star Park; o Battle Log oficial pode atrasar e não representa o histórico completo da conta.</p>
   </div>
@@ -943,7 +947,7 @@ function peopleMemberCard(member,monitoring,summary){
    ${peopleFact('TROFÉUS',m.currentTrophies==null?null:fmt(m.currentTrophies))}
    ${peopleFact('BASELINE',m.baselineTrophies==null?(m.baselineStatus==='PENDING_CAPTURE'?'Pendente de captura':'Não informado'):`${fmt(m.baselineTrophies)}${m.baselineStatus==='PENDING_CAPTURE'?' · pendente de captura':''}`)}
    ${peopleFact('CLUBE',club)}
-   ${peopleFact('FAIXA ETÁRIA',ageRange)}
+   ${peopleFact('FAIXA ETÁRIA (CANDIDATURA VINCULADA)',ageRange)}
    ${phone?peopleFact('TELEFONE',phone):''}
    ${peopleFact('ÚLTIMA MUDANÇA REGISTRADA',lastChange?dateTime(lastChange):'Nunca registrado')}
   </div>
@@ -992,7 +996,7 @@ function trophyBandsFor(values){
 }
 function peopleColumns(title,note,rows){
  const max=Math.max(1,...rows.map(r=>r.value));
- const bars=rows.map(r=>`<div class="sp-column"><b>${fmt(r.value)}</b><div class="sp-column-track"><i style="height:${Math.max(r.value?8:0,r.value/max*100)}%${r.color?`;background:${r.color}`:''}"></i></div><span>${esc(r.label)}</span></div>`).join('');
+ const bars=rows.map(r=>`<div class="sp-column"><b>${fmt(r.value)}</b><div class="sp-column-track"><i style="height:${r.value>0?r.value/max*100:0}%${r.color?`;background:${r.color}`:''}"></i></div><span>${esc(r.label)}</span></div>`).join('');
  return `<section class="sp-chart-card sp-chart-columns sp-chart-wide"><h3>${esc(title)}</h3><p>${esc(note)}</p><div class="sp-columns" style="grid-template-columns:repeat(${rows.length},1fr)" role="img" aria-label="${esc(title)}: ${rows.map(r=>`${esc(r.label)} ${fmt(r.value)}`).join(', ')}">${bars}</div></section>`;
 }
 function peopleHouseEvolution(active){
@@ -1054,7 +1058,7 @@ function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
  ].join('');
  return `<div class="sp-monitor-overview"><article><small>MEMBROS ATIVOS</small><b>${summary.active??active.length}</b></article><article><small>NOVOS (7 DIAS)</small><b>${summary.newLast7Days??'—'}</b></article><article><small>SUSPENSOS</small><b>${summary.suspended??'—'}</b></article><article><small>SAÍDAS REGISTRADAS</small><b>${summary.exitRecords??'—'}</b></article><article><small>TROFÉUS DOS ATIVOS</small><b>${summary.totalTrophies==null?'Sem dado':fmt(summary.totalTrophies)}</b></article><article><small>MÉDIA POR MEMBRO</small><b>${summary.averageTrophies==null?'Sem dado':fmt(summary.averageTrophies)}</b></article></div>
  <div class="sp-charts-grid">${donuts}${peopleOfficialClubsHtml(summary)}${peopleHouseEvolution(active)}${peopleColumns('Distribuição de troféus',`${knownTrophyMembers} membro(s) ativo(s) com troféus conhecidos; dados ausentes ficam fora do cálculo.`,trophyBands.map(item=>({label:item.label,value:item.count,color:item.color})))}
- <section class="sp-chart-card"><h3>Distribuição por faixa etária</h3><p>Somente candidaturas com faixa preenchida (${knownAges} registro(s)).</p>${ageChart}</section>
+ <section class="sp-chart-card"><h3>Distribuição por faixa etária</h3><p>${monitoring.length?`Fonte: faixa etária da candidatura vinculada de cada membro (todos os status; quem ainda espera e não é membro não entra). ${knownAges} de ${source.length} membro(s) com faixa preenchida.`:'Fonte: faixa etária da candidatura vinculada de cada membro — dado não carregado nesta consulta, então o gráfico não afirma zero.'}</p>${ageChart}</section>
 </div>
  <label class="sp-people-period">Período do monitoramento nos cartões<select id="peoplePeriod"><option value="7" ${peoplePeriod===7?'selected':''}>7 dias</option><option value="30" ${peoplePeriod===30?'selected':''}>30 dias</option><option value="90" ${peoplePeriod===90?'selected':''}>90 dias</option><option value="0" ${peoplePeriod===0?'selected':''}>Todo o período coletado</option></select></label>
  <p class="sp-monitor-note">${summary.lastPlayerSync&&summary.lastPlayerSync.at?`Última conferência geral dos perfis: ${esc(dateTime(summary.lastPlayerSync.at))}${summary.lastPlayerSync.ok?' (deu certo)':' (com problema)'}. `:''}Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
@@ -1406,7 +1410,7 @@ function openMemberCorrect(memberId){
 }
 
 $('#adminEventForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body=Object.fromEntries(new FormData(f));const eventId=body.eventId;try{await api(eventId?`/api/admin/events/${eventId}`:'/api/admin/events',{method:eventId?'PUT':'POST',body:JSON.stringify(body)});f.reset();f.querySelector('.kicker').textContent='NOVO EVENTO';f.querySelector('h3').textContent='Criar atividade';f.querySelector('button[type=submit]').textContent='PUBLICAR EVENTO';setFeedback('#eventAdminFeedback',eventId?'Evento atualizado.':'Evento criado.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#eventAdminFeedback',err.message,true);}});
-function renderAdminEvents(){$('#adminEventList').innerHTML=admin.events.length?admin.events.map(e=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(e.title)}</b><small>${dateLabel(e.date)} · ${esc(e.type)} · ${esc(genericStatusLabel(e.status))} · ${e.registrations?.length||0} inscritos</small></div><div class="admin-row-actions"><button class="mini-action" data-edit-event="${esc(e.id)}">EDITAR</button><button class="mini-action danger" data-delete-event="${esc(e.id)}">REMOVER</button></div></article>`).join(''):'<div class="empty-box"><b>Nenhum evento criado.</b></div>'; }
+function renderAdminEvents(){$('#adminEventList').innerHTML=admin.events.length?admin.events.map(e=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(e.title)}</b><small>${dateLabel(e.date)} · ${esc(e.type)} · ${esc(genericStatusLabel(e.status))} · ${fmt(eventRegistrationsCount(e))} inscritos</small></div><div class="admin-row-actions"><button class="mini-action" data-edit-event="${esc(e.id)}">EDITAR</button><button class="mini-action danger" data-delete-event="${esc(e.id)}">REMOVER</button></div></article>`).join(''):'<div class="empty-box"><b>Nenhum evento criado.</b></div>'; }
 $('#adminEventList').addEventListener('click',async e=>{const edit=e.target.closest('[data-edit-event]');if(edit){const item=admin.events.find(x=>x.id===edit.dataset.editEvent);if(!item)return;const f=$('#adminEventForm');f.elements.eventId.value=item.id;f.elements.title.value=item.title;f.elements.type.value=item.type;f.elements.date.value=item.date;f.elements.time.value=item.time||'';f.elements.limit.value=item.limit||'';f.elements.status.value=item.status;f.elements.description.value=item.description||'';f.querySelector('.kicker').textContent='EDITAR EVENTO';f.querySelector('h3').textContent='Atualizar atividade';f.querySelector('button[type=submit]').textContent='SALVAR ALTERAÇÕES';f.scrollIntoView({behavior:'smooth',block:'center'});return;}const b=e.target.closest('[data-delete-event]');if(!b||!confirm('Remover este evento?'))return;try{await api(`/api/admin/events/${b.dataset.deleteEvent}`,{method:'DELETE'});await loadAdminData();await loadPublic();}catch(err){toast(err.message);}});
 $('#adminAnnouncementForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body=Object.fromEntries(new FormData(f));const announcementId=body.announcementId;body.pinned=f.elements.pinned.checked;try{await api(announcementId?`/api/admin/announcements/${announcementId}`:'/api/admin/announcements',{method:announcementId?'PUT':'POST',body:JSON.stringify(body)});f.reset();f.querySelector('.kicker').textContent='NOVO COMUNICADO';f.querySelector('h3').textContent='Publicar notícia';f.querySelector('button[type=submit]').textContent='PUBLICAR COMUNICADO';setFeedback('#announcementAdminFeedback',announcementId?'Comunicado atualizado.':'Comunicado publicado.');await loadAdminData();await loadPublic();}catch(err){setFeedback('#announcementAdminFeedback',err.message,true);}});
 function renderAdminAnnouncements(){$('#adminAnnouncementList').innerHTML=admin.announcements.length?admin.announcements.map(a=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(a.title)}</b><small>${esc(genericStatusLabel(a.visibility))} · ${esc(a.category)} · ${dateTime(a.createdAt)} · ${esc(genericStatusLabel(a.status))}</small></div><div class="admin-row-actions">${a.status==='PUBLISHED'?`<button class="mini-action" data-edit-announcement="${esc(a.id)}">EDITAR</button><button class="mini-action" data-archive-announcement="${esc(a.id)}">ARQUIVAR</button>`:''}<button class="mini-action danger" data-delete-announcement="${esc(a.id)}">REMOVER</button></div></article>`).join(''):'<div class="empty-box"><b>Nenhum comunicado criado.</b></div>'; }
@@ -1616,7 +1620,7 @@ $('#accountRequestList').addEventListener('click',async e=>{
  }catch(error){toast(error.message);}
 });
 $('#staffRole').addEventListener('change',()=>{const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';$('#staffMemberLink').style.display='';});$('#staffForm').addEventListener('submit',async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));await api('/api/admin/users',{method:'POST',body:JSON.stringify(body)});e.currentTarget.reset();setFeedback('#staffFeedback','Conta criada com sucesso.');await loadAdminData();}catch(err){setFeedback('#staffFeedback',err.message,true);}});
-function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Propriedade</option><option value="ADMIN">Administração</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const list=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0,80);host.innerHTML=list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>';}
+function renderAudit(){const host=$('#auditList');if(!host)return;let toolbar=$('#auditToolbar');if(!toolbar){toolbar=document.createElement('div');toolbar.id='auditToolbar';toolbar.className='toolbar audit-toolbar';toolbar.innerHTML='<label class="search-control"><span>⌕</span><input id="auditSearch" type="search" placeholder="Buscar ação, pessoa ou detalhe..." aria-label="Buscar na auditoria"></label><select id="auditRoleFilter" aria-label="Filtrar por papel"><option value="all">Todos os papéis</option><option value="OWNER">Propriedade</option><option value="ADMIN">Administração</option><option value="MEMBER">Membro</option><option value="SYSTEM">Sistema</option></select>';host.before(toolbar);toolbar.addEventListener('input',renderAudit);toolbar.addEventListener('change',renderAudit);}const term=($('#auditSearch')?.value||'').toLocaleLowerCase('pt-BR'),role=$('#auditRoleFilter')?.value||'all';const filtered=admin.audit.slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).filter(a=>(role==='all'||a.role===role)&&`${a.action||''} ${a.actorName||''} ${a.detail||''}`.toLocaleLowerCase('pt-BR').includes(term));const list=filtered.slice(0,80);host.innerHTML=(list.length?showingNote(list.length,filtered.length,'ações neste filtro'):'')+(list.length?list.map(a=>`<article class="admin-row"><span class="news-icon">◈</span><div class="admin-row-main"><b>${esc(cleanDisplayName(a.action))}</b><small>${esc(cleanDisplayName(a.actorName))} · ${esc(genericStatusLabel(a.role))} · ${dateTime(a.at)}</small><small>${esc(cleanDisplayName(a.detail))}</small></div></article>`).join(''):'<div class="empty-box"><b>Nenhuma ação encontrada.</b><p>Altere a busca ou o filtro.</p></div>');}
 function renderPrivacy(){$('#privacyAdminList').innerHTML=admin.privacy.length?admin.privacy.map(p=>`<article class="admin-row"><div class="admin-row-main"><b>${esc(genericStatusLabel(p.type))} · ${esc(genericStatusLabel(p.status))}</b><small>${dateTime(p.createdAt)} · ${esc(p.details)}</small></div><div class="admin-row-actions">${p.status==='OPEN'?`<button class="mini-action primary" data-resolve-privacy="${esc(p.id)}">MARCAR ANALISADA</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhuma solicitação aberta.</b></div>';}
 $('#privacyAdminList').addEventListener('click',async e=>{const b=e.target.closest('[data-resolve-privacy]');if(!b)return;try{await api('/api/admin/privacy/resolve',{method:'POST',body:JSON.stringify({id:b.dataset.resolvePrivacy})});await loadAdminData();}catch(err){toast(err.message);}});
 // ===== Painel único API & sincronização (7.4.1) =====
@@ -1715,7 +1719,7 @@ function gwHourlyChart(hourly) {
         : [[metric, GW_COLORS[metric] || GW_COLORS.reads]];
     const rects = segments.map(([key, color]) => {
       const segmentValue = gwNum(bucket[key]);
-      const segmentHeight = segmentValue > 0 ? Math.max(2, (segmentValue / max) * (base - top)) : 0;
+      const segmentHeight = segmentValue > 0 ? (segmentValue / max) * (base - top) : 0;
       y -= segmentHeight;
       return segmentHeight ? `<rect x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="2" fill="${color}"><title>${label} · ${esc(key)}: ${fmt(segmentValue)}</title></rect>` : '';
     }).join('');
@@ -1784,7 +1788,7 @@ function gwHistory(gateway) {
     let y = base;
     const rects = [['reads', GW_COLORS.reads], ['writes', GW_COLORS.writes], ['deletes', GW_COLORS.deletes]].map(([key, color]) => {
       const value = gwNum(item[key]);
-      const segmentHeight = value > 0 ? Math.max(2, (value / max) * (base - top)) : 0;
+      const segmentHeight = value > 0 ? (value / max) * (base - top) : 0;
       y -= segmentHeight;
       return segmentHeight ? `<rect x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="3" fill="${color}" ${item.today ? 'stroke="#173752" stroke-width="1.5"' : ''}><title>${esc(item.day)}${item.today ? ' (hoje, parcial)' : ''} · ${key}: ${fmt(value)}</title></rect>` : '';
     }).join('');
@@ -2119,13 +2123,13 @@ function renderMaster(){
   ${masterCard('👻 Modo fantasma',`<p>Veja o site como um membro, somente leitura, sem agir por ele.</p><label>Membro<select id="masterGhostMember">${d.members.map(m=>`<option value="${esc(m.id)}">${esc(m.displayName)} · ${esc(m.representedBrawlerName||'')}</option>`).join('')}</select></label><button class="btn btn-yellow btn-block" data-master="ghost-start" type="button">ENTRAR COMO FANTASMA</button>`)}
   ${masterCard('🛡️ Gateway e emergência',`<p>Limites de cota e modo de emergência, só da conta principal. Emergência agora: <b>${d.survival?'ligada':'desligada'}</b>.</p><div class="form-grid"><label>Leituras<input id="masterLimitReads" type="number" min="100"></label><label>Gravações<input id="masterLimitWrites" type="number" min="100"></label><label>Exclusões<input id="masterLimitDeletes" type="number" min="50"></label></div><button class="btn btn-outline btn-block" data-master="gateway-limits" type="button">AJUSTAR LIMITES</button><label>Digite MODO DE EMERGÊNCIA<input id="masterEmergencyPhrase" autocomplete="off"></label><div class="row-actions"><button class="btn sp-master-danger" data-master="emergency-on" type="button">FORÇAR EMERGÊNCIA</button><button class="btn btn-yellow" data-master="emergency-off" type="button">SAIR DA EMERGÊNCIA</button></div>`)}
   ${masterCard('🗑️ Apagar dados antigos',`<p>Hoje apagaria: ${d.oldCounts.archivedApplications} candidatura(s) arquivada(s), ${d.oldCounts.leftMembers} membro(s) encerrado(s), ${d.oldCounts.exitArchive} registro(s) de saída. Membro ativo e conta principal nunca são apagados.</p><label class="check-row"><input type="checkbox" id="masterDeleteApps" checked><span>Candidaturas arquivadas</span></label><label class="check-row"><input type="checkbox" id="masterDeleteLeft" checked><span>Membros encerrados</span></label><label class="check-row"><input type="checkbox" id="masterDeleteExit" checked><span>Registros de saída</span></label><label>Mais antigos que (dias)<input id="masterDeleteDays" type="number" min="0" value="0"></label><label>Digite APAGAR DADOS ANTIGOS<input id="masterDeletePhrase" autocomplete="off"></label><label>Sua senha<input id="masterDeletePassword" type="password" autocomplete="current-password"></label><button class="btn btn-block sp-master-danger" data-master="delete-old" type="button">APAGAR</button>`)}
-  ${masterCard('🔔 Alertas silenciosos',`${d.unreadAlerts?`<p><b>${d.unreadAlerts} alerta(s) novo(s).</b></p>`:''}${d.alerts.slice(0,20).map(a=>`<div class="sp-master-row ${a.readAt?'':'is-unread'}"><b>${esc(a.detail)}</b><small>${esc(dateTime(a.at))}</small></div>`).join('')||'<p>Nenhum alerta.</p>'}<button class="btn btn-outline btn-block" data-master="alerts-read" type="button">MARCAR COMO LIDOS</button>`)}
-  ${masterCard('🗺️ Mapa de acessos',d.accessLog.slice(0,20).map(a=>`<div class="sp-master-row"><b>${esc(a.name)} · ${esc(a.role)}</b><small>${esc(dateTime(a.at))} · ${esc(a.origin)}</small></div>`).join('')||'<p>Nenhum acesso registrado ainda.</p>')}
+  ${masterCard('🔔 Alertas silenciosos',`${d.unreadAlerts?`<p><b>${d.unreadAlerts} alerta(s) novo(s).</b></p>`:''}${showingNote(Math.min(20,d.alerts.length),d.alerts.length,'alertas')}${d.alerts.slice(0,20).map(a=>`<div class="sp-master-row ${a.readAt?'':'is-unread'}"><b>${esc(a.detail)}</b><small>${esc(dateTime(a.at))}</small></div>`).join('')||'<p>Nenhum alerta.</p>'}<button class="btn btn-outline btn-block" data-master="alerts-read" type="button">MARCAR COMO LIDOS</button>`)}
+  ${masterCard('🗺️ Mapa de acessos',showingNote(Math.min(20,d.accessLog.length),d.accessLog.length,'acessos')+d.accessLog.slice(0,20).map(a=>`<div class="sp-master-row"><b>${esc(a.name)} · ${esc(a.role)}</b><small>${esc(dateTime(a.at))} · ${esc(a.origin)}</small></div>`).join('')||'<p>Nenhum acesso registrado ainda.</p>')}
   </div>
-  ${masterCard('📜 Auditoria completa e desfazer',`<div class="toolbar"><label class="search-control"><span>⌕</span><input id="masterAuditSearch" type="search" placeholder="Buscar na auditoria..."></label><a class="btn btn-outline" href="/api/admin/master/audit/export" download>EXPORTAR</a></div><div id="masterAuditList">${d.audit.slice(0,60).map(a=>masterAuditRow(a)).join('')}</div><small>Registro intocável: nenhum cargo apaga ou edita. Ações reversíveis têm botão de desfazer; as outras aparecem como não reversíveis.</small>`)}
+  ${masterCard('📜 Auditoria completa e desfazer',`<div class="toolbar"><label class="search-control"><span>⌕</span><input id="masterAuditSearch" type="search" placeholder="Buscar na auditoria..."></label><a class="btn btn-outline" href="/api/admin/master/audit/export" download>EXPORTAR</a></div><div id="masterAuditList">${showingNote(Math.min(60,d.audit.length),d.audit.length,'registros de auditoria')}${d.audit.slice(0,60).map(a=>masterAuditRow(a)).join('')}</div><small>Registro intocável: nenhum cargo apaga ou edita. Ações reversíveis têm botão de desfazer; as outras aparecem como não reversíveis.</small>`)}
   <div id="masterFeedback" class="form-feedback" role="status"></div>`;
   const search=$('#masterAuditSearch');
-  if(search)search.addEventListener('input',()=>{const q=search.value.toLowerCase();$('#masterAuditList').innerHTML=masterData.audit.filter(a=>`${a.action} ${a.detail} ${a.actorName}`.toLowerCase().includes(q)).slice(0,60).map(a=>masterAuditRow(a)).join('')||'<p>Nada encontrado.</p>';});
+  if(search)search.addEventListener('input',()=>{const q=search.value.toLowerCase();const found=masterData.audit.filter(a=>`${a.action} ${a.detail} ${a.actorName}`.toLowerCase().includes(q));$('#masterAuditList').innerHTML=found.length?showingNote(Math.min(60,found.length),found.length,'registros neste filtro')+found.slice(0,60).map(a=>masterAuditRow(a)).join(''):'<p>Nada encontrado.</p>';});
 }
 function masterAuditRow(a){
   return `<div class="sp-master-row"><b>${esc(a.action)}</b><small>${esc(a.actorName)} · ${esc(dateTime(a.at))} · ${esc(a.detail)}</small>${a.reversible?`<span class="row-actions"><input data-undo-phrase="${esc(a.id)}" placeholder="DESFAZER AÇÃO" autocomplete="off"><button class="mini-action primary" data-master-undo="${esc(a.id)}" type="button">DESFAZER</button></span>`:`<small>${a.undoneAt?'Já desfeita.':'Não reversível.'}</small>`}</div>`;
@@ -2198,22 +2202,27 @@ const HA_RANKINGS = {
   weekGain: { label: 'Maior saldo da semana', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
   mostLost: { label: 'Quem mais perdeu troféu', format: (v) => `−${fmt(v)} troféus` },
 };
-const haSigned = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + fmt(v));
-const haPct = (v) => (v == null ? '—' : String(v).replace('.', ',') + '%');
+const haSigned = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : (Number(v) > 0 ? '+' : '') + fmt(v));
+const haPct = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : String(v).replace('.', ',') + '%');
 const haDayLabel = (day) => {
   const d = new Date(day + 'T12:00:00');
   return d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
 };
+let houseAnalyticsRequestSeq = 0;
 async function loadHouseAnalytics() {
   const box = $('#houseAnalyticsContent');
   if (!box) return;
+  const seq = ++houseAnalyticsRequestSeq;
   const { period, duelA, duelB } = houseAnalyticsState;
   const query = new URLSearchParams({ period });
   if (duelA && duelB && duelA !== duelB) { query.set('a', duelA); query.set('b', duelB); }
   try {
-    houseAnalyticsState.data = await api(`/api/public/analytics?${query.toString()}`);
+    const data = await api(`/api/public/analytics?${query.toString()}`);
+    if (seq !== houseAnalyticsRequestSeq) return; // resposta antiga: uma busca mais nova ja assumiu a tela
+    houseAnalyticsState.data = data;
     renderHouseAnalytics();
   } catch (error) {
+    if (seq !== houseAnalyticsRequestSeq) return;
     box.innerHTML = `<div class="empty-box"><b>Não deu para carregar a Analítica da House.</b><p>${esc(error.message)}</p></div>`;
   }
 }
@@ -2275,21 +2284,32 @@ function haAreaChart(days) {
   </svg>`;
 }
 
-function haColumnChart(rows, emptyText) {
-  const top = (rows || []).slice(0, 6);
+function haColumnChart(rows, emptyText, noun = 'itens') {
+  const all = rows || [];
+  const top = all.slice(0, 6);
   if (!top.length) return `<div class="empty-box small-empty">${esc(emptyText)}</div>`;
-  return `<div class="ha-columns">${top.map((row) => {
+  return `<p class="ha-note ha-note-center">Mostrando ${fmt(top.length)} de ${fmt(all.length)} ${esc(noun)} (os com mais partidas no período).</p>
+  <div class="ha-columns">${top.map((row) => {
     const name = modeLabel(row.name) === row.name ? row.name : modeLabel(row.name);
-    const height = row.winRate == null ? 6 : Math.max(8, Math.round(row.winRate));
+    const height = row.winRate == null || !Number.isFinite(Number(row.winRate)) ? 0 : Math.max(0, Math.min(100, Number(row.winRate)));
     return `<div class="ha-col">
       <b class="ha-col-pct" style="color:${haRateColor(row.winRate)}">${esc(haPct(row.winRate))}</b>
-      <div class="ha-col-track"><i style="height:${height}%;background:linear-gradient(180deg,${haRateColor(row.winRate)},${haRateColor(row.winRate)}bb)"></i></div>
+      <div class="ha-col-track"><i style="height:${height}%;${height?'':'border-top:0;'}background:linear-gradient(180deg,${haRateColor(row.winRate)},${haRateColor(row.winRate)}bb)"></i></div>
       <span class="ha-col-name">${esc(name)}</span>
       <small>${row.decided ? `${row.wins} de ${row.decided}` : 'sem decisão'}<br>${fmt(row.battles)} partidas</small>
     </div>`;
   }).join('')}</div>`;
 }
 
+function haStrengthNote(strength, noun, labelOf) {
+  const min = strength?.minDecided ?? 5;
+  const strong = strength?.strong || null;
+  const weak = strength?.weak || null;
+  if (!strong) return `<p class="ha-note">Sem forte/fraco: nenhum ${esc(noun)} com o mínimo de ${fmt(min)} partidas decididas no período.</p>`;
+  const strongText = `Forte: <b>${esc(labelOf(strong.name))}</b> ${haPct(strong.winRate)} (${fmt(strong.wins)}/${fmt(strong.decided)})`;
+  const weakDistinct = weak && weak.name !== strong.name && Number(weak.winRate) < Number(strong.winRate);
+  return `<p class="ha-note">${strongText}${weakDistinct ? ` · fraco: <b>${esc(labelOf(weak.name))}</b> ${haPct(weak.winRate)} (${fmt(weak.wins)}/${fmt(weak.decided)})` : ' · sem fraco distinto'} (mínimo de ${fmt(min)} partidas decididas por ${esc(noun)}).</p>`;
+}
 function haBrawlerBars(rows, catalogTotal) {
   const all = rows || [];
   if (!all.length) return '<div class="empty-box small-empty">Sem Brawlers no catálogo.</div>';
@@ -2300,7 +2320,7 @@ function haBrawlerBars(rows, catalogTotal) {
   <div class="ha-hbars ha-hbars-scroll">${all.map((row, i) => `
     <div class="ha-hbar${row.battles > 0 ? '' : ' ha-hbar-zero'}">
       <span class="ha-hbar-name">${row.position ? row.position + 'º ' : ''}${esc(row.name)}</span>
-      <span class="ha-hbar-track"><i style="width:${row.battles > 0 ? Math.max(5, Math.round(row.battles / max * 100)) : 0}%;background:linear-gradient(90deg,${palette[i % palette.length]},${palette[i % palette.length]}99)"></i></span>
+      <span class="ha-hbar-track"><i style="width:${row.battles > 0 ? (row.battles / max * 100).toFixed(2) : 0}%;background:linear-gradient(90deg,${palette[i % palette.length]},${palette[i % palette.length]}99)"></i></span>
       <b>${fmt(row.battles)}</b>
       <span class="ha-rate-chip" style="background:${haRateColor(row.winRate)}">${row.battles === 0 ? 'sem partidas no período' : row.decided ? `${esc(haPct(row.winRate))} · ${row.wins}/${row.decided}` : 'sem decisão'}</span>
     </div>`).join('')}</div>`;
@@ -2339,8 +2359,8 @@ function haDailyChart(days) {
     ${days.map((d, i) => {
       const cx = padX + slot * i + slot / 2;
       const gainH = d.gained * scale; const lossH = d.lost * scale;
-      return `<rect x="${(cx - barW - 1).toFixed(1)}" y="${(midY - gainH).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(gainH, d.gained ? 2 : 0).toFixed(1)}" rx="4" fill="url(#haGainGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
-      <rect x="${(cx + 1).toFixed(1)}" y="${midY}" width="${barW.toFixed(1)}" height="${Math.max(lossH, d.lost ? 2 : 0).toFixed(1)}" rx="4" fill="url(#haLossBarGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
+      return `<rect x="${(cx - barW - 1).toFixed(1)}" y="${(midY - gainH).toFixed(1)}" width="${barW.toFixed(1)}" height="${gainH.toFixed(1)}" rx="4" fill="url(#haGainGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
+      <rect x="${(cx + 1).toFixed(1)}" y="${midY}" width="${barW.toFixed(1)}" height="${lossH.toFixed(1)}" rx="4" fill="url(#haLossBarGrad)" ${d.isToday ? 'stroke="#ffd83f" stroke-width="2"' : ''}/>
       ${i % labelEvery === 0 || i === days.length - 1 ? `<text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" class="ha-chart-label">${esc(haDayLabel(d.day).split(',')[1]?.trim() || '')}</text>` : ''}`;
     }).join('')}
     <path d="${netLine}" fill="none" stroke="#ffd83f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -2364,20 +2384,21 @@ function haRepresentativeArt(entry, extraClass) {
 }
 
 function haPodium(rows, meta) {
-  const top3 = rows.filter((e) => e.ranked && e.value != null).slice(0, 3);
-  if (!top3.length) return '';
-  const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
-  const places = top3.length === 3 ? [2, 1, 3] : top3.map((_, i) => i + 1);
+  const top = rows.filter((e) => e.ranked && e.value != null && e.position != null && e.position <= 3);
+  if (!top.length) return '';
+  const classic = top.length === 3 && top[0].position === 1 && top[1].position === 2 && top[2].position === 3;
+  const order = classic ? [top[1], top[0], top[2]] : top;
   const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
-  return `<div class="ha-podium">${order.map((entry, i) => `
-    <div class="ha-podium-place is-${places[i]}">
-      ${places[i] === 1 ? '<span class="ha-podium-crown" aria-hidden="true">👑</span>' : ''}
-      <span class="ha-podium-medal" aria-hidden="true">${medals[places[i]]}</span>
+  const tied = (entry) => top.filter((e) => e.position === entry.position).length > 1;
+  return `<div class="ha-podium">${order.map((entry) => `
+    <div class="ha-podium-place is-${entry.position}">
+      ${entry.position === 1 ? '<span class="ha-podium-crown" aria-hidden="true">👑</span>' : ''}
+      <span class="ha-podium-medal" aria-hidden="true">${medals[entry.position] || ''}</span>
       <b>${esc(cleanDisplayName(entry.displayName))}</b>
-      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) : ''}</small>
+      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) : ''}${tied(entry) ? `${entry.representedBrawlerName ? ' · ' : ''}empate` : ''}</small>
       <strong>${esc(meta.format(entry.value, entry))}</strong>
       <span class="ha-podium-art">${haRepresentativeArt(entry, 'ha-podium-character')}</span>
-      <div class="ha-podium-block">${places[i]}º</div>
+      <div class="ha-podium-block">${entry.position}º</div>
     </div>`).join('')}</div>`;
 }
 
@@ -2393,7 +2414,7 @@ function haRankingList(rows, meta, totalMembers) {
       <span class="ha-rank-art">${haRepresentativeArt(entry, 'ha-rank-character')}</span>
       <span class="ha-rank-main"><b>${esc(cleanDisplayName(entry.displayName))}</b>
       <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) + ' · ' : ''}${entry.ranked ? fmt(entry.battles) + ' partidas no período' + (entry.partialBase ? ' · base parcial' : '') : esc(entry.note || 'sem dados suficientes')}</small>
-      <span class="ha-rank-track"><i style="width:${entry.ranked ? Math.max(4, Math.round(Math.abs(entry.value || 0) / maxAbs * 100)) : 0}%" class="${(entry.value || 0) < 0 ? 'is-negative' : ''}"></i></span></span>
+      <span class="ha-rank-track"><i style="width:${entry.ranked && entry.value ? (Math.abs(entry.value) / maxAbs * 100).toFixed(2) : 0}%" class="${(entry.value || 0) < 0 ? 'is-negative' : ''}"></i></span></span>
       <strong>${entry.ranked ? esc(meta.format(entry.value, entry)) : '—'}</strong>
     </li>`).join('')}</ol>`;
 }
@@ -2403,8 +2424,8 @@ function haDuelBars(duel) {
     const format = (v) => v == null ? 'sem dados' : c.format === 'percent' ? haPct(v) : c.format === 'signed' ? haSigned(v) : fmt(v);
     const aAbs = Math.abs(c.aValue || 0); const bAbs = Math.abs(c.bValue || 0);
     const max = Math.max(1, aAbs, bAbs);
-    const aW = c.aValue == null ? 0 : Math.max(4, Math.round(aAbs / max * 100));
-    const bW = c.bValue == null ? 0 : Math.max(4, Math.round(bAbs / max * 100));
+    const aW = c.aValue == null || !aAbs ? 0 : (aAbs / max * 100).toFixed(2);
+    const bW = c.bValue == null || !bAbs ? 0 : (bAbs / max * 100).toFixed(2);
     const note = c.note ? (c.id === 'strongMode' ? c.note.split(' × ').map((n) => modeLabel(n)).join(' × ') : c.note) : '';
     return `<div class="ha-duel-row">
       <span class="ha-duel-val ${c.winner === 'a' ? 'is-winner' : ''}">${esc(format(c.aValue))}</span>
@@ -2418,6 +2439,14 @@ function haDuelBars(duel) {
   }).join('')}</div>`;
 }
 
+function haPeriodText(data) {
+  const label = data.period === 'all' ? 'tudo observado' : `${data.period} dias`;
+  const range = data.range?.startDay && data.range?.endDay ? ` (${dateLabel(data.range.startDay)} a ${dateLabel(data.range.endDay)})` : '';
+  return `${label}${range}`;
+}
+function haComparableCount(duel) {
+  return (duel?.categories || []).filter((c) => c.winner != null).length;
+}
 function renderHouseAnalytics() {
   const box = $('#houseAnalyticsContent');
   const data = houseAnalyticsState.data;
@@ -2479,13 +2508,13 @@ function renderHouseAnalytics() {
     </div>
     <div class="ha-block">
       <h4>Modos</h4>
-      ${data.modeStrength.strong ? `<p class="ha-note">Forte: <b>${esc(modeLabel(data.modeStrength.strong.name))}</b> ${haPct(data.modeStrength.strong.winRate)} (${data.modeStrength.strong.wins}/${data.modeStrength.strong.decided}) · fraco: <b>${esc(modeLabel(data.modeStrength.weak.name))}</b> ${haPct(data.modeStrength.weak.winRate)} (${data.modeStrength.weak.wins}/${data.modeStrength.weak.decided})</p>` : ''}
-      ${haColumnChart(data.modes, 'Sem partidas observadas neste período.')}
+      ${haStrengthNote(data.modeStrength, 'modo', modeLabel)}
+      ${haColumnChart(data.modes, 'Sem partidas observadas neste período.', 'modos')}
     </div>
     <div class="ha-block">
       <h4>Mapas</h4>
-      ${data.mapStrength.strong ? `<p class="ha-note">Forte: <b>${esc(data.mapStrength.strong.name)}</b> ${haPct(data.mapStrength.strong.winRate)} (${data.mapStrength.strong.wins}/${data.mapStrength.strong.decided}) · fraco: <b>${esc(data.mapStrength.weak.name)}</b> ${haPct(data.mapStrength.weak.winRate)} (${data.mapStrength.weak.wins}/${data.mapStrength.weak.decided})</p>` : ''}
-      ${haColumnChart(data.maps, 'Sem partidas observadas neste período.')}
+      ${haStrengthNote(data.mapStrength, 'mapa', (name) => name)}
+      ${haColumnChart(data.maps, 'Sem partidas observadas neste período.', 'mapas')}
     </div>
     <div class="ha-block">
       <h4>Brawlers em partida</h4>
@@ -2538,11 +2567,13 @@ function renderHouseAnalytics() {
       </div>
       ${duel ? `
       <div class="ha-duel-score">
-        <div class="ha-duel-side-name is-a"><b>${esc(cleanDisplayName(duel.a.displayName))}</b><small>${duel.a.representedBrawlerName ? esc(duel.a.representedBrawlerName) + ' · ' : ''}${fmt(duel.a.battles)} partidas</small></div>
+        <div class="ha-duel-side-name is-a"><b>${esc(cleanDisplayName(duel.a.displayName))}</b><small>${duel.a.representedBrawlerName ? esc(duel.a.representedBrawlerName) + ' · ' : ''}${fmt(duel.a.battles)} partidas no período</small></div>
         <strong>${duel.scoreA}<span>×</span>${duel.scoreB}</strong>
-        <div class="ha-duel-side-name is-b"><b>${esc(cleanDisplayName(duel.b.displayName))}</b><small>${duel.b.representedBrawlerName ? esc(duel.b.representedBrawlerName) + ' · ' : ''}${fmt(duel.b.battles)} partidas</small></div>
+        <div class="ha-duel-side-name is-b"><b>${esc(cleanDisplayName(duel.b.displayName))}</b><small>${duel.b.representedBrawlerName ? esc(duel.b.representedBrawlerName) + ' · ' : ''}${fmt(duel.b.battles)} partidas no período</small></div>
       </div>
-      ${haDuelBars(duel)}` : '<p class="ha-note ha-note-center">Escolha dois membros. Mesmo período, empate é empate.</p>'}
+      <p class="ha-note ha-note-center">Categorias comparáveis: ${fmt(haComparableCount(duel))} de ${fmt(duel.categories.length)}${duel.ties ? ` · ${fmt(duel.ties)} empate(s)` : ''}. Categoria sem dado de um dos lados não entra no placar.</p>
+      ${haDuelBars(duel)}
+      <p class="ha-note">Nem tudo é do período selecionado (${esc(haPeriodText(data))}): evolução, saldo, vitórias, taxa, modo forte e Brawler mais usado são do período; troféus atuais, coleção, evolução desde a entrada, recorde, vitórias oficiais e nível de XP são do perfil atual (foto de agora), sem recorte de período. Empate é empate.</p>` : '<p class="ha-note ha-note-center">Escolha dois membros. As categorias de partidas usam o período selecionado; as de perfil (troféus atuais, coleção, recorde, vitórias oficiais e XP) são a foto atual, sem recorte de período. Empate é empate.</p>'}
     </div>
   </section>`;
   box.innerHTML = `
@@ -2576,14 +2607,16 @@ document.addEventListener('click', (event) => {
   if (!data) return;
   if (event.target.closest('[data-ha-copy-ranking]')) {
     const meta = HA_RANKINGS[houseAnalyticsState.ranking];
-    const lines = (data.rankings[houseAnalyticsState.ranking] || []).map((e) => e.ranked
+    const rows = data.rankings[houseAnalyticsState.ranking] || [];
+    const rankedCount = rows.filter((e) => e.ranked).length;
+    const lines = rows.map((e) => e.ranked
       ? `${e.position}º ${cleanDisplayName(e.displayName)} — ${meta.format(e.value, e)}`
       : `— ${cleanDisplayName(e.displayName)} — ${e.note || 'sem dados suficientes'}`);
-    haCopyText(`⭐ STAR PARK · ${meta.label}\n${lines.join('\n')}`);
+    haCopyText(`⭐ STAR PARK · ${meta.label}\nPeríodo selecionado: ${haPeriodText(data)} · gerado em ${dateTime(data.generatedAt)}\nAmostra: ${fmt(data.sample?.uniqueBattles)} partidas observadas no período · ${fmt(rankedCount)} de ${fmt(data.rankings.totalMembers ?? rows.length)} membros ativos com dados neste ranking\n${lines.join('\n')}`);
   }
   if (event.target.closest('[data-ha-copy-duel]') && data.duel) {
     const d = data.duel;
-    haCopyText(`⚔️ Duelo de perfil STAR PARK\n${cleanDisplayName(d.a.displayName)} ${d.scoreA} × ${d.scoreB} ${cleanDisplayName(d.b.displayName)}${d.ties ? ` (${d.ties} empate(s))` : ''}`);
+    haCopyText(`⚔️ Duelo de perfil STAR PARK\n${cleanDisplayName(d.a.displayName)} ${d.scoreA} × ${d.scoreB} ${cleanDisplayName(d.b.displayName)}${d.ties ? ` (${d.ties} empate(s))` : ''}\nCategorias comparáveis: ${fmt(haComparableCount(d))} de ${fmt(d.categories.length)}\nPeríodo selecionado: ${haPeriodText(data)} · gerado em ${dateTime(data.generatedAt)}\nAmostra: ${fmt(data.sample?.uniqueBattles)} partidas observadas da House no período · ${cleanDisplayName(d.a.displayName)} ${fmt(d.a.battles)} × ${fmt(d.b.battles)} ${cleanDisplayName(d.b.displayName)} partidas no período\nCategorias de perfil (troféus atuais, coleção, recorde, vitórias oficiais e XP) são a foto atual, sem recorte de período.`);
   }
 });
 document.addEventListener('change', (event) => {

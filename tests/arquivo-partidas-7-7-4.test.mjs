@@ -1,4 +1,4 @@
-// 7.7.4 — Arquivo permanente de partidas (sem teto de 100) +
+// 7.7.5 — Arquivo permanente de partidas (sem teto de 100) +
 // ranking de quem mais perdeu troféu (perda bruta, todos os ativos).
 import test from 'node:test';
 import assert from 'node:assert/strict';

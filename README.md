@@ -1,4 +1,8 @@
-# STAR PARK 7.7.4
+# STAR PARK 7.7.5
+
+## Auditoria total de precisão (7.7.5)
+
+- Todos os dados conferidos: Analítica, home, Jogadores, Brawlers, Meu Espaço, painéis, arquivo de partidas, sincronização, cache e Gateway. Ausente nunca vira zero, totais reconciliam entre telas, arquivo permanente protegido contra sobrescrita e testes de reconciliação novos.
 
 ## Analítica da House pública (7.7.4)
 

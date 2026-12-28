@@ -4,7 +4,7 @@
   const $ = (selector, root=document) => root.querySelector(selector);
   const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const fmt = value => value == null ? '—' : new Intl.NumberFormat('pt-BR').format(Number(value));
+  const fmt = value => { if (value == null || value === '') return '—'; const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat('pt-BR').format(n) : '—'; };
   const date = value => value ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(value))?String(value)+'T12:00:00':value).toLocaleDateString('pt-BR') : '—';
   const statusNames = {PENDING:'Aguardando análise',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Precisa de informações',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',REJECTED:'Encerrada'};
   const state = {csrf:null,session:null,members:[],brawlers:[],events:[],announcements:[],clubs:[],clubsLoaded:false,member:null,captain:[],teams:[],queryTimer:null};
@@ -132,8 +132,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.4';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.4';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.5';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.5';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
@@ -181,17 +181,17 @@
     try{
       const [profile,goals]=await Promise.all([api('/api/member/me'),api('/api/public/goals')]);
       const m=profile.member||{},owned=Array.isArray(m.brawlers)?m.brawlers:[],stats=m.playerStats||{},battle=m.battleStats||{};
-      const milestones=[1000,5000,10000,15000,20000,25000,30000,40000,50000],trophies=Number(m.currentTrophies)||0,nearest=milestones.find(mark=>mark>trophies),winRate=Number(battle.totalObserved||0)>0?Math.round(Number(battle.wins||0)/Number(battle.totalObserved)*100):null;
-      const medals=[{name:'Primeiros passos',description:'Perfil sincronizado pela API',earned:Boolean(m.lastSyncedAt)},{name:'Coleção em movimento',description:'Pelo menos 20 Brawlers registrados',earned:owned.length>=20},{name:'Dez partidas observadas',description:'O Star Park registrou dez partidas',earned:Number(battle.totalObserved||0)>=10},{name:'Marco dos 25 mil',description:'Alcançar 25.000 troféus',earned:trophies>=25000}];
+      const milestones=[1000,5000,10000,15000,20000,25000,30000,40000,50000],trophies=m.currentTrophies==null||m.currentTrophies===''||!Number.isFinite(Number(m.currentTrophies))?null:Number(m.currentTrophies),nearest=trophies==null?null:milestones.find(mark=>mark>trophies),decided=(Number(battle.wins)||0)+(Number(battle.losses)||0),winRate=decided>0?Math.round((Number(battle.wins)||0)/decided*100):null;
+      const medals=[{name:'Primeiros passos',description:'Perfil sincronizado pela API',earned:Boolean(m.lastSyncedAt)},{name:'Coleção em movimento',description:'Pelo menos 20 Brawlers registrados',earned:owned.length>=20},{name:'Dez partidas observadas',description:'O Star Park registrou dez partidas',earned:Number(battle.totalObserved||0)>=10},{name:'Marco dos 25 mil',description:'Alcançar 25.000 troféus',earned:trophies!=null&&trophies>=25000,unknown:trophies==null}];
       const missing=state.brawlers.filter(b=>!owned.some(x=>String(x.id)===String(b.id)||String(x.name||'').toLowerCase()===String(b.name).toLowerCase()));
       const highPower=owned.filter(b=>Number(b.power)>=10).sort((a,b)=>Number(b.power)-Number(a.power)).slice(0,8);
-      const nextStep=nearest?'Faltam '+fmt(nearest-trophies)+' troféus para seu próximo marco.':missing.length?'Confira os Brawlers ainda não registrados na sua coleção.':'Continue acompanhando seus registros de evolução e partidas.';
+      const nextStep=trophies==null?'Seus troféus ainda não foram sincronizados; quando o perfil for consultado, o próximo marco aparece aqui.':nearest?'Faltam '+fmt(nearest-trophies)+' troféus para seu próximo marco.':missing.length?'Confira os Brawlers ainda não registrados na sua coleção.':'Continue acompanhando seus registros de evolução e partidas.';
       const activeGoals=(goals.items||[]).filter(g=>g.status==='ACTIVE');
       const repName=m.representedBrawlerName||'';
-      const evolution=m.baselineTrophies==null?null:trophies-Number(m.baselineTrophies);
+      const evolution=trophies==null||m.baselineTrophies==null||m.baselineTrophies===''||!Number.isFinite(Number(m.baselineTrophies))?null:trophies-Number(m.baselineTrophies);
       const collectionPct=state.brawlers.length?owned.length/state.brawlers.length*100:null;
       const goalsHtml=activeGoals.map((g,i)=>`<article class="season-mission-card season-mission-collective tone-${i%3}"><span class="season-mission-seal">MISSÃO COLETIVA</span><span class="season-mission-star" aria-hidden="true">★</span><h3>${esc(g.title)}</h3><p>${esc(g.description||'Meta da House nesta temporada.')}</p><strong class="season-mission-number">${g.current==null?'—':fmt(g.current)}<small>${g.current==null?'DADOS INSUFICIENTES':'DE '+fmt(g.target)}</small></strong>${seasonProgress(g.progress,'Progresso da meta coletiva '+g.title)}<span class="season-mission-foot">${g.current==null?'Aguardando registros para calcular':'Faltam '+fmt(Math.max(0,Number(g.target)-Number(g.current)))+' para fechar a missão'}</span></article>`).join('');
-      const medalsHtml=medals.map((item,i)=>`<article class="season-mission-card season-medal tone-${i%3} ${item.earned?'is-earned':'is-locked'}"><span class="season-mission-seal">${item.earned?'CONQUISTADA':'EM ABERTO'}</span><span class="season-medal-badge" aria-hidden="true">★</span><h3>${esc(item.name)}</h3><p>${esc(item.description)}</p><span class="season-mission-foot">${item.earned?'Carimbo da House garantido':'Ainda não conquistada'}</span></article>`).join('');
+      const medalsHtml=medals.map((item,i)=>`<article class="season-mission-card season-medal tone-${i%3} ${item.earned?'is-earned':'is-locked'}"><span class="season-mission-seal">${item.earned?'CONQUISTADA':item.unknown?'SEM DADO':'EM ABERTO'}</span><span class="season-medal-badge" aria-hidden="true">★</span><h3>${esc(item.name)}</h3><p>${esc(item.description)}</p><span class="season-mission-foot">${item.earned?'Carimbo da House garantido':item.unknown?'Aguardando sincronização dos troféus':'Ainda não conquistada'}</span></article>`).join('');
       host.innerHTML=`
       <section class="season-hero" aria-labelledby="season-title">
         <div class="season-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -201,7 +201,7 @@
           <h1 id="season-title">TEMPORADA<br><span>DA HOUSE</span></h1>
           <p class="season-subtitle">Suas missões, a meta coletiva e a coleção, só com registros reais da sua conta sincronizada.</p>
           <div class="season-hero-stat"><strong>${fmt(m.currentTrophies)}</strong><span>TROFÉUS<br>ATUAIS</span></div>
-          <div class="season-chips"><span>${fmt(owned.length)} NA COLEÇÃO</span><span>${fmt(battle.totalObserved||0)} PARTIDAS OBSERVADAS</span><span>${fmt(medals.filter(x=>x.earned).length)} DE ${fmt(medals.length)} CONQUISTAS</span></div>
+          <div class="season-chips"><span>${fmt(owned.length)} NA COLEÇÃO</span><span>${fmt(battle.totalObserved)} PARTIDAS OBSERVADAS</span><span>${fmt(medals.filter(x=>x.earned).length)} DE ${fmt(medals.length)} CONQUISTAS</span></div>
         </div>
         <div class="season-hero-art">
           <span class="season-stamp">MISSÕES<br>DA ARENA</span>
@@ -211,28 +211,28 @@
       </section>
 
       <section class="season-section season-form" aria-labelledby="season-form-title">
-        <header class="season-section-head"><div><span class="season-kicker">RADAR DE FORMA</span><h2 id="season-form-title">Partidas <em>observadas.</em></h2></div><span class="season-head-seal">${fmt(battle.totalObserved||0)} REGISTROS</span></header>
+        <header class="season-section-head"><div><span class="season-kicker">RADAR DE FORMA</span><h2 id="season-form-title">Partidas <em>observadas.</em></h2></div><span class="season-head-seal">${fmt(battle.totalObserved)} REGISTROS</span></header>
         <div class="season-form-grid">
-          <article class="season-number-card tone-blue"><strong>${winRate===null?'—':winRate+'%'}</strong><span>TAXA DE VITÓRIA</span>${seasonProgress(winRate,'Taxa de vitória observada')}</article>
-          <article class="season-number-card tone-green"><strong>${fmt(battle.wins||0)}</strong><span>VITÓRIAS OBSERVADAS</span></article>
-          <article class="season-number-card tone-pink"><strong>${fmt(battle.losses||0)}</strong><span>DERROTAS OBSERVADAS</span></article>
-          <article class="season-number-card tone-orange"><strong>${fmt(battle.draws||0)}</strong><span>EMPATES OBSERVADOS</span></article>
+          <article class="season-number-card tone-blue"><strong>${winRate===null?'—':winRate+'%'}</strong><span>TAXA DE VITÓRIA (V ÷ V+D)</span>${seasonProgress(winRate,'Taxa de vitória observada: vitórias divididas por vitórias mais derrotas')}</article>
+          <article class="season-number-card tone-green"><strong>${fmt(battle.wins)}</strong><span>VITÓRIAS OBSERVADAS</span></article>
+          <article class="season-number-card tone-pink"><strong>${fmt(battle.losses)}</strong><span>DERROTAS OBSERVADAS</span></article>
+          <article class="season-number-card tone-orange"><strong>${fmt(battle.draws)}</strong><span>EMPATES OBSERVADOS</span></article>
         </div>
-        <p class="season-note">Indicadores calculados apenas sobre partidas que a API registrou. Partida não observada não entra na conta.</p>
+        <p class="season-note">Taxa de vitória = vitórias ÷ (vitórias + derrotas), igual à Analítica da House; empates ficam fora dessa conta (${fmt(decided)} partida(s) decidida(s) observada(s)). Indicadores calculados apenas sobre partidas que a API registrou. Partida não observada não entra na conta.</p>
       </section>
 
       <div class="season-stat-grid">
         <article class="season-stat tone-blue"><small>TROFÉUS ATUAIS</small><strong>${fmt(m.currentTrophies)}</strong></article>
         <article class="season-stat tone-green"><small>EVOLUÇÃO DESDE A ENTRADA</small><strong>${evolution==null?'—':(evolution>=0?'+':'')+fmt(evolution)}</strong></article>
         <article class="season-stat tone-purple"><small>BRAWLERS NA COLEÇÃO</small><strong>${fmt(owned.length)}<span>/${fmt(state.brawlers.length||owned.length)}</span></strong></article>
-        <article class="season-stat tone-orange"><small>PARTIDAS OBSERVADAS</small><strong>${fmt(battle.totalObserved||0)}</strong></article>
+        <article class="season-stat tone-orange"><small>PARTIDAS OBSERVADAS</small><strong>${fmt(battle.totalObserved)}</strong></article>
       </div>
 
       <div class="season-two">
         <section class="season-section season-next" aria-labelledby="season-next-title">
-          <header class="season-section-head"><div><span class="season-kicker">SEU PRÓXIMO MARCO</span><h2 id="season-next-title">Progresso <em>individual.</em></h2></div><span class="season-head-seal">${nearest?fmt(nearest):'COMPLETO'}</span></header>
-          <p class="season-big-line">${nearest?'Faltam <b>'+fmt(nearest-trophies)+' troféus</b> para o marco de '+fmt(nearest)+'.':'Você alcançou todos os marcos exibidos.'}</p>
-          ${seasonProgress(nearest?trophies/nearest*100:100,'Progresso até o próximo marco')}
+          <header class="season-section-head"><div><span class="season-kicker">SEU PRÓXIMO MARCO</span><h2 id="season-next-title">Progresso <em>individual.</em></h2></div><span class="season-head-seal">${trophies==null?'SEM DADO':nearest?fmt(nearest):'COMPLETO'}</span></header>
+          <p class="season-big-line">${trophies==null?'Troféus ainda não sincronizados: sem esse dado, não dá para calcular o próximo marco.':nearest?'Faltam <b>'+fmt(nearest-trophies)+' troféus</b> para o marco de '+fmt(nearest)+'.':'Você alcançou todos os marcos exibidos.'}</p>
+          ${seasonProgress(trophies==null?null:nearest?trophies/nearest*100:100,'Progresso até o próximo marco')}
           <div class="season-facts">
             <span><small>MAIOR BRAWLER</small><b>${esc(stats.maxBrawlerName||'Não informado pela API')}</b><i>${fmt(stats.maxBrawlerTrophies)} troféus</i></span>
             <span><small>NÍVEL DE EXPERIÊNCIA</small><b>${fmt(stats.experienceLevel)}</b><i>vitórias 3x3: ${fmt(stats.victories3v3)}</i></span>
@@ -303,7 +303,7 @@
     }).join('');
     const retention=$('#sp7-retention');if(retention)retention.innerHTML=state.captain.map(p=>{
       const label=p.signal==='RECENT_DATA'?'DADOS RECENTES':p.signal==='OLD_DATA'?'SEM SINCRONIZAÇÃO RECENTE':'SEM HISTÓRICO SUFICIENTE';
-      return `<article class="sp7-retention-card"><b>${esc(window.starParkCleanDisplayName?.(p.name)||p.name)}</b><span class="${p.signal==='OLD_DATA'?'is-old':''}">${label}</span><small>Último registro: ${p.lastObservedAt?esc(date(p.lastObservedAt)):'não disponível'} · partidas observadas em 30 dias: ${fmt(p.battlesObserved30d)}</small></article>`;
+      return `<article class="sp7-retention-card"><b>${esc(window.starParkCleanDisplayName?.(p.name)||p.name)}</b><span class="${p.signal==='OLD_DATA'?'is-old':''}">${label}</span><small>Último registro: ${p.lastObservedAt?esc(date(p.lastObservedAt)):'não disponível'} · partidas observadas em 7 dias: ${fmt(p.battlesObserved30d)}</small></article>`;
     }).join('')||'<p class="sp7-muted">Não há membros ativos para analisar.</p>';
   }
   function lineupText(){

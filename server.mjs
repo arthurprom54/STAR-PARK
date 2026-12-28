@@ -5,21 +5,21 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {loadStoreFromFirestore, loadStoreInWaves, readStoreRevision, mutateStoreInFirestore, refreshStoreFromFirestoreIfChanged, syncStoreObject} from './lib/firestore-store.mjs';
+import {loadStoreFromFirestore, loadStoreInWaves, loadCollectionFromFirestore, readStoreRevision, mutateStoreInFirestore, refreshStoreFromFirestoreIfChanged, syncStoreObject} from './lib/firestore-store.mjs';
 import {Vault, emptyVaultMeta, startSurvival, survivalStatus, enqueueWrite, queueSnapshot, registerDeploy, deploysToday, SURVIVAL_CHARGE_MS} from './lib/vault.mjs';
 import { initializeFirestoreGateway, beforeFirestoreOperation, getFirestoreGatewaySnapshot, canRunBackgroundFirestoreWork, exportFirestoreGatewayState, importFirestoreGatewayState, setFirestoreGatewayLimits, flushFirestoreGatewayState, MultiLayerCache, singleFlight } from './lib/firestore-gateway.mjs';
 import { IntelligentActivityManager } from './lib/activity-manager.mjs';
 import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {buildHouseAnalytics, analyticsDayKey} from './lib/house-analytics.mjs';
-import {archiveBattles, archivedBattlesForMember, archiveSummary, compactBattle, battleTupleKey, migrateMemberBattles} from './lib/battle-archive.mjs';
+import {archiveBattles, archivedBattlesForMember, archiveSummary, archiveDayKey, compactBattle, battleTupleKey, dailyAggregates, migrateMemberBattles} from './lib/battle-archive.mjs';
 import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.4';
+const APP_VERSION = '7.7.5';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -93,6 +93,63 @@ const DEPLOY_READ_BUDGET = Math.max(200, Number(process.env.STAR_PARK_DEPLOY_REA
 const survivalNow = () => survivalStatus(survival);
 const chargeEnded = () => Boolean(survival && survivalNow().chargeEnded);
 let vaultSaveTimer = null;
+// Precisão do arquivo de partidas: se o battleArchive ficou deferred no
+// boot (ou veio ausente do cofre), a cópia em memória é incompleta e
+// NUNCA pode sobrescrever o Firestore nem o cofre como se fosse completa.
+let battleArchiveIncomplete = false;
+let battleArchiveDirtyDocIds = new Set(); // docs com partidas ainda não entregues ao Firestore
+let vaultBattleArchiveSnapshot = null; // última cópia segura para gravar no cofre enquanto incompleto
+const cloneJSON = (value) => (value == null ? value : JSON.parse(JSON.stringify(value)));
+function refreshArchiveDoc(doc) {
+  doc.battles = (Array.isArray(doc.battles) ? doc.battles : []).slice()
+    .sort((a, b) => a[0] - b[0] || battleTupleKey(a).localeCompare(battleTupleKey(b)));
+  doc.count = doc.battles.length;
+  doc.daily = dailyAggregates(doc.battles);
+  doc.firstBattleAt = doc.battles.length ? new Date(doc.battles[0][0] * 1000).toISOString() : null;
+  doc.lastBattleAt = doc.battles.length ? new Date(doc.battles.at(-1)[0] * 1000).toISOString() : null;
+  return doc;
+}
+// União de arquivos por documento e por tupla: restaurar/drenar nunca apaga
+// partida que já existe de um dos lados.
+function unionBattleArchives(...lists) {
+  const byId = new Map();
+  for (const list of lists) {
+    for (const doc of Array.isArray(list) ? list : []) {
+      if (!doc || !doc.id) continue;
+      let target = byId.get(doc.id);
+      if (!target) {
+        target = { ...cloneJSON(doc), battles: [] };
+        byId.set(doc.id, target);
+      }
+      const known = new Set(target.battles.map(battleTupleKey));
+      for (const tuple of Array.isArray(doc.battles) ? doc.battles : []) {
+        const key = battleTupleKey(tuple);
+        if (!known.has(key)) { known.add(key); target.battles.push(cloneJSON(tuple)); }
+      }
+    }
+  }
+  return [...byId.values()].map(refreshArchiveDoc)
+    .sort((a, b) => String(a.memberId).localeCompare(String(b.memberId)) || String(a.month).localeCompare(String(b.month)));
+}
+function archiveKnownTupleKeys(memberId) {
+  const known = new Set();
+  for (const doc of Array.isArray(store.battleArchive) ? store.battleArchive : []) {
+    if (doc?.memberId !== memberId) continue;
+    for (const tuple of doc.battles || []) known.add(battleTupleKey(tuple));
+  }
+  return known;
+}
+// Partidas da janela ainda fora do arquivo (ex.: observadas enquanto o
+// arquivo estava deferred): reconcilia sem contar uso de novo.
+function archiveWindowMissing() {
+  return (store.members || []).some((member) => {
+    const known = archiveKnownTupleKeys(member.id);
+    return (member.battleHistory || []).some((battle) => {
+      const tuple = compactBattle(battle);
+      return tuple && !known.has(battleTupleKey(tuple));
+    });
+  });
+}
 function persistVaultSoon() {
   if (vaultSaveTimer) return;
   vaultSaveTimer = setTimeout(() => { vaultSaveTimer = null; void persistVault(); }, 2_000);
@@ -104,7 +161,18 @@ async function persistVault() {
     .filter(([, s]) => s && s.expiresAt > Date.now())
     .map(([sessionId, s]) => ({ sessionId, userId: s.userId, csrf: s.csrf, expiresAt: s.expiresAt, ghostMemberId: s.ghostMemberId||null }));
   vaultMeta.survival = survival;
+  vaultMeta.battleArchiveIncomplete = battleArchiveIncomplete;
+  vaultMeta.battleArchiveDirtyDocIds = [...battleArchiveDirtyDocIds];
   const { __firestoreRevision, ...storeCopy } = store;
+  if (battleArchiveIncomplete) {
+    // Cofre sem o arquivo completo: preserva a cópia segura anterior (ou
+    // omite a chave) e não reivindica a revisão atual — senão o próximo
+    // boot abriria a cópia parcial como se fosse a verdade completa.
+    if (Array.isArray(vaultBattleArchiveSnapshot)) storeCopy.battleArchive = cloneJSON(vaultBattleArchiveSnapshot);
+    else delete storeCopy.battleArchive;
+    return vault.save({ store: storeCopy, revision: null, meta: vaultMeta });
+  }
+  vaultBattleArchiveSnapshot = cloneJSON(store.battleArchive || []);
   return vault.save({ store: storeCopy, revision: __firestoreRevision ?? null, meta: vaultMeta });
 }
 function enterSurvival(reason) {
@@ -122,9 +190,25 @@ async function exitSurvivalAndDrain() {
     // Entrega da fila: o estado do cofre (mais recente) vence, com registro.
     const pendingStore = JSON.parse(JSON.stringify(store));
     await mutateStoreInFirestore(firestoreDb, store, () => {
+      // O arquivo nunca é substituído pela cópia da fila: união por tupla
+      // com o que o banco tem agora (store já sincronizado na transação).
+      const latestArchive = cloneJSON(store.battleArchive || []);
       syncStoreObject(store, pendingStore);
+      store.battleArchive = unionBattleArchives(latestArchive, pendingStore.battleArchive || []);
       audit(null, 'Fila de sobrevivência entregue', `${queued} gravação(ões) aguardavam o banco e foram entregues na volta. Alteração mais recente venceu em conflitos.`);
-    }, defaultStore, { origin: 'queue' });
+    }, defaultStore, {
+      origin: 'queue',
+      protectedCollections: battleArchiveIncomplete ? ['battleArchive'] : [],
+      forceDocuments: !battleArchiveIncomplete && battleArchiveDirtyDocIds.size ? { battleArchive: [...battleArchiveDirtyDocIds] } : null,
+    });
+    if ((store.__protectedCollectionsLoaded || []).includes('battleArchive')) {
+      battleArchiveIncomplete = false;
+      battleArchiveDirtyDocIds.clear();
+      vaultBattleArchiveSnapshot = cloneJSON(store.battleArchive || []);
+    } else if (!battleArchiveIncomplete) {
+      battleArchiveDirtyDocIds.clear();
+      vaultBattleArchiveSnapshot = cloneJSON(store.battleArchive || []);
+    }
     vaultMeta.reconciliations = [...(vaultMeta.reconciliations || []), { at: nowISO(), queued, rule: 'mais-recente-vence' }].slice(-30);
     vaultMeta.writeQueue = [];
   }
@@ -189,7 +273,7 @@ function gatewayPanelSnapshot() {
     vault: vault.snapshot(),
     writeQueue: queueSnapshot(vaultMeta.writeQueue),
     reconciliations: (vaultMeta.reconciliations || []).slice(-10),
-    boot: bootInfo,
+    boot: {...bootInfo,battleArchiveIncomplete,battleArchivePendingDocuments:battleArchiveDirtyDocIds.size},
     deploysToday: today,
     deployWarning: today.length >= 3 ? `Hoje já houve ${today.length} deploys. A trava recomenda esperar, salvo emergência.` : null,
     deployReadBudget: DEPLOY_READ_BUDGET,
@@ -308,16 +392,59 @@ async function mutate(fn,{essential=true,origin='admin',label=null}={}){const ru
     await persistVault();
     return result;
   }
-  if(firestoreDb){try{const result=await mutateStoreInFirestore(firestoreDb,store,fn,defaultStore,{essential,origin});lastStorePersistenceAt=nowISO();lastStorePersistenceError=null;persistVaultSoon();return result;}catch(error){
+  if(firestoreDb){try{
+    const incompleteAtStart=battleArchiveIncomplete;
+    // Docs do arquivo com partidas ainda não entregues: se a transação
+    // reler o banco (revisão mudou), a união recoloca essas partidas sobre
+    // a base completa em vez de a releitura apagá-las da memória.
+    const localDirtyDocs=incompleteAtStart?cloneJSON((store.battleArchive||[]).filter(doc=>battleArchiveDirtyDocIds.has(doc.id))):[];
+    const wrapped=async()=>{const result=await fn();if(incompleteAtStart&&localDirtyDocs.length)store.battleArchive=unionBattleArchives(store.battleArchive||[],localDirtyDocs);return result;};
+    const result=await mutateStoreInFirestore(firestoreDb,store,wrapped,defaultStore,{essential,origin,
+      protectedCollections:incompleteAtStart?['battleArchive']:[],
+      forceDocuments:!incompleteAtStart&&battleArchiveDirtyDocIds.size?{battleArchive:[...battleArchiveDirtyDocIds]}:null});
+    if((store.__protectedCollectionsLoaded||[]).includes('battleArchive')){
+      battleArchiveIncomplete=false;battleArchiveDirtyDocIds.clear();vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);
+    }else if(!incompleteAtStart){
+      battleArchiveDirtyDocIds.clear();vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);
+    }
+    lastStorePersistenceAt=nowISO();lastStorePersistenceError=null;persistVaultSoon();return result;}catch(error){
     lastStorePersistenceError=error.code||fmtError(error);
     console.error('[STAR PARK] Falha ao persistir no Firestore:',lastStorePersistenceError);
     if(error.code!=='FIRESTORE_GATEWAY_BUDGET_PROTECTED'&&!(error.status>=400&&error.status<500)&&!survival){enterSurvival(fmtError(error));scheduleReconnect();}
     throw error;
   }}
-  const result=await fn();await saveStore();persistVaultSoon();return result;
+  const result=await fn();await saveStore();battleArchiveDirtyDocIds.clear();vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);persistVaultSoon();return result;
 });storeQueue=run.catch(()=>{});return run;}
+// Entrega docs pendentes do arquivo e arquiva a janela de quem ficou fora
+// enquanto o arquivo estava deferred. Sem dupla contagem de uso.
+let archiveReconcileScheduled=false;
+function scheduleArchiveReconciliation(){
+  if(archiveReconcileScheduled||battleArchiveIncomplete||survival)return;
+  if(!battleArchiveDirtyDocIds.size&&!archiveWindowMissing())return;
+  archiveReconcileScheduled=true;
+  setImmediate(()=>{archiveReconcileScheduled=false;
+    mutate(()=>{if(!Array.isArray(store.battleArchive))store.battleArchive=[];let added=0;for(const member of store.members)added+=migrateMemberBattles(store.battleArchive,member);if(added)audit(null,'Arquivo de partidas reconciliado',`${added} partida(s) da janela atual entraram no arquivo permanente sem dupla contagem.`);},{essential:false,origin:'players',label:'Reconciliação do arquivo de partidas'})
+      .catch(error=>console.error('[STAR PARK] Reconciliação do arquivo falhou:',fmtError(error)));
+  });
+}
 let refreshInFlight=null;
-async function refreshStoreIfNeeded(){if(!firestoreDb||survival||!canRunBackgroundFirestoreWork())return;if(refreshInFlight)return refreshInFlight;const run=storeQueue.then(async()=>{if(Date.now()-lastStoreRefreshCheckAt<STORE_REVISION_CHECK_INTERVAL_MS){if(lastStoreRefreshError)throw lastStoreRefreshError;return;}lastStoreRefreshCheckAt=Date.now();try{beforeFirestoreOperation('reads',1,{essential:false});const changed=await refreshStoreFromFirestoreIfChanged(firestoreDb,store,defaultStore,{essential:false});lastStoreRefreshError=null;if(changed)console.info('[STAR PARK] Dados atualizados a partir de outra instância. Revisão:',store.__firestoreRevision);}catch(error){if(error.code==='FIRESTORE_GATEWAY_BUDGET_PROTECTED'){lastStoreRefreshError=null;return;}lastStoreRefreshError=error;console.error('[STAR PARK] Falha ao verificar a revisão do Firestore:',error.code||fmtError(error));if(!survival){enterSurvival(fmtError(error));scheduleReconnect();}return;}});storeQueue=run.catch(()=>{});refreshInFlight=run.finally(()=>{refreshInFlight=null;});return refreshInFlight;}
+async function refreshStoreIfNeeded(){if(!firestoreDb||survival||!canRunBackgroundFirestoreWork())return;if(refreshInFlight)return refreshInFlight;const run=storeQueue.then(async()=>{if(Date.now()-lastStoreRefreshCheckAt<STORE_REVISION_CHECK_INTERVAL_MS&&!battleArchiveIncomplete){if(lastStoreRefreshError)throw lastStoreRefreshError;return;}lastStoreRefreshCheckAt=Date.now();try{
+  if(battleArchiveIncomplete){
+    // Completa só o arquivo (1 consulta), preservando apenas os docs com
+    // partidas locais ainda não entregues; o resto vem do banco.
+    const localDirtyDocs=cloneJSON((store.battleArchive||[]).filter(doc=>battleArchiveDirtyDocIds.has(doc.id)));
+    const loaded=await loadCollectionFromFirestore(firestoreDb,'battleArchive',{essential:false,origin:'refresh'});
+    const union=unionBattleArchives(loaded,localDirtyDocs);
+    const loadedById=new Map(loaded.map(doc=>[doc.id,new Set((doc.battles||[]).map(battleTupleKey))]));
+    battleArchiveDirtyDocIds=new Set(union.filter(doc=>{const known=loadedById.get(doc.id);return !known||doc.battles.some(tuple=>!known.has(battleTupleKey(tuple)));}).map(doc=>doc.id));
+    store.battleArchive=union;battleArchiveIncomplete=false;vaultBattleArchiveSnapshot=cloneJSON(union);
+    bootInfo={...bootInfo,deferredCollections:(bootInfo.deferredCollections||[]).filter(name=>name!=='battleArchive')};
+    console.info('[STAR PARK] Arquivo de partidas completado a partir do Firestore:',union.length,'documento(s).');
+    persistVaultSoon();scheduleArchiveReconciliation();
+  }
+  const pendingArchiveDocs=cloneJSON((store.battleArchive||[]).filter(doc=>battleArchiveDirtyDocIds.has(doc.id)));
+  beforeFirestoreOperation('reads',1,{essential:false});const changed=await refreshStoreFromFirestoreIfChanged(firestoreDb,store,defaultStore,{essential:false});lastStoreRefreshError=null;if(changed){if(pendingArchiveDocs.length)store.battleArchive=unionBattleArchives(store.battleArchive||[],pendingArchiveDocs);console.info('[STAR PARK] Dados atualizados a partir de outra instância. Revisão:',store.__firestoreRevision);scheduleArchiveReconciliation();}
+}catch(error){if(error.code==='FIRESTORE_GATEWAY_BUDGET_PROTECTED'){lastStoreRefreshError=null;return;}lastStoreRefreshError=error;console.error('[STAR PARK] Falha ao verificar a revisão do Firestore:',error.code||fmtError(error));if(!survival){enterSurvival(fmtError(error));scheduleReconnect();}return;}});storeQueue=run.catch(()=>{});refreshInFlight=run.finally(()=>{refreshInFlight=null;});return refreshInFlight;}
 const sleep=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function syncAllMembers(){
   if(!API_TOKEN_VALID)return {ok:false,reason:'API_NOT_CONFIGURED'};
@@ -325,70 +452,77 @@ async function syncAllMembers(){
   if(Date.now()<apiCooldownUntil)return {ok:false,skipped:true,reason:'API_COOLDOWN',retryAt:new Date(apiCooldownUntil).toISOString()};
   playerSyncInProgress=true;
   const startedAt=Date.now();
-  const active=store.members.filter(m=>m.status==='ACTIVE').map(m=>({id:m.id,displayName:m.displayName,playerTag:m.playerTag,gameNickname:m.gameNickname,baselineStatus:m.baselineStatus,currentTrophies:m.currentTrophies,currentTrophiesCapturedAt:m.currentTrophiesCapturedAt}));
+  const snapshotOf=(m)=>({id:m.id,displayName:m.displayName,playerTag:m.playerTag,gameNickname:m.gameNickname,baselineStatus:m.baselineStatus,currentTrophies:m.currentTrophies,currentTrophiesCapturedAt:m.currentTrophiesCapturedAt,recentBattles:cloneJSON(m.recentBattles||[]),lastBattleLogSyncAt:m.lastBattleLogSyncAt||null});
+  const activeAll=store.members.filter(m=>m.status==='ACTIVE');
+  // Sem tag válida fica fora da rodada: não vira STALE nem derruba o ok.
+  const active=activeAll.filter(m=>tagIsValid(m.playerTag)).map(snapshotOf);
+  const skippedInvalidTag=activeAll.length-active.length;
   const successful=[],failed=[];
   try{
     for(let index=0;index<active.length;index++){
       const member=active[index];
       try{
         const refresh=await refreshMember(member);
-        successful.push({memberId:member.id,refresh});
+        successful.push({memberId:member.id,playerTag:member.playerTag,refresh});
       }catch(error){
-        failed.push({memberId:member.id,displayName:member.displayName,error:fmtError(error),status:Number(error.status)||0});
+        failed.push({memberId:member.id,playerTag:member.playerTag,displayName:member.displayName,error:fmtError(error),status:Number(error.status)||0});
         if(Number(error.status)===429){
-          for(const waiting of active.slice(index+1))failed.push({memberId:waiting.id,displayName:waiting.displayName,error:apiCooldownMessage,status:apiCooldownStatus});
+          for(const waiting of active.slice(index+1))failed.push({memberId:waiting.id,playerTag:waiting.playerTag,displayName:waiting.displayName,error:apiCooldownMessage,status:apiCooldownStatus});
           break;
         }
       }
-      // If any official API call triggered a cooldown after the profile succeeded, mark the remaining queue as waiting too.
       if(Date.now()<apiCooldownUntil){
-        for(const waiting of active.slice(index+1))failed.push({memberId:waiting.id,displayName:waiting.displayName,error:apiCooldownMessage,status:apiCooldownStatus});
+        for(const waiting of active.slice(index+1))failed.push({memberId:waiting.id,playerTag:waiting.playerTag,displayName:waiting.displayName,error:apiCooldownMessage,status:apiCooldownStatus});
         break;
       }
     }
     await mutate(()=>{
       for(const item of successful){
         const current=store.members.find(m=>m.id===item.memberId&&m.status==='ACTIVE');
-        if(!current)continue;
+        // Corrida de tag: dado capturado para outra tag nunca grava neste membro.
+        if(!current||cleanTag(current.playerTag)!==cleanTag(item.playerTag))continue;
         const ignoredMetadata=new Set(['currentTrophiesCapturedAt','lastSyncAttemptAt','lastBattleLogSyncAt','baselineCapturedAt']);
         const meaningfulChange=Object.entries(item.refresh.updates).some(([key,value])=>!ignoredMetadata.has(key)&&JSON.stringify(current[key])!==JSON.stringify(value));
         const knownBefore=new Set((current.battleHistory||[]).map(b=>b.id));
         const hasNewBattle=(item.refresh.battleRecords||[]).some(battle=>!knownBefore.has(battle.id));
-        if(!meaningfulChange&&!(item.refresh.snapshots||[]).length&&!hasNewBattle)continue;
-        const previousTrophies=current.currentTrophies;
-        const previousTrophiesAt=current.currentTrophiesCapturedAt;
-        Object.assign(current,item.refresh.updates);
-        if(item.refresh.snapshots?.length)store.snapshots.push(...item.refresh.snapshots);
-        const history=Array.isArray(current.trophyHistory)?current.trophyHistory.slice():[];
-        if(!history.length&&validNumber(previousTrophies))history.push({trophies:Number(previousTrophies),capturedAt:previousTrophiesAt||null,source:'profile-cache'});
-        const nextTrophies=item.refresh.updates.currentTrophies;
-        const lastHistory=history.at(-1);
-        if(validNumber(nextTrophies)&&(!lastHistory||Number(lastHistory.trophies)!==Number(nextTrophies)))history.push({trophies:Number(nextTrophies),capturedAt:item.refresh.updates.currentTrophiesCapturedAt,source:'brawl-stars-api'});
-        current.trophyHistory=history.slice(-180);
-        const knownBattles=new Set((current.battleHistory||[]).map(b=>b.id));
-        const newBattles=(item.refresh.battleRecords||[]).filter(battle=>!knownBattles.has(battle.id));
-        applyBattleRecords(current,newBattles);
+        const knownTuples=archiveKnownTupleKeys(current.id);
+        const archiveMissing=(item.refresh.battleRecords||[]).some(battle=>{const tuple=compactBattle(battle);return tuple&&!knownTuples.has(battleTupleKey(tuple));});
+        if(!meaningfulChange&&!(item.refresh.snapshots||[]).length&&!hasNewBattle&&!archiveMissing)continue;
+        if(meaningfulChange||(item.refresh.snapshots||[]).length||hasNewBattle){
+          const previousTrophies=current.currentTrophies;
+          const previousTrophiesAt=current.currentTrophiesCapturedAt;
+          Object.assign(current,item.refresh.updates);
+          if(item.refresh.snapshots?.length)store.snapshots.push(...item.refresh.snapshots);
+          const history=Array.isArray(current.trophyHistory)?current.trophyHistory.slice():[];
+          if(!history.length&&validNumber(previousTrophies))history.push({trophies:Number(previousTrophies),capturedAt:previousTrophiesAt||null,source:'profile-cache'});
+          const nextTrophies=item.refresh.updates.currentTrophies;
+          const lastHistory=history.at(-1);
+          if(validNumber(nextTrophies)&&(!lastHistory||Number(lastHistory.trophies)!==Number(nextTrophies)))history.push({trophies:Number(nextTrophies),capturedAt:item.refresh.updates.currentTrophiesCapturedAt,source:'brawl-stars-api'});
+          current.trophyHistory=history.slice(-180);
+        }
+        // Todas as partidas são oferecidas ao arquivo (sem pré-filtro pela
+        // janela); ele deduplica e o uso só conta o que ele realmente adiciona.
+        applyBattleRecords(current,item.refresh.battleRecords||[]);
       }
       for(const item of failed){
         const current=store.members.find(m=>m.id===item.memberId);
+        if(!current||cleanTag(current.playerTag)!==cleanTag(item.playerTag))continue;
         const nextStatus=item.status===429?'RATE_LIMITED':'STALE';
-        if(current&&(current.apiSyncStatus!==nextStatus||current.apiSyncError!==item.error)){current.apiSyncStatus=nextStatus;current.apiSyncError=item.error;current.lastSyncAttemptAt=nowISO();}
+        if(current.apiSyncStatus!==nextStatus||current.apiSyncError!==item.error){current.apiSyncStatus=nextStatus;current.apiSyncError=item.error;current.lastSyncAttemptAt=nowISO();}
         if(!store.audit.some(a=>a.action==='Falha na sincronização automática'&&a.detail.startsWith(`${item.displayName}:`)&&Date.now()-Date.parse(a.at)<15*60*1000))audit(null,'Falha na sincronização automática',`${item.displayName}: ${item.error}`);
       }
-      // Battle details and usage counters live inside each member document to keep Firestore writes bounded.
       store.snapshots=store.snapshots.slice(-50000);
     },{essential:false,origin:'players',label:'Sincronização de jogadores'});
     const partial=successful.filter(item=>item.refresh.updates.apiSyncStatus==='PARTIAL').length;
     lastPlayerSyncAt=nowISO();
     lastPlayerSyncError=failed.length||partial?`${failed.length} falha(s) e ${partial} perfil(is) parcial(is) na última rodada.${failed[0]?.error?` Primeira falha: ${failed[0].error}`:''}`:null;
     lastPlayerSyncDurationMs=Date.now()-startedAt;
-    // 7.6.12: heartbeat da rodada no cofre local (sem escrita no banco).
-    vaultMeta.playerSyncHeartbeat={at:lastPlayerSyncAt,ok:failed.length===0,updated:successful.length,partial,failed:failed.length,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
+    vaultMeta.playerSyncHeartbeat={at:lastPlayerSyncAt,ok:failed.length===0,updated:successful.length,partial,failed:failed.length,skippedInvalidTag,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
     persistVaultSoon();
-    return {ok:failed.length===0,activeMembers:active.length,updated:successful.length,partial,failed:failed.length,durationMs:lastPlayerSyncDurationMs};
+    return {ok:failed.length===0,activeMembers:activeAll.length,eligibleMembers:active.length,skippedInvalidTag,updated:successful.length,partial,failed:failed.length,durationMs:lastPlayerSyncDurationMs};
   }catch(error){
     lastPlayerSyncError=fmtError(error);lastPlayerSyncDurationMs=Date.now()-startedAt;
-    vaultMeta.playerSyncHeartbeat={at:nowISO(),ok:false,updated:0,partial:0,failed:active.length,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
+    vaultMeta.playerSyncHeartbeat={at:nowISO(),ok:false,updated:0,partial:0,failed:active.length,skippedInvalidTag,error:lastPlayerSyncError,durationMs:lastPlayerSyncDurationMs};
     persistVaultSoon();
     throw error;
   }finally{playerSyncInProgress=false;}
@@ -403,6 +537,9 @@ async function initStore(){
     // 7.6.12: a última rodada de jogadores sobrevive ao deploy pelo cofre.
     if(vaultMeta.playerSyncHeartbeat?.at){lastPlayerSyncAt=vaultMeta.playerSyncHeartbeat.at;lastPlayerSyncError=vaultMeta.playerSyncHeartbeat.ok?null:(vaultMeta.playerSyncHeartbeat.error||'A última rodada de jogadores teve problema.');lastPlayerSyncDurationMs=vaultMeta.playerSyncHeartbeat.durationMs??null;}}
   if(vaultMeta.survival)survival=vaultMeta.survival;
+  battleArchiveIncomplete=vaultMeta.battleArchiveIncomplete===true;
+  battleArchiveDirtyDocIds=new Set(Array.isArray(vaultMeta.battleArchiveDirtyDocIds)?vaultMeta.battleArchiveDirtyDocIds:[]);
+  vaultBattleArchiveSnapshot=Array.isArray(vaultData?.store?.battleArchive)?cloneJSON(vaultData.store.battleArchive):null;
   for(const s of vaultMeta.sessions||[]){if(s?.sessionId&&s.expiresAt>Date.now())sessions.set(s.sessionId,{userId:s.userId,csrf:s.csrf,expiresAt:s.expiresAt,ghostMemberId:s.ghostMemberId||null});}
   const readsBeforeBoot=getFirestoreGatewaySnapshot().usage.reads.used;
   if(STORAGE_DRIVER==='firestore'){
@@ -411,15 +548,19 @@ async function initStore(){
     const economicBoot=vaultMeta.controls?.forceEconomic||!canRunBackgroundFirestoreWork();
     try{
       const remoteRevision=await readStoreRevision(firestoreDb,{origin:'boot'});
-      if(vaultData&&vaultData.revision===remoteRevision&&!survival){
-        // Revisão igual à do cofre: abre da cópia com ~1 leitura.
+      if(vaultData&&vaultData.revision===remoteRevision&&!survival&&Array.isArray(vaultData.store.battleArchive)&&!battleArchiveIncomplete){
+        // Revisão igual à do cofre e arquivo presente/completo: abre da cópia.
         syncStoreObject(store,{...defaultStore(),...vaultData.store,settings:{...defaultStore().settings,...(vaultData.store.settings||{})},__firestoreRevision:remoteRevision});
+        battleArchiveIncomplete=false;vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);
         bootInfo={source:'vault',bootReads:getFirestoreGatewaySnapshot().usage.reads.used-readsBeforeBoot,deferredCollections:[],at:nowISO(),warning:null};
         console.log('[STAR PARK] Abertura pelo cofre: revisão igual, sem reler o banco.');
       }else{
         const budget=economicBoot?Math.min(DEPLOY_READ_BUDGET,600):DEPLOY_READ_BUDGET;
         const {store:loaded,readsUsed,deferredCollections}=await loadStoreInWaves(firestoreDb,defaultStore,{origin:'boot',readBudget:budget,fallbackStore:vaultData?.store||null});
         syncStoreObject(store,loaded);
+        battleArchiveIncomplete=deferredCollections.includes('battleArchive');
+        if(!battleArchiveIncomplete)vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);
+        else console.warn('[STAR PARK] Arquivo de partidas deferred neste boot: cópia parcial protegida, nenhuma gravação do arquivo até completar.');
         bootInfo={source:vaultData?'waves-with-vault':'waves-full',bootReads:readsUsed+1,deferredCollections,at:nowISO(),warning:vaultData?null:'Cofre ausente neste disco: carga completa feita uma vez e cofre reconstruído. Monte um volume persistente em STAR_PARK_DATA_DIR para o deploy abrir com ~1 leitura.'};
         if(survival)await exitSurvivalAndDrain().catch(error=>console.error('[STAR PARK] Falha ao entregar fila na abertura:',fmtError(error)));
       }
@@ -427,8 +568,9 @@ async function initStore(){
       if(!vaultData)throw error;
       // Banco fora no boot: abre do cofre em modo sobrevivência (12h).
       syncStoreObject(store,{...defaultStore(),...vaultData.store,settings:{...defaultStore().settings,...(vaultData.store.settings||{})},__firestoreRevision:vaultData.revision??0});
+      if(!Array.isArray(vaultData.store.battleArchive))battleArchiveIncomplete=true;
       enterSurvival(fmtError(error));
-      bootInfo={source:'vault-survival',bootReads:getFirestoreGatewaySnapshot().usage.reads.used-readsBeforeBoot,deferredCollections:[],at:nowISO(),warning:'Banco indisponível na abertura: site aberto pelo cofre em modo sobrevivência.'};
+      bootInfo={source:'vault-survival',bootReads:getFirestoreGatewaySnapshot().usage.reads.used-readsBeforeBoot,deferredCollections:battleArchiveIncomplete?['battleArchive']:[],at:nowISO(),warning:'Banco indisponível na abertura: site aberto pelo cofre em modo sobrevivência.'};
       scheduleReconnect();
       console.error('[STAR PARK] Banco indisponível no boot; aberto pelo cofre em sobrevivência.');
     }
@@ -436,8 +578,10 @@ async function initStore(){
   }else if(STORAGE_DRIVER==='json'){
     await fs.mkdir(DATA_DIR,{recursive:true});
     const loaded=await readJSON(STORE_FILE,null);
+    battleArchiveIncomplete=false;
     if(loaded&&typeof loaded==='object'){syncStoreObject(store,{...defaultStore(),...loaded,settings:{...defaultStore().settings,...(loaded.settings||{})}});store.weeklyJournal=Array.isArray(loaded.weeklyJournal)?loaded.weeklyJournal:[];reconcileJournalStore();}
     else await saveStore();
+    vaultBattleArchiveSnapshot=cloneJSON(store.battleArchive||[]);
   }else{
     throw new Error('STAR_PARK_STORAGE_DRIVER inválido. Use json ou firestore.');
   }
@@ -497,7 +641,7 @@ async function initStore(){
   // 7.7.4: migração única da janela atual (até 100/membro) para o
   // arquivo permanente, sem dupla contagem (dedupe por tupla). Roda uma
   // vez; o marcador fica em settings e o arquivo cresce daí em diante.
-  if (!store.settings?.battleArchiveMigratedAt) {
+  if (!store.settings?.battleArchiveMigratedAt && !battleArchiveIncomplete && !survival) {
     await mutate(() => {
       if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
       let migrated = 0;
@@ -506,6 +650,7 @@ async function initStore(){
       audit(null, 'Arquivo permanente de partidas criado (7.7.4)', `${migrated} partida(s) da janela atual arquivadas sem dupla contagem; daqui em diante nenhuma partida observada é descartada.`);
     }, { essential: false, origin: 'players', label: 'Migração do arquivo de partidas' }).catch(error => console.error('[STAR PARK] Migração do arquivo de partidas falhou:', fmtError(error)));
   }
+  scheduleArchiveReconciliation();
   await ensurePrimaryOwnerMark().catch(error=>console.error('[STAR PARK] Falha ao marcar conta principal:',fmtError(error)));
 }
 function stableKey(name){return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
@@ -796,7 +941,11 @@ function requirePrimary(user){if(!user)throw httpError(401,'Faça login para con
 function maskIp(ip){const raw=String(ip||'').replace(/^::ffff:/,'');const v4=raw.match(/^(\d+\.\d+\.\d+)\.\d+$/);if(v4)return `${v4[1]}.•`;if(raw.includes(':'))return `${raw.split(':').slice(0,3).join(':')}:…`;return 'origem não identificada';}
 function supremeNotice(){const n=masterState().notice;if(!n?.text)return null;if(n.expiresAt&&Date.parse(n.expiresAt)<=nowMs())return null;return {text:n.text,expiresAt:n.expiresAt||null,at:n.at||null};}
 function storeChecksum(data){return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');}
-function makeBackup(){const {__firestoreRevision,...data}=store;const clean=JSON.parse(JSON.stringify(data));return {kind:'star-park-backup',version:APP_VERSION,exportedAt:nowISO(),checksum:storeChecksum(clean),store:clean};}
+function makeBackup(){const {__firestoreRevision,...data}=store;const clean=JSON.parse(JSON.stringify(data));
+  // Arquivo incompleto em memória não entra no backup como se fosse o
+  // arquivo inteiro: omite a chave e a restauração preserva o existente.
+  if(battleArchiveIncomplete)delete clean.battleArchive;
+  return {kind:'star-park-backup',version:APP_VERSION,exportedAt:nowISO(),battleArchiveIncluded:!battleArchiveIncomplete,checksum:storeChecksum(clean),store:clean};}
 async function confirmMaster(body,phrase,user){if(safeText(body?.confirmation,80)!==phrase)throw httpError(400,`Digite exatamente "${phrase}" para confirmar.`);if(!(await passwordMatches(String(body?.password||''),user)))throw httpError(403,'Senha da conta principal incorreta.');}
 function applyPrimaryTransfer(target,actor,how){const old=primaryOwnerAccount();if(!old||!target||old.id===target.id)return false;for(const a of store.users)a.primaryOwner=false;target.primaryOwner=true;target.role='OWNER';if(!accountRoles(target).includes('OWNER'))target.roles=['OWNER','ADMIN',...(target.memberId?['MEMBER']:[])];target.permissions=['*'];masterState().transfer=null;audit(actor,'Conta principal transferida',`${old.name||old.username} → ${target.name||target.username} • ${how}`);masterAlert('transferencia',`A Conta principal foi transferida para ${target.name||target.username}.`);return true;}
 function oldDataCounts(days){const cutoff=nowMs()-Math.max(0,Number(days)||0)*86400000;return {archivedApplications:store.applications.filter(a=>a.archivedAt&&Date.parse(a.archivedAt)<=cutoff).length,leftMembers:store.members.filter(m=>m.status==='LEFT'&&Date.parse(m.hiddenAt||m.statusUpdatedAt||m.joinedAt||0)<=cutoff).length,exitArchive:(store.memberExitArchive||[]).filter(x=>Date.parse(x.at||0)<=cutoff).length};}
@@ -853,11 +1002,14 @@ function officialClubsSummary(activeMembers){
       const tag=cleanTag(member.playerTag);
       return Boolean((tag&&rosterTags.has(tag))||(clubTag&&cleanTag(member.playerStats?.club?.tag)===clubTag));
     }).length;
-    const players=validNumber(club.memberCount)?Number(club.memberCount):rosterTags.size;
-    return {id:club.id,name:cleanDisplayName(club.name,80)||'Clube sem nome',players,capacity:30,vacancies:Math.max(0,30-players),trophies:validNumber(club.trophies)?Number(club.trophies):null,siteMembers,lastSyncedAt:club.lastSyncedAt||null};
+    const players=validNumber(club.memberCount)?Number(club.memberCount):(Array.isArray(club.members)?rosterTags.size:null);
+    return {id:club.id,name:cleanDisplayName(club.name,80)||'Clube sem nome',players,capacity:30,vacancies:players===null?null:Math.max(0,30-players),trophies:validNumber(club.trophies)?Number(club.trophies):null,siteMembers,lastSyncedAt:club.lastSyncedAt||null};
   });
   const inside=(activeMembers||[]).filter(member=>memberInHouseClub(member)).length;
-  return {clubs:items,siteMembersInside:inside,siteMembersOutside:Math.max(0,(activeMembers||[]).length-inside)};
+  const knownTrophies=items.filter(club=>validNumber(club.trophies));
+  return {clubs:items,siteMembersInside:inside,siteMembersOutside:Math.max(0,(activeMembers||[]).length-inside),
+    totalTrophies:items.length&&knownTrophies.length===items.length?knownTrophies.reduce((sum,club)=>sum+Number(club.trophies),0):null,
+    trophiesCoverage:{known:knownTrophies.length,total:items.length,complete:items.length>0&&knownTrophies.length===items.length}};
 }
 
 // 7.6.7: promoção de administrador a owner. A conta principal é a owner
@@ -1091,30 +1243,50 @@ function houseAnalytics(period, duelA, duelB) {
     const extra = (m.battleHistory || []).filter(b => { const t = compactBattle(b); return !t || !seen.has(battleTupleKey(t)); });
     return { ...m, battleHistory: [...archived, ...extra] };
   });
-  const fingerprintSource = members.map(m => [m.id, m.displayName, m.representedBrawlerName, m.currentTrophies, m.apiSyncStatus,
-    (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName].join(':')).join(','),
+  const archive = archiveSummary(store.battleArchive);
+  const fingerprintSource = members.map(m => [m.id, m.displayName, m.gameNickname || '', m.playerTag || '',
+    m.representedBrawlerName, m.representedBrawlerKey || '', m.representedBrawlerId ?? '',
+    m.currentTrophies, m.currentTrophiesCapturedAt || '', m.apiSyncStatus, m.baselineStatus || '',
+    m.hiddenAt || '', JSON.stringify(m.publicProfileSettings || null),
+    (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName, b.type || '', b.rank ?? ''].join(':')).join(','),
     (m.trophyHistory || []).map(t => `${t.capturedAt}:${t.trophies}`).join(','),
-    (m.brawlers || []).map(b => `${b.name}:${b.trophies}`).join(','),
-    m.baselineTrophies ?? '', JSON.stringify(m.playerStats || null),
-    JSON.stringify(m.battleUsage || null)].join('|')).join('||');
-  const fingerprint = crypto.createHash('sha256').update(fingerprintSource + '||' + roster.map(b => b.name).join(',')).digest('hex');
+    JSON.stringify(m.brawlers || []),
+    m.baselineTrophies ?? '', m.baselineCapturedAt || '', JSON.stringify(m.playerStats || null),
+    JSON.stringify(m.battleUsage || null), JSON.stringify(m.recentBattles || []),
+    m.lastBattleLogSyncAt || ''].join('|')).join('||');
+  const fingerprint = crypto.createHash('sha256')
+    .update(fingerprintSource + '||' + roster.map(b => `${b.id ?? ''}:${b.key || ''}:${b.name}`).join(',')
+      + '||arquivo:' + JSON.stringify(archive) + ':' + (battleArchiveIncomplete ? 'incompleto' : 'completo'))
+    .digest('hex');
   const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
   const cached = houseAnalyticsCache.get(key);
   if (cached) return cached;
-  const result = buildHouseAnalytics(members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name), archive: archiveSummary(store.battleArchive) });
+  const result = buildHouseAnalytics(members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name), archive });
   houseAnalyticsCache.clear();
   houseAnalyticsCache.set(key, result);
   return result;
 }
 
 function applyBattleRecords(member,records){
-  if(!records.length)return;
-  // 7.7.4: toda partida nova observada entra no arquivo permanente
-  // (deduplicado); a janela de 100 do membro segue só para Replay/perfil.
+  if(!Array.isArray(records)||!records.length)return 0;
+  // Toda partida oferecida entra no arquivo permanente (deduplicado por
+  // tupla); a janela de 100 segue só para Replay/perfil. O uso só
+  // incrementa o que o arquivo realmente adicionou — reobservar partida
+  // já arquivada (ou já fora da janela) nunca conta duas vezes.
   if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
-  archiveBattles(store.battleArchive, member.id, records);
+  const known=archiveKnownTupleKeys(member.id);
+  const addedRecords=[];
+  for(const battle of records){
+    const tuple=compactBattle(battle);
+    if(!tuple)continue;
+    const key=battleTupleKey(tuple);
+    if(known.has(key))continue;
+    known.add(key);addedRecords.push(battle);
+    battleArchiveDirtyDocIds.add(`${member.id}__${archiveDayKey(new Date(tuple[0]*1000)).slice(0,7)}`);
+  }
+  const added=archiveBattles(store.battleArchive, member.id, records);
   const existing=member.battleUsage||{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};
-  const delta=aggregateBattleStats(records);
+  const delta=aggregateBattleStats(addedRecords);
   existing.totalObserved=(Number(existing.totalObserved)||0)+delta.totalObserved;
   existing.wins=(Number(existing.wins)||0)+delta.wins;existing.losses=(Number(existing.losses)||0)+delta.losses;existing.draws=(Number(existing.draws)||0)+delta.draws;
   existing.brawlers=existing.brawlers||{};existing.modes=existing.modes||{};
@@ -1124,6 +1296,7 @@ function applyBattleRecords(member,records){
   const byId=new Map((member.battleHistory||[]).map(b=>[b.id,b]));
   for(const battle of records)byId.set(battle.id,battle);
   member.battleHistory=[...byId.values()].sort((a,b)=>String(a.battleTime||a.observedAt).localeCompare(String(b.battleTime||b.observedAt))).slice(-100);
+  return added;
 }
 function aggregateHouseBattleStats(members){
   const brawlers={},modes={};let totalObserved=0,wins=0,losses=0,draws=0;
@@ -1186,7 +1359,8 @@ function publicSummary(){
   const completeTrophyCoverage=members.length>0&&valid.length===members.length;
   const usage=getBrawlerUsage();
   const brawlerProfileCoverage=members.filter(m=>validNumber(m.playerStats?.brawlerCount)).length;
-  const trophyTotals=members.length>0&&brawlerProfileCoverage===members.length?getBrawlerTrophyTotals():[];
+  const brawlerTrophiesComplete=members.length>0&&members.every(m=>Array.isArray(m.brawlers)&&validNumber(m.playerStats?.brawlerCount)&&m.brawlers.length===Number(m.playerStats.brawlerCount)&&m.brawlers.every(b=>b.name&&validNumber(b.trophies)));
+  const trophyTotals=brawlerTrophiesComplete?getBrawlerTrophyTotals():[];
   const battleStats=aggregateHouseBattleStats(members);
   const occupied=roster.filter(b=>brawlerState(b.key)==='UNAVAILABLE').length;
   const reserved=roster.filter(b=>brawlerState(b.key)==='RESERVED').length;
@@ -1197,10 +1371,21 @@ function publicSummary(){
   const officialVictoryProfiles=members.filter(m=>victoryFields.every(key=>validNumber(m.playerStats?.[key]))).length;
   const clubCounts=new Map();for(const m of members){const name=m.playerStats?.club?.name;if(name)clubCounts.set(name,(clubCounts.get(name)||0)+1);}
   const clubs=[...clubCounts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+  const topCandidates=valid.filter(m=>!m.hiddenAt&&m.publicProfileSettings?.public!==false)
+    .slice().sort((a,b)=>Number(b.currentTrophies)-Number(a.currentTrophies)||String(a.displayName||'').localeCompare(String(b.displayName||'')));
+  const topPlayers=[];
+  for(let index=0;index<topCandidates.length;index++){
+    const position=index>0&&Number(topCandidates[index].currentTrophies)===Number(topCandidates[index-1].currentTrophies)
+      ?topPlayers[index-1].position:index+1;
+    if(position>5)break;
+    topPlayers.push({...publicMember(topCandidates[index]),position});
+  }
+  const capturedAts=valid.map(m=>m.currentTrophiesCapturedAt).filter(value=>typeof value==='string'&&Number.isFinite(Date.parse(value)));
   return {
     activeMembers:members.length,totalTrophies:completeTrophyCoverage?total:null,validTrophyProfiles:valid.length,
+    trophyCoverage:{known:valid.length,total:members.length,complete:completeTrophyCoverage},
     averageTrophies:valid.length?Math.round(total/valid.length):null,
-    highestProfileTrophies:completeTrophyCoverage?Math.max(...valid.map(m=>Number(m.playerStats?.highestTrophies??m.currentTrophies))):null,
+    highestProfileTrophies:members.length&&members.every(m=>validNumber(m.playerStats?.highestTrophies))?Math.max(...members.map(m=>Number(m.playerStats.highestTrophies))):null,
     brawlerProfileCoverage,
     total3v3Victories:sumStat(members,'victories3v3'),totalSoloVictories:sumStat(members,'victoriesSolo'),totalDuoVictories:sumStat(members,'victoriesDuo'),
     totalOfficialVictories:members.length&&officialVictoryProfiles===members.length?members.reduce((sum,m)=>sum+victoryFields.reduce((n,key)=>n+Number(m.playerStats[key]),0),0):null,
@@ -1211,8 +1396,8 @@ function publicSummary(){
     profileStatsTotal:members.length,brawlerCount:roster.length,representedBrawlers:occupied,reservedBrawlers:reserved,availableBrawlers:roster.length-occupied-reserved,
     mostUsedBrawler:usage[0]?{...usage[0],name:cleanDisplayName(usage[0].name,80)}:null,mostTrophyBrawler:trophyTotals[0]?{...trophyTotals[0],name:cleanDisplayName(trophyTotals[0].name,80)}:null,usage:usage.map(item=>({...item,name:cleanDisplayName(item.name,80)})),trophyTotals:trophyTotals.map(item=>({...item,name:cleanDisplayName(item.name,80)})),
     battleStats:{...battleStats,modes:battleStats.modes.map(item=>({...item,name:translateMode(item.name)})),brawlers:battleStats.brawlers.map(item=>({...item,name:cleanDisplayName(item.name,80)}))},clubs:clubs.map(item=>({...item,name:cleanDisplayName(item.name,80)})),
-    topPlayers:valid.sort((a,b)=>b.currentTrophies-a.currentTrophies).slice(0,5).map(publicMember),
-    updatedAt:valid.reduce((max,m)=>!max||String(m.currentTrophiesCapturedAt)>max?m.currentTrophiesCapturedAt:max,null),
+    topPlayers,
+    updatedAt:capturedAts.length?capturedAts.reduce((max,value)=>value>max?value:max):null,
     playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,heartbeat:vaultMeta.playerSyncHeartbeat||null,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
   };
 }
@@ -1267,17 +1452,29 @@ async function captureBaseline(member){
   try{
     const api=await fetchPlayer(member.playerTag,true);
     const baselineTrophies=validNumber(api.player.trophies)?Number(api.player.trophies):null;
-    const updates={baselineTrophies,baselineCapturedAt:api.fetchedAt,baselineStatus:baselineTrophies===null?'PENDING_CAPTURE':'CAPTURED',currentTrophies:baselineTrophies,currentTrophiesCapturedAt:api.fetchedAt,trophyHistory:baselineTrophies===null?[]:[{trophies:baselineTrophies,capturedAt:api.fetchedAt,source:'baseline'}],playerStats:normalizePlayerStats(api.player),brawlers:api?normalizeOwnedBrawlers(api.player.brawlers):[],apiSyncStatus:api.battlelogAvailable?'OK':'PARTIAL',apiSyncError:api.battlelogError||null,recentBattles:(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,member.playerTag)})).filter(x=>x.brawlerName)};
+    const updates={baselineTrophies,baselineCapturedAt:api.fetchedAt,baselineStatus:baselineTrophies===null?'PENDING_CAPTURE':'CAPTURED',currentTrophies:baselineTrophies,currentTrophiesCapturedAt:api.fetchedAt,trophyHistory:baselineTrophies===null?[]:[{trophies:baselineTrophies,capturedAt:api.fetchedAt,source:'baseline'}],playerStats:normalizePlayerStats(api.player),brawlers:api?normalizeOwnedBrawlers(api.player.brawlers):[],apiSyncStatus:api.battlelogAvailable?'OK':'PARTIAL',apiSyncError:api.battlelogError||null,
+      // Parcial (battlelog fora): preserva o que já existia, não zera.
+      recentBattles:api.battlelogAvailable?(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,member.playerTag)})).filter(x=>x.brawlerName):cloneJSON(member.recentBattles||[]),
+      lastBattleLogSyncAt:api.battlelogAvailable?api.fetchedAt:(member.lastBattleLogSyncAt||null)};
     const battleRecords=extractBattleRecords(api.battlelog,member.playerTag,member.id);
-    return {updates,battleRecords,snapshots:baselineTrophies===null?[]:[{id:id(),memberId:member.id,trophies:baselineTrophies,capturedAt:api.fetchedAt,source:'brawl-stars-api',syncStatus:updates.baselineStatus}]};
-  }catch{return {updates:{baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',currentTrophies:null,currentTrophiesCapturedAt:null,apiSyncStatus:'PENDING'},battleRecords:[],snapshots:[]};}
+    return {updates,battleRecords,playerTag:member.playerTag,snapshots:baselineTrophies===null?[]:[{id:id(),memberId:member.id,trophies:baselineTrophies,capturedAt:api.fetchedAt,source:'brawl-stars-api',syncStatus:updates.baselineStatus}]};
+  }catch{return {updates:{baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',currentTrophies:null,currentTrophiesCapturedAt:null,apiSyncStatus:'PENDING'},battleRecords:[],playerTag:member.playerTag,snapshots:[]};}
 }
 async function refreshMember(member){
   const api=await fetchPlayer(member.playerTag,true);
   const p=api.player;
   const currentTrophies=validNumber(p.trophies)?Number(p.trophies):null;
   const battleRecords=extractBattleRecords(api.battlelog,member.playerTag,member.id);
-  const updates={gameNickname:p.name||member.gameNickname,currentTrophies,currentTrophiesCapturedAt:api.fetchedAt,playerStats:normalizePlayerStats(p),apiSyncStatus:api.battlelogAvailable?'OK':'PARTIAL',apiSyncError:api.battlelogError||null,lastSyncAttemptAt:api.fetchedAt,lastBattleLogSyncAt:api.battlelogAvailable?api.fetchedAt:(member.lastBattleLogSyncAt||null),brawlers:normalizeOwnedBrawlers(p.brawlers),recentBattles:(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,member.playerTag)})).filter(x=>x.brawlerName)};
+  const updates={gameNickname:p.name||member.gameNickname,currentTrophies,currentTrophiesCapturedAt:api.fetchedAt,playerStats:normalizePlayerStats(p),apiSyncStatus:api.battlelogAvailable?'OK':'PARTIAL',apiSyncError:api.battlelogError||null,lastSyncAttemptAt:api.fetchedAt,brawlers:normalizeOwnedBrawlers(p.brawlers)};
+  if(api.battlelogAvailable){
+    updates.lastBattleLogSyncAt=api.fetchedAt;
+    updates.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,member.playerTag)})).filter(x=>x.brawlerName);
+  }else{
+    // Parcial: battlelog indisponível não apaga recentBattles nem a data
+    // da última leitura boa. Sem retrato conhecido, omite a chave.
+    if(Array.isArray(member.recentBattles))updates.recentBattles=cloneJSON(member.recentBattles);
+    if(member.lastBattleLogSyncAt)updates.lastBattleLogSyncAt=member.lastBattleLogSyncAt;
+  }
   const snapshots=[];
   if(member.baselineStatus==='PENDING_CAPTURE'){
     updates.baselineTrophies=currentTrophies;
@@ -1286,7 +1483,7 @@ async function refreshMember(member){
     updates.baselineStatus=currentTrophies===null?'PENDING_CAPTURE':'CAPTURED';
     if(currentTrophies!==null)snapshots.push({id:id(),memberId:member.id,trophies:currentTrophies,capturedAt:api.fetchedAt,source:'brawl-stars-api',syncStatus:'CAPTURED'});
   }
-  return {updates,snapshots,battleRecords};
+  return {updates,snapshots,battleRecords,playerTag:member.playerTag};
 }
 
 // Fila de captura de baseline: membro novo nasce completo, sem clique manual.
@@ -1302,9 +1499,13 @@ async function runPendingCapturesInner(){
   for(const item of pending){
     const member=store.members.find(m=>m.id===item.memberId&&m.status==='ACTIVE');
     if(!member||member.baselineStatus!=='PENDING_CAPTURE'){vaultMeta.pendingCaptures=vaultMeta.pendingCaptures.filter(c=>c.memberId!==item.memberId);continue;}
+    if(!tagIsValid(member.playerTag))continue; // sem tag válida: fora da rodada, sem penalidade
     try{
-      const refresh=await refreshMember({id:member.id,displayName:member.displayName,playerTag:member.playerTag,gameNickname:member.gameNickname,baselineStatus:member.baselineStatus,currentTrophies:member.currentTrophies,currentTrophiesCapturedAt:member.currentTrophiesCapturedAt,trophyHistory:member.trophyHistory});
-      await mutate(()=>{const current=store.members.find(m=>m.id===item.memberId&&m.status==='ACTIVE');if(!current)return;Object.assign(current,refresh.updates);if(refresh.snapshots?.length)store.snapshots.push(...refresh.snapshots);const known=new Set((current.battleHistory||[]).map(b=>b.id));applyBattleRecords(current,(refresh.battleRecords||[]).filter(b=>!known.has(b.id)));audit(null,'Baseline capturada automaticamente',`${current.displayName} • ${current.playerTag}`);},{origin:'players',label:'Captura automática de baseline'});
+      const capturedTag=member.playerTag;
+      const refresh=await refreshMember({id:member.id,displayName:member.displayName,playerTag:capturedTag,gameNickname:member.gameNickname,baselineStatus:member.baselineStatus,currentTrophies:member.currentTrophies,currentTrophiesCapturedAt:member.currentTrophiesCapturedAt,trophyHistory:member.trophyHistory,recentBattles:cloneJSON(member.recentBattles||[]),lastBattleLogSyncAt:member.lastBattleLogSyncAt||null});
+      let applied=false;
+      await mutate(()=>{const current=store.members.find(m=>m.id===item.memberId&&m.status==='ACTIVE');if(!current||cleanTag(current.playerTag)!==cleanTag(capturedTag))return;applied=true;Object.assign(current,refresh.updates);if(refresh.snapshots?.length)store.snapshots.push(...refresh.snapshots);applyBattleRecords(current,refresh.battleRecords||[]);audit(null,'Baseline capturada automaticamente',`${current.displayName} • ${current.playerTag}`);},{origin:'players',label:'Captura automática de baseline'});
+      if(!applied)continue; // tag mudou durante a captura: próxima rodada usa a tag nova
       if(store.members.find(m=>m.id===item.memberId)?.baselineStatus!=='PENDING_CAPTURE'){vaultMeta.pendingCaptures=vaultMeta.pendingCaptures.filter(c=>c.memberId!==item.memberId);}
       else throw new Error('API oficial ainda não retornou troféus para a baseline.');
     }catch(error){
@@ -1553,6 +1754,13 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
           restored.users=(restored.users||[]).filter(u=>u.id!==currentPrimary.id);
           for(const u of restored.users)u.primaryOwner=false;
           restored.users.unshift(currentPrimary);
+          // Arquivo de partidas: união, nunca substituição. Backup sem
+          // battleArchive preserva o arquivo existente inteiro.
+          const currentArchive=cloneJSON(store.battleArchive||[]);
+          restored.battleArchive=Array.isArray(restored.battleArchive)
+            ?unionBattleArchives(currentArchive,restored.battleArchive)
+            :currentArchive;
+          for(const doc of restored.battleArchive)battleArchiveDirtyDocIds.add(doc.id);
           syncStoreObject(store,{...defaultStore(),...restored,settings:{...defaultStore().settings,...(restored.settings||{})}});
           masterState();
           audit(user,'Backup restaurado',`Backup de ${safeText(backup.exportedAt,40)} • cópia automática do estado anterior gerada`);
@@ -1820,8 +2028,9 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
           registeredMembers:new Set(allClubMembers.filter(member=>member.registered).map(member=>cleanTag(member.tag))).size,
           unregisteredMembers:new Set(allClubMembers.filter(member=>!member.registered).map(member=>cleanTag(member.tag))).size,
           siteMembersWithoutClub:siteMembersWithoutClub.length,
-          totalTrophies:items.reduce((sum,club)=>sum+(validNumber(club.trophies)?Number(club.trophies):0),0),
-          availableSpots:items.reduce((sum,club)=>sum+Math.max(0,30-(Number(club.memberCount)||0)),0),
+          totalTrophies:items.length&&items.every(club=>validNumber(club.trophies))?items.reduce((sum,club)=>sum+Number(club.trophies),0):null,
+          trophiesCoverage:{known:items.filter(club=>validNumber(club.trophies)).length,total:items.length,complete:items.length>0&&items.every(club=>validNumber(club.trophies))},
+          availableSpots:items.every(club=>validNumber(club.memberCount))?items.reduce((sum,club)=>sum+Math.max(0,30-Number(club.memberCount)),0):null,
         };
         const exitHistory=(store.clubExitArchive||[]).slice().sort((a,b)=>String(b.leftAt).localeCompare(String(a.leftAt))).slice(0,500);
         return sendJSON(res,200,{items,summary,siteMembersWithoutClub,exitHistory,generatedAt:nowISO(),sync:{
@@ -1862,7 +2071,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
           const memberIdentity=cleanTag(member.playerTag),adminHistory=store.audit.filter(entry=>{const detail=String(entry.detail||'');return detail.includes(String(member.displayName||''))||detail.includes(memberIdentity);}).slice(0,12);
           return {...member,ageRange:application?.ageRange||null,contactPhone:application?.phone||null,gameNickname:member.gameNickname||null,trophyHistory:(member.trophyHistory||[]).slice(-180),battleHistory:(member.battleHistory||[]).slice(-150),brawlers:(member.brawlers||[]).slice(0,120),adminHistory};
         });
-        const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-7*86400000).length;const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast7Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:knownTrophies.reduce((sum,value)=>sum+value,0),averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null,officialClubs:officialClubsSummary(active),lastPlayerSync:vaultMeta.playerSyncHeartbeat||null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
+        const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-7*86400000).length;const trophyCoverage={known:knownTrophies.length,total:active.length,complete:active.length>0&&knownTrophies.length===active.length};const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast7Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:trophyCoverage.complete?knownTrophies.reduce((sum,value)=>sum+value,0):null,trophyCoverage,validTrophyProfiles:knownTrophies.length,averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null,officialClubs:officialClubsSummary(active),lastPlayerSync:vaultMeta.playerSyncHeartbeat||null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
       }
       if(req.method==='GET'&&url.pathname==='/api/admin/hidden'){
         requirePermission(user,'members.read');
@@ -2407,6 +2616,7 @@ if(req.method==='POST'&&manageUser){
         const member={id:id(),applicationId:app.id,displayName:app.displayName,gameNickname:app.gameNickname,playerTag:app.playerTag,representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',playerStats:null,brawlers:[],recentBattles:[]};
         const baseline=await captureBaseline(member);Object.assign(member,baseline.updates);
         await mutate(()=>{
+          if(cleanTag(app.playerTag)!==cleanTag(baseline.playerTag)||cleanTag(member.playerTag)!==cleanTag(baseline.playerTag))throw httpError(409,'A tag mudou durante a captura da baseline. Recarregue a lista e tente novamente.');
           if(app.status!=='AWAITING_WHATSAPP'||!applicationWasApproved(app)||brawlerState(brawler.key)!=='RESERVED')throw httpError(409,'A candidatura aprovada ou a reserva mudou durante a ativação. Recarregue a lista.');
           if(store.members.some(m=>m.applicationId===app.id||((cleanTag(m.playerTag)===cleanTag(app.playerTag))&&m.status==='ACTIVE')))throw httpError(409,'A tag ja foi ativada em outra operacao. Recarregue a lista antes de tentar novamente.');
           app.status='ACTIVE';app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:'ACTIVE',at:nowISO(),by:user.name,reason:'Entrada no WhatsApp confirmada manualmente.'});app.reservationExpiresAt=null;
@@ -2420,12 +2630,14 @@ if(req.method==='POST'&&manageUser){
          checkCsrf(req);requirePermission(user,'members.write');const body=await bodyJSON(req,5000);const tag=cleanTag(body.playerTag),expectedName=safeText(body.confirmNickname,40),reason=safeText(body.reason,250);
          if(!tagIsValid(tag)||reason.length<5)throw httpError(400,'Informe uma tag válida e uma justificativa com pelo menos 5 caracteres.');
          const member=store.members.find(m=>m.id===changePlayerTag[1]);if(!member)throw httpError(404,'Membro não encontrado.');if(cleanTag(member.playerTag)===tag)throw httpError(409,'Esta tag já está cadastrada neste perfil.');
+         if(battleArchiveIncomplete)throw httpError(409,'O arquivo de partidas ainda não foi completado neste servidor. Tente a troca de tag novamente em instantes, para não apagar partidas não carregadas.');
+         const capturedOldTag=cleanTag(member.playerTag);
          if(store.members.some(m=>m.id!==member.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'Esta tag já pertence a outro membro ativo.');
          if(store.applications.some(a=>a.id!==member.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'Esta tag está reservada por outra candidatura ativa.');
          const api=await fetchPlayer(tag,true);const player=api.player||{};const actualName=safeText(player.name,40);if(!actualName)throw httpError(404,'A API não encontrou um perfil válido para esta tag.');
          if(actualName.toLocaleLowerCase('pt-BR')!==expectedName.toLocaleLowerCase('pt-BR'))throw httpError(409,`Confirmação diferente do perfil encontrado. A API retornou: ${actualName}.`);
          const capturedAt=api.fetchedAt||nowISO();const trophies=validNumber(player.trophies)?Number(player.trophies):null;const battleRecords=extractBattleRecords(api.battlelog,tag,member.id);const newBrawlers=normalizeOwnedBrawlers(player.brawlers);
-         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};store.battleArchive=(store.battleArchive||[]).filter(d=>d.memberId!==current.id);current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
+         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(cleanTag(current.playerTag)!==capturedOldTag)throw httpError(409,'A tag deste membro mudou durante a operação. Recarregue a lista e tente novamente.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};store.battleArchive=(store.battleArchive||[]).filter(d=>d.memberId!==current.id);current.recentBattles=api.battlelogAvailable?(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName):[];applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
          playerCache.delete(tag);return sendJSON(res,200,{ok:true,playerTag:tag,gameNickname:actualName,currentTrophies:trophies,baselineStatus:trophies===null?'PENDING_CAPTURE':'CAPTURED'});
        }
       const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);
@@ -2444,7 +2656,7 @@ if(req.method==='POST'&&manageUser){
         return sendJSON(res,200,{ok:true,status:target,hidden:Boolean(member.hiddenAt)});
       }
       const baselineCorrection=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/baseline-correction$/);if(req.method==='POST'&&baselineCorrection){checkCsrf(req);requirePermission(user,'baseline.correct');const body=await bodyJSON(req);const value=Number(body.value),reason=safeText(body.reason,300);if(!Number.isInteger(value)||value<0||value>100000||reason.length<10)throw httpError(400,'Informe um baseline inteiro válido e uma justificativa com pelo menos 10 caracteres.');const member=store.members.find(m=>m.id===baselineCorrection[1]);if(!member)throw httpError(404,'Membro não encontrado.');await mutate(()=>{const previous=member.baselineTrophies;member.baselineTrophies=value;member.baselineStatus='CAPTURED';member.baselineCorrectedAt=nowISO();member.baselineCorrectionReason=reason;audit(user,'Correção excepcional de baseline',`${member.displayName}: ${previous??'pendente'} → ${value}. Motivo: ${reason}`);});return sendJSON(res,200,{ok:true});}
-      const syncMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/sync$/);if(req.method==='POST'&&syncMember){checkCsrf(req);requirePermission(user,'members.write');const m=store.members.find(x=>x.id===syncMember[1]&&x.status==='ACTIVE');if(!m)throw httpError(404,'Membro não encontrado.');const refresh=await refreshMember({id:m.id,displayName:m.displayName,playerTag:m.playerTag,gameNickname:m.gameNickname,baselineStatus:m.baselineStatus,currentTrophies:m.currentTrophies,currentTrophiesCapturedAt:m.currentTrophiesCapturedAt,trophyHistory:m.trophyHistory});await mutate(()=>{const current=store.members.find(x=>x.id===syncMember[1]&&x.status==='ACTIVE');if(!current)throw httpError(404,'Membro não encontrado.');const previous=current.currentTrophies;const previousAt=current.currentTrophiesCapturedAt;Object.assign(current,refresh.updates);const history=Array.isArray(current.trophyHistory)?current.trophyHistory.slice():[];if(!history.length&&validNumber(previous))history.push({trophies:Number(previous),capturedAt:previousAt||null,source:'profile-cache'});const next=refresh.updates.currentTrophies;if(validNumber(next)&&(!history.length||Number(history.at(-1).trophies)!==Number(next)))history.push({trophies:Number(next),capturedAt:refresh.updates.currentTrophiesCapturedAt,source:'brawl-stars-api'});current.trophyHistory=history.slice(-180);store.snapshots.push(...refresh.snapshots);const known=new Set((current.battleHistory||[]).map(b=>b.id));applyBattleRecords(current,(refresh.battleRecords||[]).filter(b=>!known.has(b.id)));store.snapshots=store.snapshots.slice(-50000);audit(user,'Sincronização de jogador',`${current.displayName} • ${current.playerTag}`);});const updated=store.members.find(x=>x.id===syncMember[1]);return sendJSON(res,200,{ok:true,currentTrophies:updated?.currentTrophies??null,baselineStatus:updated?.baselineStatus||'PENDING_CAPTURE',apiSyncStatus:updated?.apiSyncStatus||'PENDING'});}
+      const syncMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/sync$/);if(req.method==='POST'&&syncMember){checkCsrf(req);requirePermission(user,'members.write');const m=store.members.find(x=>x.id===syncMember[1]&&x.status==='ACTIVE');if(!m)throw httpError(404,'Membro não encontrado.');const capturedTag=m.playerTag;const refresh=await refreshMember({id:m.id,displayName:m.displayName,playerTag:capturedTag,gameNickname:m.gameNickname,baselineStatus:m.baselineStatus,currentTrophies:m.currentTrophies,currentTrophiesCapturedAt:m.currentTrophiesCapturedAt,trophyHistory:m.trophyHistory,recentBattles:cloneJSON(m.recentBattles||[]),lastBattleLogSyncAt:m.lastBattleLogSyncAt||null});await mutate(()=>{const current=store.members.find(x=>x.id===syncMember[1]&&x.status==='ACTIVE');if(!current)throw httpError(404,'Membro não encontrado.');if(cleanTag(current.playerTag)!==cleanTag(capturedTag))throw httpError(409,'A tag deste membro mudou durante a sincronização. Nada foi gravado; sincronize novamente.');const previous=current.currentTrophies;const previousAt=current.currentTrophiesCapturedAt;Object.assign(current,refresh.updates);const history=Array.isArray(current.trophyHistory)?current.trophyHistory.slice():[];if(!history.length&&validNumber(previous))history.push({trophies:Number(previous),capturedAt:previousAt||null,source:'profile-cache'});const next=refresh.updates.currentTrophies;if(validNumber(next)&&(!history.length||Number(history.at(-1).trophies)!==Number(next)))history.push({trophies:Number(next),capturedAt:refresh.updates.currentTrophiesCapturedAt,source:'brawl-stars-api'});current.trophyHistory=history.slice(-180);store.snapshots.push(...refresh.snapshots);applyBattleRecords(current,refresh.battleRecords||[]);store.snapshots=store.snapshots.slice(-50000);audit(user,'Sincronização de jogador',`${current.displayName} • ${current.playerTag}`);});const updated=store.members.find(x=>x.id===syncMember[1]);return sendJSON(res,200,{ok:true,currentTrophies:updated?.currentTrophies??null,baselineStatus:updated?.baselineStatus||'PENDING_CAPTURE',apiSyncStatus:updated?.apiSyncStatus||'PENDING'});}
       if(req.method==='POST'&&url.pathname==='/api/admin/events'){checkCsrf(req);requirePermission(user,'events.write');const body=await bodyJSON(req);const title=safeText(body.title,80),date=safeText(body.date,10);if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)throw httpError(400,'Informe título e data válida.');const event={id:id(),title,date,time:safeText(body.time,5),type:safeText(body.type,30),limit:body.limit!=null&&body.limit!==''&&Number.isFinite(Number(body.limit))?Math.max(1,Math.min(500,Math.floor(Number(body.limit)))):null,description:safeText(body.description,1200),status:body.status==='DRAFT'?'DRAFT':'PUBLISHED',registrations:[],createdAt:nowISO(),createdBy:user.id};await mutate(()=>{store.events.unshift(event);audit(user,'Evento criado',title);});return sendJSON(res,201,{ok:true});}
       const updateEvent=url.pathname.match(/^\/api\/admin\/events\/([^/]+)$/);if(req.method==='PUT'&&updateEvent){checkCsrf(req);requirePermission(user,'events.write');const body=await bodyJSON(req);const event=store.events.find(e=>e.id===updateEvent[1]);if(!event)throw httpError(404,'Evento não encontrado.');const title=safeText(body.title,80),date=safeText(body.date,10);if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)throw httpError(400,'Informe título e data válida.');await mutate(()=>{event.title=title;event.date=date;event.time=safeText(body.time,5);event.type=safeText(body.type,30);event.limit=body.limit!=null&&body.limit!==''&&Number.isFinite(Number(body.limit))?Math.max(1,Math.min(500,Math.floor(Number(body.limit)))):null;event.description=safeText(body.description,1200);event.status=body.status==='DRAFT'?'DRAFT':'PUBLISHED';event.updatedAt=nowISO();audit(user,'Evento atualizado',title);});return sendJSON(res,200,{ok:true});}
       const deleteEvent=url.pathname.match(/^\/api\/admin\/events\/([^/]+)$/);if(req.method==='DELETE'&&deleteEvent){checkCsrf(req);requirePermission(user,'events.write');await mutate(()=>{const e=store.events.find(x=>x.id===deleteEvent[1]);if(!e)throw httpError(404,'Evento não encontrado.');store.events=store.events.filter(x=>x.id!==deleteEvent[1]);audit(user,'Evento removido',e.title);});return sendJSON(res,200,{ok:true});}
