@@ -1,6 +1,6 @@
-# STAR PARK 7.7.1
+# STAR PARK 7.7.2
 
-## Analítica da House pública (7.7.1)
+## Analítica da House pública (7.7.2)
 
 - A Analítica saiu da área de membros para a parte pública (menu A COMUNIDADE, sem login) e concentrou Ranking, Duelo de perfis e Estatísticas antigos, que foram removidos como áreas separadas; atalhos antigos caem na aba certa da Analítica. Os indicadores das áreas antigas entraram nela: totais da House (troféus, média, recorde, vitórias oficiais 3x3/Solo/Duo, nível médio de XP, Brawlers desbloqueados, partidas observadas desde a coleta, cobertura de perfis), ranking de evolução desde a entrada e categorias do duelo antigo. Soma da House inteira só aparece com todos os perfis; faltando perfil, fica — com a cobertura ao lado.
 - Área em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período. em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período.
