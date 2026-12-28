@@ -1,0 +1,1397 @@
+name: "STAR PARK 7.7.1 — Analítica pública (arquivo único)"
+
+# Uma única execução sobre a 7.7.0. Pedido da Zilene em 27/12/2026:
+# ela prefere a Analítica atual mesmo (v4 arena à noite); só trocar o
+# lugar — tirar da parte de membros e colocar na parte pública — e
+# tirar Ranking, Duelo de perfil e Estatísticas antigos, porque a
+# Analítica concentra tudo (indicadores migrados antes de remover).
+# Precisão verificável: reconciliação entre telas/períodos nos testes.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.7.1 (Analítica pública) em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_ANALITICA_PUBLICA_7_7_1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-7-1-analitica-publica
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.7.1 (Analítica pública), testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_ANALITICA_PUBLICA_7_7_1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-7-1-analitica-publica-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.7.1 (Analítica pública) de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.7.0':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.7.0, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-7-1-analitica-publica.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index e1dbfeb..fe67b8a 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,8 +1,9 @@
+          -# STAR PARK 7.7.0
+          +# STAR PARK 7.7.1
+           
+          -## Analítica da House (7.7.0)
+          +## Analítica da House pública (7.7.1)
+           
+          -- Área nova para os membros, em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período.
+          +- A Analítica saiu da área de membros para a parte pública (menu A COMUNIDADE, sem login) e concentrou Ranking, Duelo de perfis e Estatísticas antigos, que foram removidos como áreas separadas; atalhos antigos caem na aba certa da Analítica. Os indicadores das áreas antigas entraram nela: totais da House (troféus, média, recorde, vitórias oficiais 3x3/Solo/Duo, nível médio de XP, Brawlers desbloqueados, partidas observadas desde a coleta, cobertura de perfis), ranking de evolução desde a entrada e categorias do duelo antigo. Soma da House inteira só aparece com todos os perfis; faltando perfil, fica — com a cobertura ao lado.
+          +- Área em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período. em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período.
+           - Bem precisa e sem gastar cota inutilmente: nenhuma consulta nova à API oficial e nenhuma escrita extra — calcula só dos dados que a sincronização já guarda, com resultado em cache de memória no servidor. Partida jogada por 2+ membros juntos conta uma vez no total do grupo; porcentagem sempre com numerador e denominador; período e tamanho da amostra escritos na tela. A API oficial só expõe batalhas recentes e o site guarda as últimas 100 por membro, então "tudo observado" é o que continua guardado, com aviso na tela. Sem telefone nem tag na resposta.
+           
+           ## Desatualizado de verdade e clubes oficiais (7.6.12)
+          diff --git a/lib/house-analytics.mjs b/lib/house-analytics.mjs
+          index 01f73a8..2e86ad2 100644
+          --- a/lib/house-analytics.mjs
+          +++ b/lib/house-analytics.mjs
+          @@ -1,4 +1,4 @@
+          -// 7.7.0 — Analítica da House: motor de cálculo puro, só leitura.
+          +// 7.7.1 — Analítica da House pública (concentra Ranking, Duelo e Estatísticas antigos): motor de cálculo puro, só leitura.
+           //
+           // Calcula somente com dados que a sincronização existente já guarda:
+           // - member.battleHistory: últimas 100 batalhas observadas por membro
+          @@ -314,6 +314,13 @@ export function buildHouseAnalytics(members, options = {}) {
+                 displayName: cleanName(member.displayName) || 'Membro',
+                 representedBrawlerName: cleanName(member.representedBrawlerName, 80) || null,
+                 currentTrophies: num(member.currentTrophies),
+          +      baselineTrophies: num(member.baselineTrophies),
+          +      evolutionSinceEntry: (num(member.currentTrophies) !== null && num(member.baselineTrophies) !== null)
+          +        ? num(member.currentTrophies) - num(member.baselineTrophies) : null,
+          +      highestTrophies: num(member.playerStats?.highestTrophies),
+          +      experienceLevel: num(member.playerStats?.experienceLevel),
+          +      officialVictories: ['victories3v3', 'victoriesSolo', 'victoriesDuo'].every((k) => num(member.playerStats?.[k]) !== null)
+          +        ? ['victories3v3', 'victoriesSolo', 'victoriesDuo'].reduce((s, k) => s + num(member.playerStats[k]), 0) : null,
+                 ...finishTally(tally),
+                 activeDays: new Set(rows.map((p) => p.day)).size,
+                 topMode: memberModes[0] || null,
+          @@ -342,6 +349,7 @@ export function buildHouseAnalytics(members, options = {}) {
+               mostPlayed: rankBy((r) => (r.battles > 0 ? r.battles : null)),
+               collection: rankBy((r) => r.collectionCount),
+               weekGain: rankBy((r) => r.weekNet, (r) => r.weekBattles > 0),
+          +    evolutionSinceEntry: rankBy((r) => r.evolutionSinceEntry),
+               winRateMinDecided: WIN_RATE_MIN_DECIDED,
+             };
+             // Marca base parcial nos rankings de evolução sem expor dado privado.
+          @@ -379,6 +387,10 @@ export function buildHouseAnalytics(members, options = {}) {
+                   category('topBrawler', 'Brawler mais usado (partidas)', a.topBrawler?.battles ?? null, b.topBrawler?.battles ?? null, 'number',
+                     [a.topBrawler?.name, b.topBrawler?.name].filter(Boolean).join(' × ') || null),
+                   category('collection', 'Coleção (Brawlers)', a.collectionCount, b.collectionCount),
+          +        category('evolutionSinceEntry', 'Evolução desde a entrada na House', a.evolutionSinceEntry, b.evolutionSinceEntry, 'signed'),
+          +        category('highest', 'Recorde de troféus do perfil', a.highestTrophies, b.highestTrophies),
+          +        category('officialVictories', 'Vitórias oficiais (3x3 + Solo + Duo)', a.officialVictories, b.officialVictories),
+          +        category('experience', 'Nível de experiência', a.experienceLevel, b.experienceLevel),
+                 ];
+                 duel = {
+                   a: { id: a.id, displayName: a.displayName, representedBrawlerName: a.representedBrawlerName, battles: a.battles },
+          @@ -391,6 +403,71 @@ export function buildHouseAnalytics(members, options = {}) {
+               }
+             }
+           
+          +
+          +  // 7.7.1 Totais da House: indicadores que viviam em Estatísticas.
+          +  // Regra de precisão: soma "da House inteira" só aparece com cobertura
+          +  // completa; faltando perfil, o valor é null (nunca zero falso) e a
+          +  // cobertura vai junto para a tela mostrar "x/y perfis".
+          +  const sumComplete = (values) => (active.length && values.length === active.length && values.every((v) => v !== null)
+          +    ? values.reduce((s, v) => s + v, 0) : null);
+          +  const trophyValues = active.map((m) => num(m.currentTrophies));
+          +  const validTrophies = trophyValues.filter((v) => v !== null);
+          +  const victorySum = (key) => sumComplete(active.map((m) => num(m.playerStats?.[key])));
+          +  const xpValues = active.map((m) => num(m.playerStats?.experienceLevel));
+          +  const brawlerCountValues = active.map((m) => num(m.playerStats?.brawlerCount));
+          +  const cumulative = { totalObserved: 0, wins: 0, losses: 0, draws: 0, membersWithUsage: 0 };
+          +  const cumulativeBrawlers = new Map(); const cumulativeModes = new Map();
+          +  for (const m of active) {
+          +    const usage = m.battleUsage;
+          +    if (!usage || typeof usage !== 'object') continue;
+          +    cumulative.membersWithUsage += 1;
+          +    cumulative.totalObserved += num(usage.totalObserved) || 0;
+          +    cumulative.wins += num(usage.wins) || 0;
+          +    cumulative.losses += num(usage.losses) || 0;
+          +    cumulative.draws += num(usage.draws) || 0;
+          +    for (const [name, count] of Object.entries(usage.brawlers || {})) {
+          +      const clean = cleanName(name, 80); if (clean) cumulativeBrawlers.set(clean, (cumulativeBrawlers.get(clean) || 0) + (num(count) || 0));
+          +    }
+          +    for (const [name, count] of Object.entries(usage.modes || {})) {
+          +      const clean = cleanName(name, 50); if (clean) cumulativeModes.set(clean, (cumulativeModes.get(clean) || 0) + (num(count) || 0));
+          +    }
+          +  }
+          +  const sortedCounts = (map, key) => [...map.entries()].map(([name, count]) => ({ name, [key]: count }))
+          +    .sort((a, b) => b[key] - a[key] || a.name.localeCompare(b.name, 'pt-BR'));
+          +  const trophyTotalsMap = new Map();
+          +  for (const m of active) for (const b of Array.isArray(m.brawlers) ? m.brawlers : []) {
+          +    const name = cleanName(b?.name, 80); const trophies = num(b?.trophies);
+          +    if (name && trophies !== null) trophyTotalsMap.set(name, (trophyTotalsMap.get(name) || 0) + trophies);
+          +  }
+          +  const completeBrawlerCoverage = active.length > 0 && brawlerCountValues.every((v) => v !== null);
+          +  const houseTotals = {
+          +    totalMembers: active.length,
+          +    totalTrophies: sumComplete(trophyValues),
+          +    validTrophyProfiles: validTrophies.length,
+          +    averageTrophies: validTrophies.length ? Math.round(validTrophies.reduce((s, v) => s + v, 0) / validTrophies.length) : null,
+          +    highestProfileTrophies: (active.length && validTrophies.length === active.length)
+          +      ? Math.max(...active.map((m) => num(m.playerStats?.highestTrophies) ?? num(m.currentTrophies))) : null,
+          +    officialVictories: {
+          +      total: sumComplete(active.map((m) => ['victories3v3', 'victoriesSolo', 'victoriesDuo'].every((k) => num(m.playerStats?.[k]) !== null)
+          +        ? ['victories3v3', 'victoriesSolo', 'victoriesDuo'].reduce((s, k) => s + num(m.playerStats[k]), 0) : null)),
+          +      victories3v3: victorySum('victories3v3'),
+          +      victoriesSolo: victorySum('victoriesSolo'),
+          +      victoriesDuo: victorySum('victoriesDuo'),
+          +      profilesComplete: active.filter((m) => ['victories3v3', 'victoriesSolo', 'victoriesDuo'].every((k) => num(m.playerStats?.[k]) !== null)).length,
+          +    },
+          +    averageExperienceLevel: (active.length && xpValues.every((v) => v !== null))
+          +      ? Math.round(xpValues.reduce((s, v) => s + v, 0) / active.length) : null,
+          +    totalBrawlersOwned: sumComplete(brawlerCountValues),
+          +    profileCoverage: active.filter((m) => m.playerStats && typeof m.playerStats === 'object').length,
+          +    cumulativeObserved: { ...cumulative, decided: cumulative.wins + cumulative.losses,
+          +      winRate: rate(cumulative.wins, cumulative.wins + cumulative.losses) },
+          +    mostUsedCumulative: sortedCounts(cumulativeBrawlers, 'count')[0] || null,
+          +    usageCumulative: sortedCounts(cumulativeBrawlers, 'count').slice(0, 10),
+          +    modesCumulative: sortedCounts(cumulativeModes, 'count').slice(0, 10),
+          +    trophyTotals: completeBrawlerCoverage ? sortedCounts(trophyTotalsMap, 'trophies').slice(0, 10) : [],
+          +    mostTrophyBrawler: completeBrawlerCoverage ? (sortedCounts(trophyTotalsMap, 'trophies')[0] || null) : null,
+          +  };
+          +
+             const partialMembers = active.filter((m) => m.apiSyncStatus && m.apiSyncStatus !== 'OK').length;
+             return {
+               period,
+          @@ -415,6 +492,7 @@ export function buildHouseAnalytics(members, options = {}) {
+               mapStrength: strongWeak(maps),
+               rhythm,
+               collection,
+          +    houseTotals,
+               daily,
+               rankings,
+               duel,
+          diff --git a/package.json b/package.json
+          index cd1773d..0d926a5 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.7.0",
+          +  "version": "7.7.1",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index 21bde69..5013c63 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -22,7 +22,7 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
+           function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
+           function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
+           window.starParkHasRole=userHasRole;
+          -const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS','member-analytics':'ANALÍTICA DA HOUSE'};
+          +const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',analytics:'ANALÍTICA DA HOUSE',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO'};
+           // 7.6.11: fusão de verdade — Gestão de membros + Candidaturas +
+           // Monitoramento numa lista só de pessoas, sem seções trocáveis.
+           // Os atalhos antigos caem na lista já filtrada do jeito certo.
+          @@ -37,11 +37,15 @@ function setPeopleFilter(filter,options={}){
+           }
+           document.addEventListener('click',e=>{const chip=e.target.closest('[data-people-filter]');if(chip)setPeopleFilter(chip.dataset.peopleFilter);});
+           function setPage(name){
+          + // 7.7.1: Ranking, Duelo de perfis e Estatísticas antigos vivem dentro da
+          + // Analítica pública; atalhos antigos caem na aba certa, sem duplicar área.
+          + const ANALYTICS_ALIASES={rankings:'rankings',statistics:'grupo',compare:'duelo','member-analytics':null};
+          + if(name in ANALYTICS_ALIASES){if(ANALYTICS_ALIASES[name])houseAnalyticsState.tab=ANALYTICS_ALIASES[name];name='analytics';}
+            if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name))name='brawlers';
+            if(PEOPLE_ALIASES[name]){setPeopleFilter(PEOPLE_ALIASES[name],{render:false});name='admin-people';}
+            const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
+            const isAdminPage=name.startsWith('admin-')&&name!=='admin-gate';
+          - if(isMemberPage&&!userHasRole('MEMBER')&&!(name==='member-analytics'&&userHasRole('ADMIN')))name='member-gate';
+          + if(isMemberPage&&!userHasRole('MEMBER'))name='member-gate';
+            if(isAdminPage&&!userHasRole('ADMIN'))name='admin-gate';
+            const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
+            $$('.page').forEach(p=>p.classList.toggle('active',p===page));
+          @@ -54,10 +58,10 @@ function setPage(name){
+            window.scrollTo({top:0,behavior:'smooth'});
+            if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();
+            if(name==='admin-master')loadMaster();
+          - if(name==='member-analytics')loadHouseAnalytics();
+          + if(name==='analytics')loadHouseAnalytics();
+           }
+           $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
+          -document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
+          +document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go){if(go.dataset.analyticsTab)houseAnalyticsState.tab=go.dataset.analyticsTab;setPage(go.dataset.go);}const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
+           $('#menuToggle').addEventListener('click',()=>{if(window.starParkToggleMenu)window.starParkToggleMenu();else{$('#sidebar').classList.add('open');$('#mobileScrim').classList.add('show');}});$('#mobileScrim').addEventListener('click',()=>{if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');}});
+           function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',MEMBER:'Membro'}[role]||'Visitante');}
+           function setIdentity(){
+          @@ -68,7 +72,7 @@ function setIdentity(){
+           }
+           function applyNavigation(){if(!auth.user)currentArea='public';else if(currentArea==='admin'&&!userHasRole('ADMIN'))currentArea=userHasRole('MEMBER')?'member':'public';else if(currentArea==='member'&&!userHasRole('MEMBER'))currentArea=userHasRole('ADMIN')?'admin':'public';if(!['public','member','admin'].includes(currentArea))currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';$$('.area-nav').forEach(n=>n.classList.toggle('active',n.id===`${currentArea}Nav`));window.dispatchEvent(new Event('starpark:auth-change'));}
+           function selectWorkspace(area){const keepMenu=$('#sidebar')?.classList.contains('open');if(area==='member'&&!userHasRole('MEMBER'))return setPage('member-gate');if(area==='admin'&&!userHasRole('ADMIN'))return setPage('admin-gate');if(!['public','member','admin'].includes(area))return;currentArea=area;applyNavigation();if(area==='public')setPage('home');else if(area==='member'){setPage('member-home');loadMemberPortal();}else{setPage('admin-home');loadAdminData();}if(keepMenu)window.starParkOpenMenu?.({keepScroll:true});}
+          -window.starParkSelectWorkspace=selectWorkspace;window.starParkCurrentArea=()=>currentArea;
+          +window.starParkSelectWorkspace=selectWorkspace;window.starParkSetPage=setPage;window.starParkCurrentArea=()=>currentArea;
+           async function loadSession(){try{const s=await api('/api/session');auth.user=s.user;auth.csrf=s.csrf;renderSupremeAndGhost(s);}catch{auth={user:null,csrf:null};renderSupremeAndGhost(null);}currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';setIdentity();applyNavigation();}
+           function openMySpace(){if(!auth.user){setPage('access');return;}selectWorkspace(userHasRole('MEMBER')?'member':userHasRole('ADMIN')?'admin':'public');}
+           $('#topAccessButton').addEventListener('click',openMySpace);
+          @@ -193,7 +197,7 @@ async function loadBrawlerCatalog(serverResult){
+              if(live.length<Math.max(100,serverItems.length-10))throw new Error('A fonte pública não confirmou uma lista completa; a lista local foi preservada.');
+              roster=normalizeRoster(live);
+              updateCatalogMeta({count:roster.length,source:'brawlapi-live',lastSuccessfulSync:new Date().toISOString(),apiConfigured:serverResult?.apiConfigured===true});
+          -   renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();renderHome();renderDirectory();renderRankings();renderStatistics();
+          +   renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();renderHome();renderDirectory();
+             }catch(error){
+              if(serverItems.length){roster=normalizeRoster(serverItems.map(item=>({...item,modelImageUrl:item.modelImageUrl||(item.id?`https://cdn.brawlify.com/brawlers/model/${item.id}.png`:null)})));updateCatalogMeta({...serverResult,source:serverResult?.source||'local-fallback',lastSyncError:error.message});}
+             }
+          @@ -212,7 +216,7 @@ async function loadPublic(){
+            if(results[3].status==='fulfilled')events=results[3].value.items||[];else events=[];
+            if(results[4].status==='fulfilled')announcements=results[4].value.items||[];else announcements=[];
+            if(results[5].status==='fulfilled')updateRecruitSettings(results[5].value);
+          - renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();
+          + renderHome();renderDirectory();renderEvents();renderAnnouncements();updateHeader();
+            starParkPublicDataReady=true;window.starPark7RefreshPublicData=loadPublic;window.dispatchEvent(new Event('starpark:public-data'));
+           }
+           function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',h.status!=='online');pill.querySelector('span').textContent=h.status==='online'?'Site no ar':h.status==='survival'?'Modo sobrevivência':'Manutenção';pill.title='Estado do site. Detalhes de cota e sincronização ficam no painel Cota e Gateway da administração.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='API indisponível';});}
+          @@ -413,140 +417,12 @@ function applyBrawlerCatalogFilters(){renderBrawlers();}
+           $('#publicCatalogRefresh').addEventListener('click',async()=>{const b=$('#publicCatalogRefresh');b.disabled=true;const old=b.textContent;b.textContent='ATUALIZANDO…';try{const server=await api('/api/brawlers').catch(()=>null);roster=[];await loadBrawlerCatalog(server);renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();toast(`Catálogo carregado: ${roster.length} personagens.`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=old;}});
+           function populateBrawlerSelects(){const opts=roster.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(b=>`<option value="${esc(b.key)}" ${b.status!=='AVAILABLE'?'disabled':''}>${esc(b.name)}${b.status==='RESERVED'?' — reservado':b.status==='UNAVAILABLE'?' — representado':''}</option>`).join('');['#recruitBrawler','#adminBrawlerSelect'].forEach(sel=>{const el=$(sel);if(el){const old=el.value;el.innerHTML='<option value="">Selecione um Brawler</option>'+opts;if(old)el.value=old;}});}
+           
+          -function normalizeRankingName(value){
+          - return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]/g,'');
+          -}
+           function findRosterBrawler(value){
+            const needle=normalizeRankingName(value);
+            if(!needle)return null;
+            return roster.find(item=>normalizeRankingName(item.name)===needle||normalizeRankingName(item.key)===needle)||null;
+           }
+           
+          -function renderRankings(){
+          - const query=($('#rankSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
+          - const pageSize=Math.max(20,Math.min(100,Number($('#rankPageSize')?.value)||20));
+          - let rows=[],title='',method='',kind='members';
+          - if(currentRank==='trophies'){
+          -  title='Ranking de troféus';
+          -  method='Todos os membros com perfil público aparecem. Quem ainda não tem sincronização permanece visível, sem receber zero artificial.';
+          -  rows=members.map(member=>({...member,score:member.currentTrophies!==null&&member.currentTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))?Number(member.currentTrophies):null}));
+          - }else if(currentRank==='evolution'){
+          -  title='Evolução desde a entrada';
+          -  method='Diferença entre os troféus atuais e o baseline capturado na entrada. Dados incompletos ficam identificados como pendentes.';
+          -  rows=members.map(member=>{
+          -   const valid=member.currentTrophies!==null&&member.currentTrophies!==undefined&&member.baselineTrophies!==null&&member.baselineTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))&&Number.isFinite(Number(member.baselineTrophies));
+          -   return {...member,score:valid?Number(member.currentTrophies)-Number(member.baselineTrophies):null};
+          -  });
+          - }else{
+          -  kind='brawlers';
+          -  title='Brawlers mais utilizados';
+          -  method='Contagem de participações encontradas nos Battle Logs coletados pela STAR PARK. Não representa o histórico vitalício de partidas.';
+          -  rows=(summary.usage||[]).map(item=>({...item,score:Number(item.count)||0}));
+          - }
+          -
+          - const searchable=item=>kind==='brawlers'?String(item.name||''):`${item.displayName||''} ${item.gameNickname||''} ${item.representedBrawlerName||''}`;
+          - rows=rows.filter(item=>!query||searchable(item).toLocaleLowerCase('pt-BR').includes(query));
+          - rows.sort((a,b)=>{
+          -  if(a.score===null&&b.score===null)return String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
+          -  if(a.score===null)return 1;
+          -  if(b.score===null)return -1;
+          -  return b.score-a.score||String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
+          - });
+          -
+          - $('#rankTitle').textContent=title;
+          - $('#rankMethod').textContent=method;
+          - $('#rankKicker').textContent=currentRank==='usage'?'PARTIDAS OBSERVADAS':currentRank==='evolution'?'PROGRESSO INDIVIDUAL':'PONTUAÇÃO ATUAL';
+          - $('#rankCount').textContent=fmt(rows.length);
+          - $('#rankPopulation').textContent=kind==='members'?`${fmt(members.length)} membros com perfil público`:`${fmt(rows.length)} Brawlers observados`;
+          -
+          - const hasScore=item=>item.score!==null&&item.score!==undefined&&Number.isFinite(Number(item.score));
+          - const ranked=rows.filter(hasScore);
+          - const pending=rows.filter(item=>!hasScore(item));
+          - const podium=ranked.slice(0,3);
+          - const rest=[...ranked.slice(3),...pending];
+          - const pageCount=Math.max(1,Math.ceil(rest.length/pageSize));
+          - rankingPage=Math.max(0,Math.min(rankingPage,pageCount-1));
+          - const pageRows=rest.slice(rankingPage*pageSize,(rankingPage+1)*pageSize);
+          -
+          - const artFor=item=>{
+          -  const b=findRosterBrawler(kind==='brawlers'?item.name:item.representedBrawlerName);
+          -  return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class="sp-rank-no-image unavailable">${kind==='brawlers'||item.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`;
+          - };
+          - const scoreFor=item=>{
+          -  if(!hasScore(item))return currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas';
+          -  if(currentRank==='usage')return `${fmt(item.score)} partidas`;
+          -  if(currentRank==='evolution')return `${item.score>=0?'+':''}${fmt(item.score)} troféus`;
+          -  return `${fmt(item.score)} troféus`;
+          - };
+          - const displayName=item=>item.displayName||item.name||'Sem nome';
+          - const detailName=item=>kind==='brawlers'?'Brawler observado':item.gameNickname||'Membro STAR PARK';
+          -
+          - if(!rows.length){
+          -  $('#rankingContent').innerHTML='<div class="rank-empty"><b>Nenhum resultado encontrado.</b><p>Altere a busca ou aguarde novos dados da comunidade.</p></div>';
+          -  $('#rankPagination').innerHTML='';
+          -  return;
+          - }
+          -
+          - const maxScore=Math.max(1,...ranked.map(item=>Math.abs(Number(item.score)||0)));
+          - const barFor=item=>hasScore(item)?`<span class="sp-rank-bar" aria-hidden="true"><i style="width:${Math.max(4,Math.min(100,Math.abs(Number(item.score))/maxScore*100))}%"></i></span>`:'';
+          - const profileAttr=item=>kind==='members'&&item.id?` data-player-profile="${esc(item.id)}" tabindex="0" role="button" aria-label="Abrir perfil de ${esc(displayName(item))}"`:'';
+          - const podiumHtml=podium.length?`<section class="sp-rank-featured">
+          -   <div class="sp-rank-featured-head"><b>PÓDIO DA ARENA</b><span>TOP 3 · ARENA REPLAY</span></div>
+          -   <div class="sp-rank-featured-grid">${podium.map((item,index)=>{
+          -    const place=index+1;
+          -    return `<article class="sp-rank-top-card" data-place="${place}"${profileAttr(item)}>
+          -     <span class="sp-rank-top-label">${place===1?'CAMPEÃO DA ARENA':place+'º LUGAR'}</span>
+          -     <span class="sp-rank-top-number">#${String(place).padStart(2,'0')}</span>
+          -     <span class="sp-rank-top-art">${artFor(item)}</span>
+          -     <span class="sp-rank-top-copy"><b>${esc(displayName(item))}</b><small>${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</small></span>
+          -     <strong class="sp-rank-top-score">${scoreFor(item)}</strong>
+          -     ${barFor(item)}
+          -    </article>`;
+          -   }).join('')}</div>
+          -  </section>`:'';
+          -
+          - const standingsHtml=pageRows.length?`<section class="sp-rank-standings">
+          -   <div class="sp-rank-standings-head"><div><b>CLASSIFICAÇÃO</b><small>${fmt(rows.length)} resultados nesta consulta</small></div><span>${kind==='brawlers'?'BRAWLERS':'MEMBROS'}</span></div>
+          -   <div class="sp-rank-standings-list">${pageRows.map(item=>{
+          -    const position=hasScore(item)?ranked.indexOf(item)+1:null;
+          -    return `<article class="sp-rank-row"${profileAttr(item)}>
+          -     <span class="sp-rank-row-position">${position?'#'+String(position).padStart(2,'0'):'—'}</span>
+          -     <span class="sp-rank-row-art">${artFor(item)}</span>
+          -     <span class="sp-rank-row-person"><b>${esc(displayName(item))}</b><small>${esc(detailName(item))}</small>${barFor(item)}</span>
+          -     <strong class="sp-rank-row-score ${hasScore(item)?'':'is-pending'}">${scoreFor(item)}</strong>
+          -    </article>`;
+          -   }).join('')}</div>
+          -  </section>`:'';
+          -
+          - const pendingNote=pending.length?`<p class="rank-pending-note">${fmt(pending.length)} membro(s) continuam na lista, mas ainda não têm dados suficientes para receber uma posição numérica.</p>`:'';
+          - $('#rankingContent').innerHTML=podiumHtml+standingsHtml+pendingNote;
+          - $('#rankPagination').innerHTML=rest.length?`<span>Exibindo ${fmt(Math.min(rest.length,rankingPage*pageSize+1))}–${fmt(Math.min(rest.length,(rankingPage+1)*pageSize))} de ${fmt(rest.length)} fora do Top 3</span><div><button type="button" data-rank-page="${Math.max(0,rankingPage-1)}" ${rankingPage===0?'disabled':''}>ANTERIOR</button><b>PÁGINA ${rankingPage+1} / ${pageCount}</b><button type="button" data-rank-page="${Math.min(pageCount-1,rankingPage+1)}" ${rankingPage>=pageCount-1?'disabled':''}>PRÓXIMA</button></div>`:'';
+          -}
+          -
+          -
+          -$$('.rank-tab').forEach(b=>b.addEventListener('click',()=>{$$('.rank-tab').forEach(x=>x.classList.toggle('active',x===b));currentRank=b.dataset.rank;rankingPage=0;$('#rankSearch').value='';renderRankings();}));
+          -$('#rankSearch').addEventListener('input',()=>{rankingPage=0;renderRankings();});
+          -$('#rankPageSize').addEventListener('change',()=>{rankingPage=0;renderRankings();});
+          -$('#rankPagination').addEventListener('click',event=>{const button=event.target.closest('[data-rank-page]');if(!button||button.disabled)return;rankingPage=Number(button.dataset.rankPage)||0;renderRankings();});
+          -function renderBars(selector,rows,key){
+          - const el=$(selector);
+          - if(!el)return;
+          - if(!rows?.length){
+          -  el.innerHTML='<div class="empty-box small-empty"><b>Sem dados agregados ainda.</b><p>Os gráficos aparecem quando houver perfis sincronizados.</p></div>';
+          -  return;
+          - }
+          - const top=rows.slice(0,7);
+          - const max=Math.max(...top.map(x=>x[key]||0),1);
+          - const showBrawlerArt=selector==='#usageChart'||selector==='#trophyBrawlerChart';const isModeChart=selector==='#modeChart';
+          - el.innerHTML=top.map(item=>{
+          -  const value=Number(item[key])||0;
+          -  const brawler=showBrawlerArt?findRosterBrawler(item.name):null;
+          -  const portrait=isModeChart?'<span class="bar-mode-mark" aria-hidden="true">★</span>':brawler?`<span class="bar-brawler-art">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:'<span class="bar-brawler-art is-empty" aria-hidden="true"></span>';
+          -  return `<div class="bar-row"><span class="bar-label">${portrait}<span class="bar-label-name">${esc(isModeChart?modeLabel(item.name):cleanDisplayName(item.name))}</span></span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(value/max)*100)}%"></div></div><strong>${fmt(value)}</strong></div>`;
+          - }).join('');
+          -}
+          -
+          -function renderStatistics(){const battle=summary.battleStats||{};const active=Number(summary.activeMembers)||0;const covered=Number(summary.profileStatsCoverage)||0;const winsCovered=Number(summary.officialVictoryProfiles)||0;$('#analyticsCoverageNote').textContent=`Perfis com dados oficiais: ${covered}/${active}. Contadores de vitórias completos: ${winsCovered}/${active}. Dados que ainda não chegaram da API são exibidos como indisponíveis, não como zero.`;$('#analyticsTotal').textContent=summary.totalTrophies==null?'—':fmt(summary.totalTrophies);$('#analyticsUsed').textContent=summary.mostUsedBrawler?.name||'—';$('#analyticsUsedDetail').textContent=summary.mostUsedBrawler?`${fmt(summary.mostUsedBrawler.count)} partidas observadas`:'Nenhuma partida capturada';$('#analyticsTrophyBrawler').textContent=summary.mostTrophyBrawler?.name||'—';$('#analyticsWins').textContent=fmt(summary.totalOfficialVictories);$('#analytics3v3').textContent=fmt(summary.total3v3Victories);$('#analyticsSoloDuo').textContent=`${fmt(summary.totalSoloVictories)} / ${fmt(summary.totalDuoVictories)}`;$('#analyticsAverage').textContent=fmt(summary.averageTrophies);$('#analyticsBrawlers').textContent=fmt(summary.totalBrawlersOwned);$('#analyticsBattles').textContent=fmt(battle.totalObserved??0);$('#analyticsHighest').textContent=fmt(summary.highestProfileTrophies);$('#analyticsXpLevel').textContent=fmt(summary.averageExperienceLevel);$('#analyticsObservedWins').textContent=fmt(battle.wins);$('#analyticsObservedLosses').textContent=fmt(battle.losses);$('#analyticsObservedDraws').textContent=fmt(battle.draws);$('#analyticsProfileCoverage').textContent=`${covered}/${active}`;renderBars('#trophyBrawlerChart',summary.trophyTotals||[],'trophies');renderBars('#usageChart',summary.usage||[],'count');renderBars('#modeChart',battle.modes||[],'count');}
+           function eventMarkup(e){return `<article class="event-card"><div class="event-date"><strong>${esc(String(e.date||'').slice(8,10)||'—')}</strong><small>${esc(dateLabel(e.date).split(' ')[1]||'')}</small></div><div class="event-main"><b>${esc(e.title)}</b><small>${esc(e.type||'Evento')} · ${esc(e.time||'Horário a definir')}</small><p>${esc(e.description||'Sem descrição adicional.')}</p><span class="event-status">${e.limit?`${e.registrations?.length||0}/${e.limit} participantes`:'Inscrições abertas'}</span></div></article>`;}
+           function renderEvents(){$('#publicEventList').innerHTML=events.length?events.map(eventMarkup).join(''):'<div class="empty-box"><span>◷</span><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div>';}
+           function newsMarkup(a){return `<article class="news-card"><span class="news-icon">${a.category==='Notícia'?'✦':'▤'}</span><div class="news-main"><b>${esc(a.title)}</b><small>${esc(a.category||'Comunicado')} · ${dateTime(a.createdAt)} ${a.author?`· ${esc(a.author)}`:''}</small><p>${esc(a.content)}</p></div>${a.pinned?'<span class="news-pin">FIXADO</span>':''}</article>`;}
+          @@ -2188,7 +2064,7 @@ async function refreshLiveData(){
+             if(summaryResult.status==='fulfilled')summary=summaryResult.value;
+             if(membersResult.status==='fulfilled')members=membersResult.value.items||[];
+             if(summaryResult.status==='fulfilled'||membersResult.status==='fulfilled'){
+          -   renderHome();renderDirectory();renderRankings();renderStatistics();updateHeader();
+          +   renderHome();renderDirectory();updateHeader();
+              if(userHasRole('MEMBER')&&currentPage.startsWith('member-'))await loadMemberPortal();
+              if(auth.user&&currentPage==='admin-api')renderApiStatus();
+              if(auth.user&&currentPage==='admin-clubs')await loadClubData(true);
+          @@ -2198,7 +2074,7 @@ async function refreshLiveData(){
+           }
+           setInterval(()=>refreshLiveData(),300_000);
+           document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLiveData();});
+          -async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(auth.user?.mustChangePassword)await showMustChangePassword();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();setPage(location.hash==='#brawlers'?'brawlers':'home');await loadPublic();}updateRecruitFormState();}
+          +async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(auth.user?.mustChangePassword)await showMustChangePassword();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();const hashPage=location.hash.replace('#','');setPage(['brawlers','analytics','rankings','statistics','compare','member-analytics'].includes(hashPage)?hashPage:'home');await loadPublic();}updateRecruitFormState();}
+           
+           // Sinal de atividade humana: no máximo uma chamada por minuto, sem escritas/leituras no Firestore.
+           let lastActivityReportAt=0;
+          @@ -2305,13 +2181,14 @@ function renderSupremeAndGhost(session){
+             }
+           }
+           
+          -// 7.7.0 — Analítica da House. Só leitura: busca o resultado
+          +// 7.7.1 — Analítica da House pública. Só leitura: busca o resultado
+           // pronto do servidor, calculado dos dados que a sincronização já guarda.
+           let houseAnalyticsState = { period: '7', data: null, ranking: 'trophies', duelA: '', duelB: '', tab: 'grupo' };
+           const HA_RANKINGS = {
+             trophies: { label: 'Mais troféus', format: (v) => fmt(v) },
+             evolution7: { label: 'Evolução em 7 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+             evolution30: { label: 'Evolução em 30 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+          +  evolutionSinceEntry: { label: 'Evolução desde a entrada', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+             winRate: { label: 'Melhor taxa de vitória', format: (v, e) => `${String(v).replace('.', ',')}% (${e.wins} de ${e.decided})` },
+             mostPlayed: { label: 'Quem mais jogou no período', format: (v) => `${fmt(v)} partidas` },
+             collection: { label: 'Maior coleção', format: (v) => `${fmt(v)} Brawlers` },
+          @@ -2330,7 +2207,7 @@ async function loadHouseAnalytics() {
+             const query = new URLSearchParams({ period });
+             if (duelA && duelB && duelA !== duelB) { query.set('a', duelA); query.set('b', duelB); }
+             try {
+          -    houseAnalyticsState.data = await api(`/api/member/analytics?${query.toString()}`);
+          +    houseAnalyticsState.data = await api(`/api/public/analytics?${query.toString()}`);
+               renderHouseAnalytics();
+             } catch (error) {
+               box.innerHTML = `<div class="empty-box"><b>Não deu para carregar a Analítica da House.</b><p>${esc(error.message)}</p></div>`;
+          @@ -2569,6 +2446,25 @@ function renderHouseAnalytics() {
+                   </div>
+                 </div>
+               </div>
+          +    <div class="ha-block">
+          +      <h4>Totais da House</h4>
+          +      ${data.houseTotals ? `<div class="ha-stat-strip">
+          +        <div><b>${fmt(data.houseTotals.totalTrophies)}</b><small>troféus totais${data.houseTotals.totalTrophies == null ? ` (${fmt(data.houseTotals.validTrophyProfiles)}/${fmt(data.houseTotals.totalMembers)} perfis)` : ''}</small></div>
+          +        <div><b>${fmt(data.houseTotals.averageTrophies)}</b><small>média por perfil</small></div>
+          +        <div><b>${fmt(data.houseTotals.highestProfileTrophies)}</b><small>maior recorde</small></div>
+          +      </div>
+          +      <div class="ha-stat-strip">
+          +        <div><b>${fmt(data.houseTotals.officialVictories.total)}</b><small>vitórias oficiais${data.houseTotals.officialVictories.total == null ? ` (${fmt(data.houseTotals.officialVictories.profilesComplete)}/${fmt(data.houseTotals.totalMembers)} perfis)` : ''}</small></div>
+          +        <div><b>${fmt(data.houseTotals.officialVictories.victories3v3)} · ${fmt(data.houseTotals.officialVictories.victoriesSolo)} · ${fmt(data.houseTotals.officialVictories.victoriesDuo)}</b><small>3x3 · Solo · Duo</small></div>
+          +        <div><b>${fmt(data.houseTotals.averageExperienceLevel)}</b><small>nível médio de XP</small></div>
+          +      </div>
+          +      <div class="ha-stat-strip">
+          +        <div><b>${fmt(data.houseTotals.totalBrawlersOwned)}</b><small>Brawlers desbloqueados (soma)</small></div>
+          +        <div><b>${fmt(data.houseTotals.cumulativeObserved.totalObserved)}</b><small>partidas observadas desde a coleta (${fmt(data.houseTotals.cumulativeObserved.wins)}V × ${fmt(data.houseTotals.cumulativeObserved.losses)}D × ${fmt(data.houseTotals.cumulativeObserved.draws)}E)</small></div>
+          +        <div><b>${fmt(data.houseTotals.profileCoverage)}/${fmt(data.houseTotals.totalMembers)}</b><small>perfis com dados</small></div>
+          +      </div>
+          +      <p class="ha-note">Brawler mais usado desde a coleta: <b>${data.houseTotals.mostUsedCumulative ? esc(data.houseTotals.mostUsedCumulative.name) + ' (' + fmt(data.houseTotals.mostUsedCumulative.count) + ')' : '—'}</b> · maior soma de troféus por Brawler: <b>${data.houseTotals.mostTrophyBrawler ? esc(data.houseTotals.mostTrophyBrawler.name) + ' (' + fmt(data.houseTotals.mostTrophyBrawler.trophies) + ')' : '—'}</b>. Soma da House inteira só aparece com todos os perfis; faltando perfil, fica — com a cobertura ao lado, nunca zero inventado.</p>` : ''}
+          +    </div>
+               <div class="ha-block">
+                 <h4>Saldo acumulado</h4>
+                 ${haAreaChart(data.daily.days)}
+          diff --git a/public/index.html b/public/index.html
+          index 21afab5..7836a30 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.7.0">
+          -  <link rel="stylesheet" href="styles.css?v=7.7.0"><link rel="stylesheet" href="starpark-next.css?v=7.7.0">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.7.0">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.7.0">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.7.1">
+          +  <link rel="stylesheet" href="styles.css?v=7.7.1"><link rel="stylesheet" href="starpark-next.css?v=7.7.1">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.7.1">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.7.1">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -21,8 +21,7 @@
+                 <button class="nav-item active" data-page="home"><span class="nav-icon" aria-hidden="true"></span>Início</button>
+                 <button class="nav-item" data-page="directory"><span class="nav-icon" aria-hidden="true"></span>Jogadores</button>
+                 <button class="nav-item" data-page="brawlers"><span class="nav-icon" aria-hidden="true"></span>Brawlers <em id="navBrawlerCount">—</em></button>
+          -      <button class="nav-item" data-page="rankings"><span class="nav-icon" aria-hidden="true"></span>Rankings</button>
+          -      <button class="nav-item" data-page="statistics"><span class="nav-icon" aria-hidden="true"></span>Estatísticas</button>
+          +      <button class="nav-item" data-page="analytics"><span class="nav-icon" aria-hidden="true"></span>Analítica da House</button>
+                 <div class="nav-label">ACONTECE NA HOUSE</div>
+                 <button class="nav-item" data-page="events"><span class="nav-icon" aria-hidden="true"></span>Eventos</button>
+                 <button class="nav-item" data-page="announcements"><span class="nav-icon" aria-hidden="true"></span>Comunicados</button>
+          @@ -33,7 +32,6 @@
+                 <button class="nav-item active" data-page="member-home"><span class="nav-icon" aria-hidden="true"></span>Meu painel</button>
+                 <button class="nav-item" data-page="member-profile"><span class="nav-icon" aria-hidden="true"></span>Meu perfil</button>
+                 <button class="nav-item" data-page="member-trophies"><span class="nav-icon" aria-hidden="true"></span>Troféus & evolução</button>
+          -      <button class="nav-item" data-page="member-analytics"><span class="nav-icon" aria-hidden="true"></span>Analítica da House</button>
+                 <button class="nav-item" data-page="member-events"><span class="nav-icon" aria-hidden="true"></span>Meus eventos</button>
+                 <button class="nav-item" data-page="member-news"><span class="nav-icon" aria-hidden="true"></span>Mural interno</button>
+                 <button class="nav-item" data-page="member-privacy"><span class="nav-icon" aria-hidden="true"></span>Privacidade</button>
+          @@ -71,7 +69,7 @@
+                   </div>
+                   <div class="section-heading"><div><span class="kicker">PAINEL DA COMUNIDADE</span><h2>O parque está <em>em movimento.</em></h2><p>Estatísticas calculadas a partir dos membros ativos cadastrados na House.</p></div><div class="updated-note" id="updatedAt"><i></i> Aguardando dados</div></div>
+                   <div class="metric-grid"><article class="metric-card metric-blue"><div class="metric-top"><span>MEMBROS ATIVOS</span><b>♟</b></div><strong id="statMembers">0</strong><small>Jogadores na House <i>01</i></small></article><article class="metric-card metric-gold"><div class="metric-top"><span>TROFÉUS DA HOUSE</span><b>🏆</b></div><strong id="statTrophies">—</strong><small>Soma dos troféus atuais <i>02</i></small></article><article class="metric-card metric-purple"><div class="metric-top"><span>BRAWLERS REPRESENTADOS</span><b>✦</b></div><strong id="statRepresented">0/—</strong><small>Representantes ativos <i>03</i></small></article><article class="metric-card metric-coral"><div class="metric-top"><span>MAIS JOGADO</span><b>⚡</b></div><strong class="word-stat" id="statMostUsed">—</strong><small>Batalhas recentes consultadas <i>04</i></small></article></div>
+          -        <div class="two-col"><article class="game-panel"><div class="panel-head"><div><span class="kicker">HALL DA FAMA</span><h3>Top jogadores</h3></div><button class="plain-link" data-go="rankings">VER RANKING ↗</button></div><div id="homeTopPlayers" class="empty-box"><span>♛</span><b>O pódio está esperando por vocês.</b><p>Quando os primeiros membros forem cadastrados, o ranking aparece aqui.</p></div></article><article class="game-panel brawler-summary"><div class="panel-head"><div><span class="kicker">ENCICLOPÉDIA DA ARENA</span><h3>Universo Brawler</h3></div><span class="count-bubble" id="brawlerTotal">—</span></div><div class="brawler-summary-content"><div class="donut" id="brawlerDonut"><strong id="representedPercent">0%</strong><small>representados</small></div><div class="summary-legend"><b id="availableCount">— disponíveis</b><span id="reservedCount">— reservados</span><span id="activeBrawlerCount">— representados</span></div></div><button class="btn btn-navy btn-block" data-go="brawlers">EXPLORAR TODOS OS BRAWLERS <b>↗</b></button></article></div>
+          +        <div class="two-col"><article class="game-panel"><div class="panel-head"><div><span class="kicker">HALL DA FAMA</span><h3>Top jogadores</h3></div><button class="plain-link" data-go="analytics" data-analytics-tab="rankings">VER RANKING ↗</button></div><div id="homeTopPlayers" class="empty-box"><span>♛</span><b>O pódio está esperando por vocês.</b><p>Quando os primeiros membros forem cadastrados, o ranking aparece aqui.</p></div></article><article class="game-panel brawler-summary"><div class="panel-head"><div><span class="kicker">ENCICLOPÉDIA DA ARENA</span><h3>Universo Brawler</h3></div><span class="count-bubble" id="brawlerTotal">—</span></div><div class="brawler-summary-content"><div class="donut" id="brawlerDonut"><strong id="representedPercent">0%</strong><small>representados</small></div><div class="summary-legend"><b id="availableCount">— disponíveis</b><span id="reservedCount">— reservados</span><span id="activeBrawlerCount">— representados</span></div></div><button class="btn btn-navy btn-block" data-go="brawlers">EXPLORAR TODOS OS BRAWLERS <b>↗</b></button></article></div>
+                   <div class="two-col lower-panels"><article class="game-panel"><div class="panel-head"><div><span class="kicker">MURAL DA HOUSE</span><h3>Últimos comunicados</h3></div><button class="plain-link" data-go="announcements">VER MURAL ↗</button></div><div id="homeNews" class="empty-box small-empty"><span>▤</span><b>Nenhum comunicado publicado.</b><p>Os avisos oficiais da House aparecerão aqui.</p></div></article><article class="game-panel"><div class="panel-head"><div><span class="kicker">AGENDA DA ARENA</span><h3>Próximos eventos</h3></div><button class="plain-link" data-go="events">VER AGENDA ↗</button></div><div id="homeEvents" class="empty-box small-empty"><span>◷</span><b>A agenda está livre.</b><p>Os próximos desafios aparecerão aqui.</p></div></article></div>
+                   <div class="join-strip"><div class="join-emblem">★</div><div><b>Seu lugar pode estar aqui.</b><p>Conheça o processo seletivo e escolha seu Brawler representante.</p></div><button class="btn btn-yellow" data-go="recruit">QUERO ENTRAR <b>↗</b></button></div>
+                 </section>
+          @@ -81,12 +79,8 @@
+           
+                 <!-- PUBLIC: BRAWLERS -->
+                 <section class="page" id="page-brawlers"><div class="page-intro"><div><span class="kicker">CATÁLOGO E MAPA DA ARENA</span><h1>Todos os <em>Brawlers.</em></h1><p>Catálogo completo e mapa de representação em um só lugar: quem já representa cada Brawler, quem está reservado e quais vagas continuam abertas na House.</p></div><div class="round-stamp stamp-gold"><b id="catalogCount">—</b><small>NO<br>CATÁLOGO</small></div></div><section class="brawler-vacancy-wall" id="brawlerVacancyWall" aria-label="Mural de vagas e representação"></section><div class="catalog-status"><span class="catalog-orb">✦</span><div><b id="catalogSource">Carregando catálogo de Brawlers…</b><small id="catalogSynced">Retratos e modelos dos personagens são carregados do catálogo público de assets do jogo.</small></div><button class="btn btn-navy" id="publicCatalogRefresh">ATUALIZAR ↻</button></div><div class="catalog-filterbar"><label class="search-control catalog-search"><span>⌕</span><input id="brawlerSearch" type="search" placeholder="Buscar personagem pelo nome…" aria-label="Buscar Brawler"></label><div class="catalog-selects"><select id="brawlerRarityFilter" aria-label="Filtrar por raridade"><option value="all">Todas as raridades</option></select><select id="brawlerClassFilter" aria-label="Filtrar por classe"><option value="all">Todas as classes</option></select><select id="brawlerStateFilter" aria-label="Filtrar por disponibilidade"><option value="all">Todas as situações</option><option value="AVAILABLE">Disponíveis</option><option value="RESERVED">Reservados</option><option value="UNAVAILABLE">Representados</option></select><select id="brawlerSort" aria-label="Ordenar Brawlers"><option value="id">Ordem do jogo</option><option value="name">Ordem alfabética</option></select></div></div><div class="catalog-countline"><span id="catalogShown">Carregando personagens…</span><span><i class="legend-dot available-dot"></i> Disponível <i class="legend-dot reserved-dot"></i> Reservado <i class="legend-dot taken-dot"></i> Representado</span></div><div id="brawlerGrid" class="brawler-grid" aria-live="polite"><div class="catalog-loading"><span class="loading-star">★</span><b>Preparando a coleção…</b><small>Buscando personagens e retratos.</small></div></div><div class="catalog-disclaimer">Personagens e artes pertencem aos respectivos titulares. STAR PARK é uma comunidade independente, sem vínculo oficial com a Supercell.</div></section>
+          -
+          -      <!-- PUBLIC: RANKINGS -->
+          -      <section class="page" id="page-rankings"><div class="page-intro"><div><span class="kicker">PLACAR OFICIAL</span><h1>Ranking da <em>comunidade.</em></h1><p>Posições calculadas com os dados registrados pela STAR PARK. Sem pontuação inventada.</p></div><div class="round-stamp stamp-gold"><b>TOP</b><small>STAR<br>PARK</small></div></div><div class="rank-hub"><div class="rank-stage-head"><div class="rank-stage-copy"><span class="kicker" id="rankKicker">PONTUAÇÃO ATUAL</span><h2 id="rankTitle">Ranking de troféus</h2><p id="rankMethod">Todos os membros com perfil público são listados. Quem ainda não tem dados suficientes aparece como pendente, nunca com pontuação inventada.</p></div><div class="rank-stage-count"><strong id="rankCount">0</strong><span>ENTRADAS</span><small id="rankPopulation">Membros e Brawlers</small></div></div><div class="rank-controls"><label class="rank-search"><span aria-hidden="true">⌕</span><input id="rankSearch" type="search" placeholder="Buscar membro ou Brawler..." autocomplete="off" aria-label="Buscar no ranking"></label><label class="rank-page-size"><span>POR PÁGINA</span><select id="rankPageSize" aria-label="Quantidade por página"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label></div><div class="rank-tabs"><button class="rank-tab active" data-rank="trophies">Troféus</button><button class="rank-tab" data-rank="evolution">Evolução</button><button class="rank-tab" data-rank="usage">Brawlers mais usados</button></div><div id="rankingContent" class="rank-content" aria-live="polite"><div class="empty-box"><b>O ranking começa com os membros.</b><p>Cadastre os jogadores para formar o primeiro pódio.</p></div></div><div id="rankPagination" class="rank-pagination" aria-live="polite"></div></div></section>
+          -
+          -      <!-- PUBLIC: STATISTICS -->
+          -      <section class="page" id="page-statistics"><div class="page-intro"><div><span class="kicker">INTELIGÊNCIA DA HOUSE</span><h1>Números que contam <em>histórias.</em></h1><p>Indicadores somados dos membros ativos, usando dados de perfil e batalhas que a API oficial disponibiliza.</p></div><div class="round-stamp stamp-purple"><b>DATA</b><small>HUB<br>SP</small></div></div><div class="stats-explainer"><b>Como os indicadores são calculados?</b><p>Troféus, recordes, níveis, vitórias e coleção de Brawlers vêm dos perfis oficiais. Uso de Brawlers, modos e resultados observados vêm das batalhas que o Star Park conseguiu registrar. A Supercell não oferece um histórico vitalício completo de partidas pela API pública e informa que uma nova batalha pode levar até 30 minutos para aparecer no Battle Log; por isso, essas métricas são identificadas como partidas observadas desde a ativação da coleta e não são instantâneas.</p></div><div class="metric-grid three-metrics"><article class="metric-card metric-gold"><div class="metric-top"><span>TROFÉUS TOTAIS</span><b>🏆</b></div><strong id="analyticsTotal">—</strong><small>Soma dos membros ativos</small></article><article class="metric-card metric-purple"><div class="metric-top"><span>BRAWLER MAIS USADO</span><b>⚡</b></div><strong class="word-stat" id="analyticsUsed">—</strong><small id="analyticsUsedDetail">Partidas observadas</small></article><article class="metric-card metric-blue"><div class="metric-top"><span>MAIOR SOMA DE TROFÉUS</span><b>✦</b></div><strong class="word-stat" id="analyticsTrophyBrawler">—</strong><small>Troféus por Brawler nos perfis ativos</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>VITÓRIAS OFICIAIS</span><b>🏅</b></div><strong id="analyticsWins">—</strong><small>3x3 + Solo + Duo</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS 3X3</span><b>⚔</b></div><strong id="analytics3v3">—</strong><small>Contador do perfil oficial</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS SOLO / DUO</span><b>◈</b></div><strong id="analyticsSoloDuo">—</strong><small>Contadores dos perfis oficiais</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>MÉDIA DE TROFÉUS</span><b>📈</b></div><strong id="analyticsAverage">—</strong><small>Por perfil sincronizado</small></article><article class="metric-card"><div class="metric-top"><span>BRAWLERS DESBLOQUEADOS</span><b>♟</b></div><strong id="analyticsBrawlers">—</strong><small>Soma das coleções dos membros</small></article><article class="metric-card"><div class="metric-top"><span>PARTIDAS OBSERVADAS</span><b>🎮</b></div><strong id="analyticsBattles">—</strong><small>Histórico próprio, sem duplicatas</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>MAIOR RECORDE NO ROSTER</span><b>🏆</b></div><strong id="analyticsHighest">—</strong><small>Maior marca pessoal dos membros</small></article><article class="metric-card"><div class="metric-top"><span>NÍVEL MÉDIO DE EXPERIÊNCIA</span><b>★</b></div><strong id="analyticsXpLevel">—</strong><small>Perfis com dados completos</small></article><article class="metric-card"><div class="metric-top"><span>VITÓRIAS OBSERVADAS</span><b>⚔</b></div><strong id="analyticsObservedWins">—</strong><small>Nas partidas registradas pelo Star Park</small></article></div><div class="metric-grid three-metrics"><article class="metric-card"><div class="metric-top"><span>DERROTAS OBSERVADAS</span><b>◇</b></div><strong id="analyticsObservedLosses">—</strong><small>Battle Logs capturados</small></article><article class="metric-card"><div class="metric-top"><span>EMPATES OBSERVADOS</span><b>＝</b></div><strong id="analyticsObservedDraws">—</strong><small>Battle Logs capturados</small></article><article class="metric-card"><div class="metric-top"><span>PERFIS COM DADOS</span><b>◉</b></div><strong id="analyticsProfileCoverage">—</strong><small>Perfis com consulta oficial armazenada</small></article></div><div class="two-col"><article class="game-panel"><div class="panel-head"><div><span class="kicker">DISTRIBUIÇÃO</span><h3>Troféus por Brawler</h3></div></div><div id="trophyBrawlerChart" class="bar-chart"><div class="empty-box small-empty">Sem dados agregados ainda.</div></div></article><article class="game-panel"><div class="panel-head"><div><span class="kicker">PARTIDAS OBSERVADAS</span><h3>Brawlers mais utilizados</h3></div></div><div id="usageChart" class="bar-chart"><div class="empty-box small-empty">Sem Battle Logs disponíveis ainda.</div></div></article></div><article class="game-panel"><div class="panel-head"><div><span class="kicker">MODOS DE JOGO</span><h3>Modos registrados</h3></div></div><div id="modeChart" class="bar-chart"><div class="empty-box small-empty">Sem partidas observadas ainda.</div></div></article><p class="footnote" id="analyticsCoverageNote">A coleta automática é feita pelo servidor a cada 60 segundos por padrão, respeitando a capacidade e os limites retornados pela API. Dados parciais são identificados e nunca são tratados como zero.</p></section>
+          +      <!-- PUBLIC: ANALYTICS (7.7.1: concentra Rankings, Duelo e Estatísticas) -->
+          +            <section class="page" id="page-analytics"><div class="page-intro"><div><span class="kicker">ÁREA PÚBLICA</span><h1>Analítica da <em>House.</em></h1><p>Grupo, dia a dia, rankings e duelo.</p></div><div class="round-stamp stamp-purple"><b>SP</b><small>ANALÍTICA<br>DA HOUSE</small></div></div><div id="houseAnalyticsContent" aria-live="polite"><div class="empty-box"><b>Carregando a Analítica da House…</b></div></div></section>
+           
+                 <!-- PUBLIC: EVENTS -->
+                 <section class="page" id="page-events"><div class="page-intro"><div><span class="kicker">CALENDÁRIO DA ARENA</span><h1>Eventos & <em>desafios.</em></h1><p>Treinos, campeonatos internos, amistosos e metas coletivas.</p></div><div class="round-stamp stamp-orange"><b>GO!</b><small>PLAY<br>TOGETHER</small></div></div><div id="starparkPublicGoals" class="game-panel sp-goals-panel"><div class="panel-head"><div><span class="kicker">OBJETIVOS DA COMUNIDADE</span><h3>Metas coletivas</h3></div></div><div id="spPublicGoalsList" class="sp-goals-grid">Carregando metas...</div></div><div id="publicEventList" class="event-grid"><div class="empty-box"><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div></div></section>
+          @@ -116,7 +110,6 @@
+                 <section class="page" id="page-member-home"><div class="page-intro"><div><span class="kicker">PORTAL DO MEMBRO</span><h1>Olá, <em id="memberWelcome">jogador!</em></h1><p>Seu espaço pessoal dentro da Star Park.</p></div><button class="btn btn-outline" data-action="logout">SAIR DA CONTA</button></div><div id="memberDashboard" class="member-dashboard"></div></section>
+                 <section class="page" id="page-member-profile"><div class="page-intro"><div><span class="kicker">MINHA IDENTIDADE</span><h1>Meu <em>perfil.</em></h1><p>Confira seus dados públicos e sua representação.</p></div></div><div id="memberProfileContent" class="game-panel"></div><form id="memberProfileForm" class="form-card narrow-form"><span class="kicker">EDITAR MEU PERFIL</span><h3>Informações públicas</h3><label>Nome de exibição<input name="displayName" required maxlength="40"></label><p class="form-caption">O nickname do Brawl Stars é consultado automaticamente pela tag e não pode ser editado manualmente.</p><label>Título do perfil<input name="profileTitle" maxlength="40" placeholder="Ex.: Estrategista"></label><label>Sobre mim<textarea name="bio" rows="3" maxlength="180" placeholder="Uma breve descrição"></textarea></label><label>Avatar<select name="avatar"><option value="⭐">⭐ Estrela</option><option value="🏆">🏆 Troféu</option><option value="🎮">🎮 Controle</option><option value="⚡">⚡ Energia</option><option value="🌟">🌟 Brilho</option><option value="🚀">🚀 Foguete</option></select></label><label>Tema do perfil<select name="profileTheme"><option value="blue">Azul</option><option value="purple">Roxo</option><option value="gold">Dourado</option><option value="green">Verde</option></select></label><label class="toggle-row"><span><b>Exibir meu perfil no diretório</b><small>Se desativado, seu perfil não aparece na lista pública.</small></span><input type="checkbox" name="public"></label><label class="toggle-row"><span><b>Exibir nickname</b><small>Permite mostrar seu nome de jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir minha tag</b><small>Desativado por padrão.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença desde seu baseline.</small></span><input type="checkbox" name="showEvolution"></label><button class="btn btn-yellow" type="submit">SALVAR MEU PERFIL</button><div id="memberProfileFeedback" class="form-feedback"></div></form></section>
+                 <section class="page" id="page-member-trophies"><div class="page-intro"><div><span class="kicker">EVOLUÇÃO</span><h1>Minha jornada de <em>troféus.</em></h1><p>Seu marco inicial é preservado desde a ativação da sua entrada.</p></div></div><div id="memberTrophyContent" class="metric-grid three-metrics"></div></section>
+          -            <section class="page" id="page-member-analytics"><div class="page-intro"><div><span class="kicker">ÁREA DOS MEMBROS</span><h1>Analítica da <em>House.</em></h1><p>Grupo, dia a dia, rankings e duelo.</p></div><div class="round-stamp stamp-purple"><b>SP</b><small>ANALÍTICA<br>DA HOUSE</small></div></div><div id="houseAnalyticsContent" aria-live="polite"><div class="empty-box"><b>Carregando a Analítica da House…</b></div></div></section>
+           <section class="page" id="page-member-events"><div class="page-intro"><div><span class="kicker">PARTICIPAÇÃO</span><h1>Meus <em>eventos.</em></h1><p>Veja atividades abertas e suas inscrições.</p></div></div><div id="memberEventContent" class="event-grid"></div></section>
+                 <section class="page" id="page-member-news"><div class="page-intro"><div><span class="kicker">COMUNIDADE</span><h1>Mural <em>interno.</em></h1><p>Comunicados para os membros da House.</p></div></div><div id="memberNewsContent" class="news-list"></div></section>
+                 <section class="page" id="page-member-privacy"><div class="page-intro"><div><span class="kicker">SEUS DIREITOS</span><h1>Minha <em>privacidade.</em></h1><p>Solicite acesso, correção ou exclusão de informações.</p></div></div><form id="privacyRequestForm" class="form-card narrow-form"><label>Tipo de solicitação<select name="type" required><option value="ACCESS">Acesso aos meus dados</option><option value="CORRECTION">Correção de dados</option><option value="DELETION">Exclusão de dados</option></select></label><label>Detalhes<textarea name="details" rows="4" maxlength="1000" required placeholder="Descreva sua solicitação"></textarea></label><button class="btn btn-yellow" type="submit">ENVIAR SOLICITAÇÃO</button><div id="privacyMemberFeedback" class="form-feedback"></div></form></section>
+          @@ -198,7 +191,7 @@
+                 <section class="page" id="page-admin-master"><div id="masterContent"></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.7.0</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.7.1</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -226,8 +219,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.7.0" defer></script>
+          -<script src="starpark-next.js?v=7.7.0" defer></script>
+          -<script src="/starpark-7.js?v=7.7.0" defer></script>
+          -<script src="/replay-7-2.js?v=7.7.0" defer></script>
+          +<script src="app.js?v=7.7.1" defer></script>
+          +<script src="starpark-next.js?v=7.7.1" defer></script>
+          +<script src="/starpark-7.js?v=7.7.1" defer></script>
+          +<script src="/replay-7-2.js?v=7.7.1" defer></script>
+           </body></html>
+          diff --git a/public/replay-7-2.js b/public/replay-7-2.js
+          index 352e091..93cf2fe 100644
+          --- a/public/replay-7-2.js
+          +++ b/public/replay-7-2.js
+          @@ -33,9 +33,8 @@
+               eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'
+             };
+             const ICON_BY_PAGE = {
+          -    home: 'home', directory: 'users', brawlers: 'star', rankings: 'trophy',
+          -    statistics: 'chart', events: 'calendar', announcements: 'news', recruit: 'join',
+          -    journal: 'journal', compare: 'swords',
+          +    home: 'home', directory: 'users', brawlers: 'star', analytics: 'chart', events: 'calendar', announcements: 'news', recruit: 'join',
+          +    journal: 'journal',
+               'member-home': 'grid', 'member-profile': 'user', 'member-trophies': 'bolt',
+               'member-events': 'calendar', 'member-news': 'news', 'member-privacy': 'shield',
+               'member-season': 'target', 'member-representative': 'star', 'member-journal': 'journal',
+          @@ -169,13 +168,6 @@
+               setTimeout(() => searchObserver.disconnect(), 8000);
+             }
+           
+          -  /* busca dos seletores do Duelo compara com respiro, sem rajada de consultas */
+          -  let duelTimer = null;
+          -  document.addEventListener('input', event => {
+          -    if (!['sp7-compare-search-a', 'sp7-compare-search-b'].includes(event.target.id)) return;
+          -    clearTimeout(duelTimer);
+          -    duelTimer = setTimeout(() => $('#sp7-compare-go')?.click(), 650);
+          -  });
+           
+             paintIcons();
+             syncMenuState();
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index 118c11f..7593d83 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -38,7 +38,7 @@
+               if(toast){toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}
+               else window.alert(message);
+             }
+          -  const ROUTE_LABELS={journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS','member-journal':'MEU REPLAY','member-season':'TEMPORADA DA HOUSE','admin-journal':'JORNAL ENCERRADO','admin-captain':'PAINEL DO CAPITÃO',brawlers:'BRAWLERS'};
+          +  const ROUTE_LABELS={journal:'JORNAL ENCERRADO','member-journal':'MEU REPLAY','member-season':'TEMPORADA DA HOUSE','admin-journal':'JORNAL ENCERRADO','admin-captain':'PAINEL DO CAPITÃO',brawlers:'BRAWLERS'};
+             function route(name, area='public'){
+               if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name)){const nav=$('[data-page="brawlers"]');if(nav)nav.click();return;}
+               if(name==='member-representative'){const nav=$('[data-page="member-profile"]');if(nav)nav.click();return;}
+          @@ -54,7 +54,7 @@
+               window.scrollTo({top:0,behavior:'smooth'});
+               if(name==='member-season')loadMemberSeason();
+               if(name==='member-journal')loadMemberJournal();
+          -    if(name==='compare')loadCompare();
+          +    if(name==='compare'){window.starParkSetPage?.('compare');return;}
+               if(name==='admin-captain')loadCaptain();
+             }
+             function addNav(navId,label,name,area,icon='★'){
+          @@ -68,13 +68,11 @@
+               $('.content-wrap')?.appendChild(page);
+             }
+             function buildPages(){
+          -    addNav('publicNav','Duelo de perfis','compare','public','⚔');
+               addNav('memberNav','Temporada da House','member-season','member','★');
+               addNav('memberNav','Meu Replay','member-journal','member','◉');
+               addNav('adminNav','Painel do Capitão','admin-captain','admin','♜');
+               const retiredJournal=`<div class="sp7-empty sp7-journal-empty" role="status"><span class="sp7-kicker">JORNAL ENCERRADO</span><h2>O Jornal saiu do site; seu Replay continua.</h2><p>A retrospectiva semanal foi encerrada e arquivada pela administração. Seu Replay pessoal, seu perfil e o ranking continuam aqui.</p><div class="sp7-journal-empty-actions"><button type="button" class="sp7-button" data-sp-route="home">Voltar para o início</button></div></div>`;
+               addPage('journal',retiredJournal);
+          -    addPage('compare',`<header class="sp7-page-head duel-head"><div><span class="sp7-kicker">ARENA REPLAY · FRENTE A FRENTE</span><h1>Duelo de <em>perfis.</em></h1><p>Dois lados, um cartaz. Compare jogadores e Brawlers somente com informações do catálogo e dos perfis públicos.</p></div><span class="duel-head-vs" aria-hidden="true">VS</span></header><section class="sp7-panel duel-panel"><div class="sp7-compare-controls"><label class="duel-field duel-field-type"><span class="duel-field-label">Tipo de duelo</span><select id="sp7-compare-type"><option value="players">Jogadores</option><option value="brawlers">Brawlers</option></select></label><label class="duel-field duel-field-a"><span class="duel-field-label">Lado azul · buscar</span><input id="sp7-compare-search-a" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-a"><datalist id="sp7-compare-list-a"></datalist><select id="sp7-compare-a" aria-label="Primeiro lado do duelo"></select></label><label class="duel-field duel-field-b"><span class="duel-field-label">Lado rosa · buscar</span><input id="sp7-compare-search-b" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-b"><datalist id="sp7-compare-list-b"></datalist><select id="sp7-compare-b" aria-label="Segundo lado do duelo"></select></label><button class="sp7-button duel-go" id="sp7-compare-go">LUTAR</button></div><div id="sp7-compare-result" aria-live="polite"></div></section>`);
+               addPage('member-season',`<div id="sp7-season-content" aria-live="polite"><div class="season-state season-state-loading"><span class="season-state-seal">ARENA REPLAY</span><h1>Preparando sua temporada…</h1><p>Buscando seus registros sincronizados e as metas da House.</p><div class="season-loading-bar" aria-hidden="true"><i></i></div></div></div>`);
+               addPage('member-journal',`<div id="sp7-member-journal" class="sp7-journal-host" aria-live="polite"><div class="sp7-journal-loading">Preparando seu Replay da Arena…</div></div>`);
+               addPage('admin-journal',retiredJournal);
+          @@ -134,8 +132,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.0';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.0';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.1';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.1';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          @@ -272,69 +270,6 @@
+                 state.member=m;
+               }catch(error){host.innerHTML=`<div class="season-state season-state-error"><span class="season-state-seal">TEMPORADA DA HOUSE</span><h1>Não deu para carregar agora.</h1><p>${esc(error.message)}</p><button class="season-retry" type="button" data-sp-route="member-season">TENTAR DE NOVO</button></div>`;}
+             }
+          -  async function loadCompare(){
+          -    const type=$('#sp7-compare-type')?.value||'players';
+          -    fillCompareOptions(type);
+          -    if(state.members.length||state.brawlers.length)compare();
+          -  }
+          -  function fillCompareOptions(type){
+          -    const a=$('#sp7-compare-a'),b=$('#sp7-compare-b');if(!a||!b)return;
+          -    const items=type==='players'?state.members:state.brawlers;
+          -    const value=item=>type==='players'?item.id:(item.key||item.id);
+          -    const name=item=>type==='players'?item.displayName:item.name;
+          -    const options=items.map(item=>`<option value="${esc(value(item))}">${esc(name(item))}</option>`).join('');
+          -    a.innerHTML=options;b.innerHTML=options;if(b.options.length>1)b.selectedIndex=1;const listOptions=items.map(item=>`<option value="${esc(name(item))}"></option>`).join('');const listA=$('#sp7-compare-list-a'),listB=$('#sp7-compare-list-b');if(listA)listA.innerHTML=listOptions;if(listB)listB.innerHTML=listOptions;
+          -    const query=new URLSearchParams(location.search).get('sp-compare');
+          -    if(query){const parts=query.split(',');if(a.querySelector('[value="'+CSS.escape(parts[0])+'"]'))a.value=parts[0];if(parts[1]&&b.querySelector('[value="'+CSS.escape(parts[1])+'"]'))b.value=parts[1];}
+          -  }
+          -  function duelBars(rows){
+          -    // rows: [{label, a, b, format}] valores reais ou null; barra proporcional ao maior lado
+          -    return `<div class="duel-bars">${rows.map(row=>{
+          -      const a=row.a==null?null:Number(row.a),b=row.b==null?null:Number(row.b);
+          -      const max=Math.max(1,Math.abs(a||0),Math.abs(b||0));
+          -      const pct=v=>v==null?0:Math.max(3,Math.min(100,Math.abs(v)/max*100));
+          -      const winA=a!=null&&b!=null&&a>b,winB=a!=null&&b!=null&&b>a;
+          -      return `<div class="duel-bar-row"><span class="duel-bar-value is-a ${winA?'is-winner':''}">${a==null?'—':esc(row.format(a))}</span><span class="duel-bar-track is-a"><i style="width:${pct(a)}%"></i></span><span class="duel-bar-label">${esc(row.label)}</span><span class="duel-bar-track is-b"><i style="width:${pct(b)}%"></i></span><span class="duel-bar-value is-b ${winB?'is-winner':''}">${b==null?'—':esc(row.format(b))}</span></div>`;
+          -    }).join('')}</div>`;
+          -  }
+          -  async function compare(){
+          -    const typeEl=$('#sp7-compare-type'),aEl=$('#sp7-compare-a'),bEl=$('#sp7-compare-b'),host=$('#sp7-compare-result');
+          -    if(!typeEl||!aEl||!bEl||!host)return;
+          -    const type=typeEl.value,a=aEl.value,b=bEl.value;
+          -    if(!a||!b||a===b){host.innerHTML='<p class="sp7-muted duel-empty">Escolha dois lados diferentes para o duelo começar.</p>';return;}
+          -    if(type==='brawlers'){
+          -      const items=[a,b].map(id=>state.brawlers.find(x=>String(x.key||x.id)===String(id)||String(x.id)===String(id))).filter(Boolean);
+          -      if(items.length<2){host.innerHTML='<p class="sp7-muted duel-empty">Catálogo ainda carregando. Tente de novo em instantes.</p>';return;}
+          -      const side=(item,cls)=>{const owner=state.members.find(m=>m.representedBrawlerName===item.name);
+          -        const stateLabel=item.status==='RESERVED'?'RESERVADO':item.status==='UNAVAILABLE'?'REPRESENTADO':'DISPONÍVEL';
+          -        return `<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${artImg(item,'duel-character',item.name)||`<span class="sp7-portrait-fallback">${esc(String(item.name||'?').slice(0,1))}</span>`}<span class="sp7-portrait-fallback sp7-image-fallback">${esc(String(item.name||'?').slice(0,1))}</span></div><h3>${esc(item.name)}</h3><div class="duel-chips"><span>${esc(window.starParkClassLabel?.(typeof item.class==='object'?item.class?.name:item.class)||'Classe não informada')}</span><span>${esc(window.starParkRarityLabel?.(typeof item.rarity==='object'?item.rarity?.name:item.rarity)||'Raridade não informada')}</span><span>${stateLabel}</span></div><p>${owner?'Representado por <b>'+esc(owner.displayName)+'</b>':item.status==='AVAILABLE'?'Vaga aberta na House':item.status==='RESERVED'?'Reservado para candidatura':'Representado · perfil não público'}</p>${item.status==='AVAILABLE'?`<button class="duel-apply" type="button" data-apply-brawler="${esc(item.key||item.id)}">CANDIDATAR-ME COM ${esc(item.name.toUpperCase())}</button>`:''}</article>`;};
+          -      host.innerHTML=`<div class="duel-poster">${side(items[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(items[1],'is-b')}</div>
+          -        ${duelBars([{label:'ORDEM NO JOGO',a:items[0].orderNumber??null,b:items[1].orderNumber??null,format:v=>'#'+String(v).padStart(2,'0')}])}
+          -        <p class="sp7-muted duel-note">Duelo de catálogo: classe, raridade e situação reais na House. Nenhuma estatística ausente foi estimada.</p>`;
+          -      return;
+          -    }
+          -    host.innerHTML='<p class="sp7-muted duel-empty">Chamando os dois lados para a arena…</p>';
+          -    try{
+          -      const profiles=await Promise.all([api('/api/public/members/'+encodeURIComponent(a)),api('/api/public/members/'+encodeURIComponent(b))]);
+          -      const data=profiles.map(entry=>{
+          -        const m=entry.member||{},history=(m.trophyHistory||[]).filter(point=>point.trophies!=null),recent=entry.recentBattles||[];
+          -        const gain=m.currentTrophies!=null&&m.baselineTrophies!=null?Number(m.currentTrophies)-Number(m.baselineTrophies)
+          -          :(history.length>1?Number(history.at(-1).trophies)-Number(history[0].trophies):null);
+          -        const recentWins=recent.filter(x=>x.result==='victory'||x.result==='win').length;
+          -        return {m,gain,recent,recentWins,recentRate:recent.length?Math.round(recentWins/recent.length*100):null};
+          -      });
+          -      const side=(d,cls)=>`<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${brawlerPortraitMarkup(d.m.representedBrawlerName,'duel-portrait')}</div><h3>${esc(d.m.displayName||'Jogador')}</h3><p class="duel-rep">${esc(d.m.gameNickname||'Jogador da House')} · representa <b>${esc(d.m.representedBrawlerName||'não informado')}</b></p><strong class="duel-score">${fmt(d.m.currentTrophies)}</strong><span class="duel-score-label">TROFÉUS ATUAIS</span><button class="sp7-button sp7-ghost duel-share" data-sp-share-profile="${esc(d.m.id)}">COPIAR LINK DO PERFIL</button></article>`;
+          -      host.innerHTML=`<div class="duel-poster">${side(data[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(data[1],'is-b')}</div>
+          -        ${duelBars([
+          -          {label:'TROFÉUS',a:data[0].m.currentTrophies??null,b:data[1].m.currentTrophies??null,format:v=>fmt(v)},
+          -          {label:'EVOLUÇÃO',a:data[0].gain,b:data[1].gain,format:v=>(v>=0?'+':'')+fmt(v)},
+          -          {label:'FORMA RECENTE',a:data[0].recentRate,b:data[1].recentRate,format:v=>v+'%'},
+          -          {label:'PARTIDAS OBSERVADAS',a:data[0].recent.length||null,b:data[1].recent.length||null,format:v=>fmt(v)}
+          -        ])}
+          -        <p class="sp7-muted duel-note">Somente dados públicos reais. Lado sem dado aparece com traço, nunca com zero inventado.</p>`;
+          -      const url=new URL(location.href);url.searchParams.set('sp-compare',a+','+b);history.replaceState({},'',url);
+          -    }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
+          -  }
+             async function loadCaptain(){
+               if(!hasRole('ADMIN'))return;
+               try{
+          @@ -459,7 +394,6 @@
+               if(copy){await copyText(copy.dataset.spCopy);return;}
+               const share=event.target.closest('[data-sp-share-profile]');
+               if(share){await copyProfileLink(share.dataset.spShareProfile);return;}
+          -    if(event.target.closest('#sp7-compare-go')){await compare();return;}
+               if(event.target.closest('#sp7-team-balance')){balanceTeams();return;}
+               if(event.target.closest('#sp7-team-save')){
+                 try{const result=await api('/api/admin/team-assignments',{method:'POST',body:JSON.stringify({groups:state.teams})});state.teams=result.groups||state.teams;$('#sp7-team-feedback').textContent='Formações salvas no servidor.';}
+          @@ -473,11 +407,8 @@
+               document.addEventListener('click',handleClicks);
+               document.addEventListener('input',event=>{
+                 if(event.target.id==='sp7-global-search')globalSearch();
+          -      if(event.target.id==='sp7-compare-search-a'||event.target.id==='sp7-compare-search-b'){const select=$(event.target.id.endsWith('-a')?'#sp7-compare-a':'#sp7-compare-b');const term=event.target.value.trim().toLocaleLowerCase('pt-BR');const option=[...select.options].find(item=>item.textContent.toLocaleLowerCase('pt-BR').includes(term));if(option)select.value=option.value;}
+               });
+               document.addEventListener('change',event=>{
+          -      if(event.target.id==='sp7-compare-type'){fillCompareOptions(event.target.value);compare();}
+          -      if(event.target.id==='sp7-compare-a'||event.target.id==='sp7-compare-b')compare();
+                 if(event.target.hasAttribute('data-sp-team-move')){const memberId=event.target.dataset.spTeamMove,target=Number(event.target.value);state.teams.forEach(team=>team.memberIds=team.memberIds.filter(id=>id!==memberId));if(state.teams[target]&&!state.teams[target].memberIds.includes(memberId))state.teams[target].memberIds.push(memberId);renderCaptain();}
+                 if(event.target.id==='sp7-team-count'||event.target.id==='sp7-team-size')balanceTeams();
+               });
+          @@ -516,7 +447,7 @@
+               const directProfile=new URLSearchParams(location.search).get('sp-profile');
+               const duel=new URLSearchParams(location.search).get('sp-compare');
+               if(directProfile)setTimeout(()=>openPlayer(directProfile),800);
+          -    if(duel){route('compare');setTimeout(compare,500);}
+          +    if(duel){window.starParkSetPage?.('compare');}
+               window.addEventListener('starpark:auth-change',()=>loadSession().then(()=>{if(hasRole('ADMIN'))addBrawlerManagementFilter();}));
+             }
+             if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>init().catch(()=>{}),{once:true});else init().catch(()=>{});
+          diff --git a/public/styles.css b/public/styles.css
+          index a78ef94..e7a8057 100644
+          --- a/public/styles.css
+          +++ b/public/styles.css
+          @@ -601,14 +601,14 @@ body.modal-open{overflow:hidden}
+           .sp-club-row small{font-size:11.5px;font-weight:700;color:#71869a}
+           
+           /* 7.7.0 — Analítica da House · arena à noite em abas */
+          -#page-member-analytics{position:relative;overflow:hidden;color:#fff;border:3px solid #050b24;border-radius:26px;padding:20px 18px 8px;box-shadow:0 8px 0 #050b24;background:linear-gradient(180deg,rgba(4,8,36,.05) 0,rgba(7,13,51,.72) 430px,#070d33 640px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#070d33}
+          -#page-member-analytics .page-intro{margin:2px 2px 14px;position:relative;z-index:2}
+          -#page-member-analytics .page-intro .kicker{color:var(--yellow)}
+          -#page-member-analytics .page-intro h1{color:#fff;text-shadow:0 3px #050b24;font-size:clamp(34px,6vw,52px)}
+          -#page-member-analytics .page-intro h1 em{color:var(--yellow)}
+          -#page-member-analytics .page-intro p{color:#d8efff;font-size:12px;font-weight:700}
+          -#page-member-analytics .round-stamp{display:none}
+          -#page-member-analytics .empty-box{background:rgba(7,17,54,.78);border-color:rgba(255,255,255,.25);color:#fff}
+          +#page-analytics{position:relative;overflow:hidden;color:#fff;border:3px solid #050b24;border-radius:26px;padding:20px 18px 8px;box-shadow:0 8px 0 #050b24;background:linear-gradient(180deg,rgba(4,8,36,.05) 0,rgba(7,13,51,.72) 430px,#070d33 640px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#070d33}
+          +#page-analytics .page-intro{margin:2px 2px 14px;position:relative;z-index:2}
+          +#page-analytics .page-intro .kicker{color:var(--yellow)}
+          +#page-analytics .page-intro h1{color:#fff;text-shadow:0 3px #050b24;font-size:clamp(34px,6vw,52px)}
+          +#page-analytics .page-intro h1 em{color:var(--yellow)}
+          +#page-analytics .page-intro p{color:#d8efff;font-size:12px;font-weight:700}
+          +#page-analytics .round-stamp{display:none}
+          +#page-analytics .empty-box{background:rgba(7,17,54,.78);border-color:rgba(255,255,255,.25);color:#fff}
+           .ha-arena{position:relative;z-index:2}
+           .ha-tabs{position:sticky;top:8px;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:5px;background:rgba(4,10,38,.82);border:2px solid rgba(255,255,255,.28);border-radius:999px;backdrop-filter:blur(10px);box-shadow:0 5px 0 rgba(0,0,0,.45)}
+           .ha-tabs button{border:0;background:transparent;color:#cfe9ff;border-radius:999px;padding:11px 2px;font:400 15px/1 'Lilita One','Fredoka',sans-serif;letter-spacing:.2px;white-space:nowrap}
+          @@ -747,10 +747,10 @@ body.modal-open{overflow:hidden}
+           .ha-warnings{font-size:11px;color:#8fb6d9;font-weight:700;line-height:1.5;margin:14px 4px 10px}
+           .ha-warnings p{margin:3px 0}
+           @media (max-width:560px){
+          -  #page-member-analytics{padding:14px 12px 6px;border-radius:22px}
+          -  #page-member-analytics .page-intro{margin-bottom:10px}
+          -  #page-member-analytics .page-intro h1{font-size:35px;max-width:none;white-space:nowrap}
+          -  #page-member-analytics .page-intro p{font-size:11px;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          +  #page-analytics{padding:14px 12px 6px;border-radius:22px}
+          +  #page-analytics .page-intro{margin-bottom:10px}
+          +  #page-analytics .page-intro h1{font-size:35px;max-width:none;white-space:nowrap}
+          +  #page-analytics .page-intro p{font-size:11px;max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+             .ha-controls{margin:10px 2px 10px}
+             .ha-sample{font-size:10.5px}
+             .ha-tabs button{font-size:13.5px;padding:10px 1px}
+          @@ -773,11 +773,11 @@ body.modal-open{overflow:hidden}
+           }
+           
+           /* 7.7.0 — Analítica da House · acabamento final escolhido pela Zilene */
+          -#page-member-analytics{background:radial-gradient(120% 340px at 50% -60px,rgba(255,216,63,.22),transparent 60%),linear-gradient(180deg,rgba(4,8,36,.02) 0,rgba(7,13,51,.66) 400px,#060c2e 620px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#060c2e}
+          -#page-member-analytics .page-intro{margin-bottom:12px}
+          -#page-member-analytics .page-intro .kicker{letter-spacing:2.6px}
+          -#page-member-analytics .page-intro h1{letter-spacing:.2px;text-shadow:0 3px #050b24,0 0 26px rgba(66,197,241,.45)}
+          -#page-member-analytics .page-intro p{color:#bfe0ff}
+          +#page-analytics{background:radial-gradient(120% 340px at 50% -60px,rgba(255,216,63,.22),transparent 60%),linear-gradient(180deg,rgba(4,8,36,.02) 0,rgba(7,13,51,.66) 400px,#060c2e 620px),url('/assets/starpark-ranking-arena.webp') center top/auto 640px no-repeat,#060c2e}
+          +#page-analytics .page-intro{margin-bottom:12px}
+          +#page-analytics .page-intro .kicker{letter-spacing:2.6px}
+          +#page-analytics .page-intro h1{letter-spacing:.2px;text-shadow:0 3px #050b24,0 0 26px rgba(66,197,241,.45)}
+          +#page-analytics .page-intro p{color:#bfe0ff}
+           .ha-tabs{border-color:rgba(255,255,255,.4);box-shadow:0 6px 0 rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.25)}
+           .ha-tabs button{transition:transform .12s ease,background .12s ease}
+           .ha-tabs button.is-active{background:linear-gradient(180deg,#fff3a0,var(--yellow) 55%,#ffb703);box-shadow:0 3px 0 #050b24,inset 0 1px #fff}
+          diff --git a/public/sw.js b/public/sw.js
+          index c6177a3..cf84ede 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.7.0';
+          +const CACHE='star-park-public-shell-7.7.1';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index 0dad9b2..a7503ba 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -18,7 +18,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.7.0';
+          +const APP_VERSION = '7.7.1';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -1062,7 +1062,7 @@ function battleBrawlerName(item,tag){
+           }
+           function incrementCountMap(target,source){for(const [name,count] of Object.entries(source||{})){if(name)target[name]=(Number(target[name])||0)+(Number(count)||0);}}
+           
+          -// 7.7.0 Analítica da House: resultado pronto em cache de memória.
+          +// 7.7.1 Analítica da House pública: resultado pronto em cache de memória.
+           // A chave é a impressão digital dos dados que a sincronização já guardou;
+           // se nada mudou, nada recalcula e nada grava. Sem consulta nova à API
+           // oficial e sem escrita por membro neste caminho.
+          @@ -1072,7 +1072,9 @@ function houseAnalytics(period, duelA, duelB) {
+             const fingerprintSource = members.map(m => [m.id, m.displayName, m.representedBrawlerName, m.currentTrophies, m.apiSyncStatus,
+               (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName].join(':')).join(','),
+               (m.trophyHistory || []).map(t => `${t.capturedAt}:${t.trophies}`).join(','),
+          -    (m.brawlers || []).length, m.playerStats?.brawlerCount ?? ''].join('|')).join('||');
+          +    (m.brawlers || []).map(b => `${b.name}:${b.trophies}`).join(','),
+          +    m.baselineTrophies ?? '', JSON.stringify(m.playerStats || null),
+          +    JSON.stringify(m.battleUsage || null)].join('|')).join('||');
+             const fingerprint = crypto.createHash('sha256').update(fingerprintSource).digest('hex');
+             const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
+             const cached = houseAnalyticsCache.get(key);
+          @@ -1709,8 +1711,9 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
+           
+               if(req.method==='GET'&&url.pathname==='/api/member/me'){const ghostId=getSession(req)?.ghostMemberId;if(!ghostId)requirePermission(user,'member.self');const member=store.members.find(m=>m.id===(ghostId||user.memberId)&&m.status==='ACTIVE');if(!member)throw httpError(404,'Perfil de membro não encontrado.');const battles=member.battleHistory||[];const trophies=validNumber(member.currentTrophies)?Number(member.currentTrophies):null;const observed=Number(member.battleUsage?.totalObserved)||battles.length;const achievements=[{id:'profile-sync',title:'Primeira sincronizacao',description:'Perfil consultado pela API oficial.',earned:Boolean(member.currentTrophiesCapturedAt)},{id:'five-thousand',title:'5 mil trofeus',description:'Alcance 5.000 trofeus atuais.',earned:trophies!==null&&trophies>=5000},{id:'twenty-five-thousand',title:'25 mil trofeus',description:'Alcance 25.000 trofeus atuais.',earned:trophies!==null&&trophies>=25000},{id:'ten-battles',title:'Dez batalhas observadas',description:'Dez partidas registradas pelo Star Park.',earned:observed>=10}];const timeline=[...(member.joinedAt?[{id:'joined',type:'joined',title:'Entrada na Star Park',at:member.joinedAt}]:[]),...(member.trophyHistory||[]).slice(-8).map((x,i)=>({id:'trophy-'+i,type:'trophy',title:'Registro de trofeus: '+x.trophies,at:x.capturedAt})),...battles.slice(-8).map((x,i)=>({id:'battle-'+i,type:'battle',title:(x.brawlerName||'Batalha')+' · '+(x.result||'resultado indisponivel'),at:x.battleTime||x.observedAt}))].filter(x=>x.at).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,15);const notifications=[...(store.announcements||[]).filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC').slice(0,5).map(a=>({id:'announcement-'+a.id,type:'announcement',title:a.title,at:a.createdAt})),...(store.events||[]).filter(e=>e.status==='PUBLISHED'&&String(e.date)>=nowISO().slice(0,10)).slice(0,5).map(e=>({id:'event-'+e.id,type:'event',title:'Evento: '+e.title,at:e.date})),...(member.apiSyncStatus&&member.apiSyncStatus!=='OK'?[{id:'api-status',type:'system',title:'Sincronizacao do perfil: '+member.apiSyncStatus,at:member.lastSyncAttemptAt||nowISO()}]:[])].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,10);return sendJSON(res,200,{member:{...publicMember(member),profileTitle:member.profileTitle||'',bio:member.bio||'',avatar:member.avatar||null,profileTheme:member.profileTheme||'blue',gameNickname:member.gameNickname,playerTag:member.playerTag,baselineTrophies:member.baselineTrophies,baselineCapturedAt:member.baselineCapturedAt,baselineStatus:member.baselineStatus,apiSyncStatus:member.apiSyncStatus,apiSyncError:member.apiSyncError||null,playerStats:member.playerStats||null,brawlers:member.brawlers||[],trophyHistory:(member.trophyHistory||[]).slice(-60),battleStats:member.battleUsage?{...member.battleUsage,brawlers:Object.entries(member.battleUsage.brawlers||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count),modes:Object.entries(member.battleUsage.modes||{}).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count)}:aggregateBattleStats(battles),recentBattleHistory:battles.slice().sort((a,b)=>String(b.battleTime||b.observedAt).localeCompare(String(a.battleTime||a.observedAt))).slice(0,12),publicProfileSettings:member.publicProfileSettings||{}},events:store.events.filter(e=>e.status==='PUBLISHED').map(({registrations,...e})=>({...e,registrationsCount:registrations?.length||0,isRegistered:Array.isArray(store.events.find(x=>x.id===e.id)?.registrations)&&store.events.find(x=>x.id===e.id).registrations.includes(user.memberId)})),announcements:store.announcements.filter(a=>a.status==='PUBLISHED'&&a.visibility!=='PUBLIC'),achievements,timeline,notifications});}
+           
+          -    if(req.method==='GET'&&url.pathname==='/api/member/analytics'){
+          -      if(!user)throw httpError(401,'Faça login para ver a Analítica da House.');
+          +    if(req.method==='GET'&&(url.pathname==='/api/public/analytics'||url.pathname==='/api/member/analytics')){
+          +      // 7.7.1: Analítica é pública; o caminho antigo de membro responde o
+          +      // mesmo payload público (sem telefone/tag) para não quebrar atalho.
+                 const period=['7','30','all'].includes(url.searchParams.get('period'))?url.searchParams.get('period'):'7';
+                 const duelA=safeText(url.searchParams.get('a'),80)||null;
+                 const duelB=safeText(url.searchParams.get('b'),80)||null;
+          diff --git a/tests/analitica-house-fase4.test.mjs b/tests/analitica-house-fase4.test.mjs
+          index 2fbab01..85bbba2 100644
+          --- a/tests/analitica-house-fase4.test.mjs
+          +++ b/tests/analitica-house-fase4.test.mjs
+          @@ -9,7 +9,7 @@ import crypto from 'node:crypto';
+           import { fileURLToPath } from 'node:url';
+           import { buildHouseAnalytics, analyticsDayKey, parseBattleTime } from '../lib/house-analytics.mjs';
+           
+          -// 7.7.0 — Analítica da House. Todos os dados dos testes são fictícios.
+          +// 7.7.1 — Analítica da House. Todos os dados dos testes são fictícios.
+           const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+           // 27/12/2026 12:00 em America/Belem (UTC-3).
+           const NOW = new Date('2026-12-27T15:00:00.000Z');
+          @@ -171,12 +171,12 @@ after(async () => {
+             if (tempData) await fs.rm(tempData, { recursive: true, force: true });
+           });
+           
+          -test('sem login não vê a analítica nem dado privado', async () => {
+          -  const response = await fetch(`${base}/api/member/analytics?period=7`);
+          -  assert.equal(response.status, 401);
+          +test('sem login vê a analítica pública, sem dado privado', async () => {
+          +  const response = await fetch(`${base}/api/public/analytics?period=7`);
+          +  assert.equal(response.status, 200);
+             const body = await response.text();
+             assert.ok(!body.includes('5591999999999'));
+          -  assert.ok(!body.includes('Ana Fictícia'));
+          +  assert.ok(!body.includes('PYLQG'));
+           });
+           
+           test('membro logado vê a analítica sem telefone nem tag, sem gravar nada', async () => {
+          @@ -231,7 +231,7 @@ test('tela da analítica v4 é arena à noite em abas, com gráficos e sem gráf
+             assert.ok(app.includes('data-ha-tab'));
+             assert.ok(app.includes('/assets/hero-crew.svg'));
+             assert.ok(css.includes("starpark-ranking-arena.webp"));
+          -  assert.ok(css.includes('#page-member-analytics'));
+          +  assert.ok(css.includes('#page-analytics'));
+             assert.ok(!app.includes('game-panel ha-panel'), 'v3 não usa painel branco de relatório');
+             assert.ok(!app.includes('representantes em partida'));
+             assert.ok(!app.toLowerCase().includes('analítica da casa'));
+          diff --git a/tests/analitica-publica-7-7-1.test.mjs b/tests/analitica-publica-7-7-1.test.mjs
+          new file mode 100644
+          index 0000000..9ecc7d3
+          --- /dev/null
+          +++ b/tests/analitica-publica-7-7-1.test.mjs
+          @@ -0,0 +1,110 @@
+          +import test from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import fs from 'node:fs/promises';
+          +import path from 'node:path';
+          +import { fileURLToPath } from 'node:url';
+          +import { buildHouseAnalytics } from '../lib/house-analytics.mjs';
+          +
+          +// 7.7.1 — Analítica pública concentrando Ranking/Duelo/Estatísticas.
+          +// Precisão verificável: reconciliação entre telas e períodos, sem dupla
+          +// contagem, ausente nunca vira zero, payload sem dado privado.
+          +const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          +const NOW = new Date('2026-12-27T15:00:00.000Z'); // 12:00 em Belém
+          +const battle = (battleTime, o = {}) => ({ id: `${battleTime}-${o.mode || 'gemGrab'}`, battleTime, brawlerName: 'Piper', mode: 'gemGrab', type: 'ranked', map: 'Mapa', result: 'victory', rank: null, trophyChange: 8, ...o });
+          +const member = (id, name, battles, o = {}) => ({ id, displayName: name, status: 'ACTIVE', representedBrawlerName: 'Piper', currentTrophies: 30000, baselineTrophies: 29000, apiSyncStatus: 'OK', battleHistory: battles, trophyHistory: [], brawlers: [{ name: 'Piper', trophies: 500, power: 11, gadgets: [{}], starPowers: [{}], gears: [] }], playerStats: { highestTrophies: 31000, experienceLevel: 100, victories3v3: 1000, victoriesSolo: 200, victoriesDuo: 300, brawlerCount: 1 }, battleUsage: { totalObserved: 10, wins: 6, losses: 3, draws: 1, brawlers: { Piper: 10 }, modes: { gemGrab: 10 } }, phone: '5591999999999', playerTag: '#PYLQG', ...o });
+          +
+          +function fixture() {
+          +  return [
+          +    member('m1', 'Ana Fictícia', [
+          +      battle('20261227T140000.000Z', { trophyChange: 8 }),
+          +      battle('20261226T140000.000Z', { trophyChange: -5, result: 'defeat', mode: 'brawlBall' }),
+          +      battle('20261220T140000.000Z', { trophyChange: 4, result: 'draw', mode: 'heist' }),
+          +    ]),
+          +    member('m2', 'Beto Fictício', [
+          +      battle('20261227T140000.000Z', { trophyChange: 6, brawlerName: 'Colt' }), // mesma partida da Ana
+          +      battle('20261227T150000.000Z', { trophyChange: null, result: 'defeat', mode: 'heist' }),
+          +    ], { currentTrophies: 20000, baselineTrophies: 21000 }),
+          +  ];
+          +}
+          +
+          +test('reconciliação: grupo = soma dos dias = ganhou-perdeu, em todos os períodos', () => {
+          +  for (const period of ['7', '30', 'all']) {
+          +    const d = buildHouseAnalytics(fixture(), { period, now: NOW });
+          +    assert.equal(d.group.decided, d.group.wins + d.group.losses, period);
+          +    assert.equal(d.group.battles, d.group.wins + d.group.losses + d.group.draws + d.group.placements + d.group.unknown, period);
+          +    assert.equal(d.group.net, d.group.gained - d.group.lost, period);
+          +    assert.equal(d.daily.days.reduce((s, x) => s + x.net, 0), d.group.net, period);
+          +    assert.equal(d.daily.days.reduce((s, x) => s + x.battles, 0), d.group.battles, period);
+          +    assert.equal(d.daily.days.reduce((s, x) => s + x.gained, 0), d.group.gained, period);
+          +    assert.equal(d.daily.days.reduce((s, x) => s + x.lost, 0), d.group.lost, period);
+          +    assert.equal(d.modes.reduce((s, x) => s + x.battles, 0), d.group.battles, period);
+          +    assert.equal(d.brawlersUsed.reduce((s, x) => s + x.battles, 0), d.group.participations, period);
+          +    assert.equal(d.sample.uniqueBattles, d.group.battles, period);
+          +    assert.equal(d.sample.participations, d.group.participations, period);
+          +  }
+          +  const d7 = buildHouseAnalytics(fixture(), { period: '7', now: NOW });
+          +  assert.equal(d7.group.battles, 3); // compartilhada conta 1; 20/12 fora dos 7 dias
+          +  assert.equal(d7.group.participations, 4);
+          +  assert.equal(d7.group.sharedBattles, 1);
+          +  assert.equal(d7.group.gained, 14); assert.equal(d7.group.lost, 5); assert.equal(d7.group.net, 9);
+          +  assert.equal(d7.group.missingTrophyChange, 1);
+          +});
+          +
+          +test('totais de Estatísticas migrados, com cobertura honesta e ausente sem zero falso', () => {
+          +  const d = buildHouseAnalytics(fixture(), { period: '7', now: NOW });
+          +  assert.equal(d.houseTotals.totalTrophies, 50000);
+          +  assert.equal(d.houseTotals.averageTrophies, 25000);
+          +  assert.equal(d.houseTotals.highestProfileTrophies, 31000);
+          +  assert.equal(d.houseTotals.officialVictories.total, 3000);
+          +  assert.equal(d.houseTotals.officialVictories.victories3v3, 2000);
+          +  assert.equal(d.houseTotals.officialVictories.total,
+          +    d.houseTotals.officialVictories.victories3v3 + d.houseTotals.officialVictories.victoriesSolo + d.houseTotals.officialVictories.victoriesDuo);
+          +  assert.equal(d.houseTotals.cumulativeObserved.totalObserved, 20);
+          +  assert.equal(d.houseTotals.cumulativeObserved.decided, 18);
+          +  assert.equal(d.houseTotals.mostUsedCumulative.name, 'Piper');
+          +  assert.equal(d.houseTotals.mostTrophyBrawler.trophies, 1000);
+          +  // Perfil faltando: soma da House inteira vira null, cobertura aparece.
+          +  const partial = buildHouseAnalytics([fixture()[0], member('m3', 'Sem Dados', [], { currentTrophies: null, playerStats: null, battleUsage: null })], { period: '7', now: NOW });
+          +  assert.equal(partial.houseTotals.totalTrophies, null);
+          +  assert.equal(partial.houseTotals.validTrophyProfiles, 1);
+          +  assert.equal(partial.houseTotals.officialVictories.total, null);
+          +  assert.equal(partial.houseTotals.officialVictories.profilesComplete, 1);
+          +  assert.equal(partial.houseTotals.averageTrophies, 30000); // média só dos perfis válidos
+          +});
+          +
+          +test('ranking evolução desde a entrada e duelo com categorias antigas', () => {
+          +  const d = buildHouseAnalytics(fixture(), { period: '7', now: NOW, duelA: 'm1', duelB: 'm2' });
+          +  assert.deepEqual(d.rankings.evolutionSinceEntry.map((e) => [e.displayName, e.value]),
+          +    [['Ana Fictícia', 1000], ['Beto Fictício', -1000]]);
+          +  const ids = d.duel.categories.map((c) => c.id);
+          +  for (const id of ['trophies', 'evolutionSinceEntry', 'highest', 'officialVictories', 'experience', 'winRate']) assert.ok(ids.includes(id), id);
+          +  assert.equal(d.duel.scoreA + d.duel.scoreB + d.duel.ties,
+          +    d.duel.categories.filter((c) => c.winner).length);
+          +});
+          +
+          +test('payload público sem telefone, tag ou campo privado', () => {
+          +  const raw = JSON.stringify(buildHouseAnalytics(fixture(), { period: 'all', now: NOW, duelA: 'm1', duelB: 'm2' }));
+          +  assert.ok(!raw.includes('5591999999999'));
+          +  assert.ok(!raw.includes('PYLQG'));
+          +  assert.ok(!raw.includes('phone'));
+          +  assert.ok(!raw.includes('playerTag'));
+          +});
+          +
+          +test('navegação: analítica pública, áreas antigas removidas, atalhos redirecionam', async () => {
+          +  const html = await fs.readFile(path.join(ROOT, 'public/index.html'), 'utf8');
+          +  const app = await fs.readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+          +  const sp7 = await fs.readFile(path.join(ROOT, 'public/starpark-7.js'), 'utf8');
+          +  const server = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+          +  assert.ok(html.includes('data-page="analytics"'));
+          +  assert.ok(html.includes('id="page-analytics"'));
+          +  assert.ok(!html.includes('id="page-rankings"'));
+          +  assert.ok(!html.includes('id="page-statistics"'));
+          +  assert.ok(!html.includes('data-page="member-analytics"'));
+          +  assert.ok(!sp7.includes("addNav('publicNav','Duelo de perfis'"));
+          +  assert.ok(!sp7.includes("addPage('compare'"));
+          +  assert.ok(app.includes("rankings:'rankings'") && app.includes("compare:'duelo'"));
+          +  assert.ok(app.includes('/api/public/analytics'));
+          +  assert.ok(server.includes("url.pathname==='/api/public/analytics'"));
+          +  assert.ok(app.includes('Totais da House'));
+          +  assert.ok(app.includes('evolutionSinceEntry'));
+          +});
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index 2556c6d..01e2010 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.7\.0/);
+          -  assert.match(html, /app\.js\?v=7\.7\.0/);
+          -  assert.match(sw, /7\.7\.0/);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.0');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.7\.1/);
+          +  assert.match(html, /app\.js\?v=7\.7\.1/);
+          +  assert.match(sw, /7\.7\.1/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.1');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index eb67c95..ec219e1 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.7.0');
+          +  assert.equal(version, '7.7.1');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/corrigir-membro-7-6-9.test.mjs b/tests/corrigir-membro-7-6-9.test.mjs
+          index 8f23e71..8add83f 100644
+          --- a/tests/corrigir-membro-7-6-9.test.mjs
+          +++ b/tests/corrigir-membro-7-6-9.test.mjs
+          @@ -181,10 +181,10 @@ test('7.6.11 permissão: membro não corrige e administração sem telefone não
+           
+           test('7.6.11 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const html = await (await fetch(`${base}/`)).text();
+             assert.match(html, /id="page-admin-member-correct"/);
+          -  const js = await (await fetch(`${base}/app.js?v=7.7.0`)).text();
+          +  const js = await (await fetch(`${base}/app.js?v=7.7.1`)).text();
+             assert.match(js, /data-correct-member/);
+             assert.match(js, />CORRIGIR<\/button>/);
+             assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');
+          diff --git a/tests/desatualizados-7-6-12.test.mjs b/tests/desatualizados-7-6-12.test.mjs
+          index 6c5c86e..7533451 100644
+          --- a/tests/desatualizados-7-6-12.test.mjs
+          +++ b/tests/desatualizados-7-6-12.test.mjs
+          @@ -52,7 +52,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex') }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -161,16 +161,16 @@ test('7.6.12 Dashboard e heartbeat: parcial não é falha, rodada fica no cofre'
+             assert.match(server, /ignoredMetadata=new Set\(\['currentTrophiesCapturedAt'/);
+           });
+           
+          -test('7.7.0 versão consistente em tudo', async () => {
+          +test('7.7.1 versão consistente em tudo', async () => {
+             const [pkg, server, html, sw, readme] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'),
+               read('public/sw.js'), read('README.md'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.0');
+          -  assert.match(server, /APP_VERSION = '7\.7\.0'/);
+          -  assert.match(html, /\?v=7\.7\.0/);
+          -  assert.match(html, /PAINEL COMPLETO · 7\.7\.0/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.1');
+          +  assert.match(server, /APP_VERSION = '7\.7\.1'/);
+          +  assert.match(html, /\?v=7\.7\.1/);
+          +  assert.match(html, /PAINEL COMPLETO · 7\.7\.1/);
+             assert.doesNotMatch(html, /7\.6\.12/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.0/);
+          -  assert.match(readme, /^# STAR PARK 7\.7\.0/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.1/);
+          +  assert.match(readme, /^# STAR PARK 7\.7\.1/);
+           });
+          diff --git a/tests/imagens-7-2-2.test.mjs b/tests/imagens-7-2-2.test.mjs
+          index 93efd7b..ac78e38 100644
+          --- a/tests/imagens-7-2-2.test.mjs
+          +++ b/tests/imagens-7-2-2.test.mjs
+          @@ -43,16 +43,16 @@ test('7.2.2 suplemento sem ID inventado e ordem única 1 a 111', async () => {
+             assert.match(server, /orderNumber:index\+1/);
+             assert.match(app, /orderNumber:index\+1/);
+             assert.match(app, /brawler-card-number">\$\{b\.orderNumber/);
+          -  assert.match(sp7, /ORDEM NO JOGO',a:items\[0\]\.orderNumber/);
+          -  assert.doesNotMatch(sp7, /releaseNumber\?\?null/);
+          +  // 7.7.1: duelo antigo removido; ordem única continua no catálogo.
+          +  assert.doesNotMatch(sp7, /addPage\('compare'/);
+           });
+           
+          -test('7.2.2 Duelo funciona para Rey, Ruby e Thunder Frogs pela chave única', async () => {
+          -  const sp7 = await read('public/starpark-7.js');
+          -  assert.match(sp7, /const value=item=>type==='players'\?item\.id:\(item\.key\|\|item\.id\)/);
+          -  assert.match(sp7, /state\.brawlers\.find\(x=>String\(x\.key\|\|x\.id\)===String\(id\)\|\|String\(x\.id\)===String\(id\)\)/);
+          -  assert.match(sp7, /artImg\(item,'duel-character',item\.name\)/);
+          -  assert.doesNotMatch(sp7, /duel-art">\$\{\(item\.modelImageUrl/);
+          +test('7.7.1 Duelo vive na Analítica, com arte de corpo inteiro pela chave do catálogo', async () => {
+          +  const [app, sp7] = await Promise.all([read('public/app.js'), read('public/starpark-7.js')]);
+          +  assert.match(app, /function haRepresentativeArt/);
+          +  assert.match(app, /safeImageUrl\(brawler\.modelImageUrl\)/);
+          +  assert.match(app, /compare:'duelo'/);
+          +  assert.doesNotMatch(sp7, /addPage\('compare'/);
+           });
+           
+           test('7.2.2 Principais da coleção e Meu perfil com arte real', async () => {
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index 4296fbc..dd1dbc9 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index f9e2291..f8251dd 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index 3d35605..7ae5565 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.0/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.1/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.7.0`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.7.1`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index 667613c..2517d36 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index 3471510..9ba48a9 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -66,20 +66,15 @@ test('7.2.0 Brawlers unificado: sem Mapa vivo no menu, hash antigo redireciona',
+             assert.match(app, /classLabel\(b\.class\)\} \$\{rarityLabel\(b\.rarity\)\}/);
+           });
+           
+          -test('7.2.0 Duelo cartaz e Rankings podio', async () => {
+          +test('7.7.1 Duelo e Rankings vivem na Analítica pública, com pódio', async () => {
+             const [sp7, app, css] = await Promise.all([
+          -    read('public/starpark-7.js'), read('public/app.js'), read('public/replay-7-2.css'),
+          +    read('public/starpark-7.js'), read('public/app.js'), read('public/styles.css'),
+             ]);
+          -  assert.match(sp7, /duel-poster/);
+          -  assert.match(sp7, /class="duel-vs"/);
+          -  assert.match(sp7, /duelBars\(\[/);
+          -  assert.match(sp7, /LADO AZUL/);
+          -  assert.match(css, /\.duel-vs\{[^}]*width:92px;height:92px/);
+          -  assert.match(css, /\.duel-art\{[^}]*height:230px/);
+          -  assert.match(app, /PÓDIO DA ARENA/);
+          -  assert.match(app, /CAMPEÃO DA ARENA/);
+          -  assert.match(app, /sp-rank-bar/);
+          -  assert.match(css, /sp-rank-top-card\[data-place="1"\]\{order:2/);
+          +  assert.doesNotMatch(sp7, /addPage\('compare'/);
+          +  assert.match(app, /function haPodium/);
+          +  assert.match(app, /ha-podium-crown/);
+          +  assert.match(app, /function haDuelBars/);
+          +  assert.match(css, /\.ha-podium-block/);
+           });
+           
+           test('7.2.0 perfil carta de atleta sem dado privado', async () => {
+          @@ -125,8 +120,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.7\.0/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.7\.0/);
+          -  assert.match(html, /app\.js\?v=7\.7\.0/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.7\.1/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.7\.1/);
+          +  assert.match(html, /app\.js\?v=7\.7\.1/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 9c802f6..62b6f61 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.0');
+          -  assert.match(server, /APP_VERSION = '7\.7\.0'/);
+          -  assert.match(html, /\?v=7\.7\.0/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.1');
+          +  assert.match(server, /APP_VERSION = '7\.7\.1'/);
+          +  assert.match(html, /\?v=7\.7\.1/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.0/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.1/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/roster-ranking-6-1-1.test.mjs b/tests/roster-ranking-6-1-1.test.mjs
+          index ac3fcd9..0f38f8d 100644
+          --- a/tests/roster-ranking-6-1-1.test.mjs
+          +++ b/tests/roster-ranking-6-1-1.test.mjs
+          @@ -27,19 +27,17 @@ test('lista de conferência é PDF direto (sem copiar em texto) e separa os trê
+             assert.match(app,/member-roster-export/); // lista dos administradores continua usando
+           });
+           
+          -test('rankings usam nomes normalizados e mantêm todos os membros, sem alterar o Top 5 inicial',async()=>{
+          +test('7.7.1 rankings vivem na Analítica pública, Top 5 inicial intacto',async()=>{
+             const app=await read('../public/app.js');
+             const html=await read('../public/index.html');
+          -  assert.match(app,/function normalizeRankingName/);
+             assert.match(app,/function findRosterBrawler/);
+          -  assert.match(app,/rows=members\.map\(member=>/);
+             assert.match(app,/top\.slice\(0,5\)/);
+          -  assert.match(html,/id="rankPagination"/);
+          +  assert.match(html,/id="page-analytics"/);
+          +  assert.doesNotMatch(html,/id="page-rankings"/);
+           });
+           
+          -test('gráficos e ranking de Brawlers utilizam a rotina real de retratos do catálogo',async()=>{
+          +test('7.7.1 pódio da Analítica usa corpo inteiro do catálogo, sem retrato',async()=>{
+             const app=await read('../public/app.js');
+          -  assert.match(app,/findRosterBrawler\(kind==='brawlers'\?item\.name:item\.representedBrawlerName\)/);
+          -  assert.match(app,/findRosterBrawler\(item\.name\)/);
+          -  assert.match(app,/brawlerImageMarkup\(brawler,'bar-brawler-image'\)/);
+          +  assert.match(app,/findRosterBrawler\(entry\.representedBrawlerName\)/);
+          +  assert.match(app,/safeImageUrl\(brawler\.modelImageUrl\)/);
+           });
+          diff --git a/tests/star-park-6-1-0.test.mjs b/tests/star-park-6-1-0.test.mjs
+          index f36d59a..15fa0a8 100644
+          --- a/tests/star-park-6-1-0.test.mjs
+          +++ b/tests/star-park-6-1-0.test.mjs
+          @@ -4,14 +4,13 @@ import fs from 'node:fs/promises';
+           
+           const read=path=>fs.readFile(new URL(path,import.meta.url),'utf8');
+           
+          -test('Rankings usam a lista completa de membros e a página inicial conserva o Top 5',async()=>{
+          +test('7.7.1 Analítica pública concentra rankings e a página inicial conserva o Top 5',async()=>{
+             const app=await read('../public/app.js');
+             const html=await read('../public/index.html');
+          -  assert.match(app,/rows=members\.map\(member=>/);
+             assert.match(app,/top\.slice\(0,5\)/);
+          -  assert.match(html,/id="rankSearch"/);
+          -  assert.match(html,/id="rankPagination"/);
+          -  assert.match(app,/rankPageSize/);
+          +  assert.match(html,/id="page-analytics"/);
+          +  assert.doesNotMatch(html,/id="page-rankings"/);
+          +  assert.doesNotMatch(html,/id="page-statistics"/);
+             assert.match(app,/CANDIDATURA REGISTRADA PELA ADMINISTRAÇÃO/);
+             const login=app.slice(app.indexOf('async function login('),app.indexOf("\n$('#memberLoginForm')"));
+             assert.match(login,/auth\.csrf=result\.csrf/);
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index 19bfd6e..eae3310 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.0');
+          -  assert.match(server, /APP_VERSION = '7\.7\.0'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.7\.0/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.0/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.1');
+          +  assert.match(server, /APP_VERSION = '7\.7\.1'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.7\.1/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.1/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          diff --git a/tests/vinculo-candidatura-7-6-8.test.mjs b/tests/vinculo-candidatura-7-6-8.test.mjs
+          index 96ee036..7e4f507 100644
+          --- a/tests/vinculo-candidatura-7-6-8.test.mjs
+          +++ b/tests/vinculo-candidatura-7-6-8.test.mjs
+          @@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
+             assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
+             assert.match(appJs, /app\.id===member\.applicationId\|\|clean\(app\.playerTag\)===clean\(member\.playerTag\)/); // 7.6.11 fusão: mesma regra, no cartão único
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.0');
+          +  assert.equal(health.appVersion, '7.7.1');
+           });
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-7-1-analitica-publica.patch
+          git apply /tmp/star-park-7-7-1-analitica-publica.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/replay-7-2.js
+          node --check public/sw.js
+          node --check server.mjs
+          node --check lib/house-analytics.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.7.1 — Analítica pública"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.7.1 — Analítica pública" --body "Pedido da Zilene (27/12/2026): manter a Analítica atual (v4 arena à noite), só trocar o lugar — sair da parte de membros para a parte pública, sem login — e remover Ranking, Duelo de perfil e Estatísticas antigos porque a Analítica concentra tudo. Indicadores das áreas antigas migrados antes de remover: totais da House (troféus totais/média/recorde, vitórias oficiais 3x3/Solo/Duo, nível médio de XP, Brawlers desbloqueados, partidas observadas desde a coleta, cobertura de perfis, Brawler mais usado e maior soma de troféus por Brawler), ranking de evolução desde a entrada e categorias do duelo antigo (evolução desde a entrada, recorde, vitórias oficiais, nível de experiência). Atalhos antigos caem na aba certa da Analítica. Precisão verificável: testes de reconciliação (grupo = soma dos dias = ganhou-perdeu em 7/30/tudo), partida compartilhada conta uma vez, dia 00:00-23:59 America/Belem, soma da House inteira só com cobertura completa (faltando perfil fica — com cobertura, nunca zero inventado), payload público sem telefone/tag, cache invalidado por impressão digital dos dados, zero consulta nova e zero escrita extra. Testes locais 218/218. Sem merge e sem deploy automáticos."
