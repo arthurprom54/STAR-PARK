@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildHouseAnalytics } from '../lib/house-analytics.mjs';
 
-// 7.7.3 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
+// 7.7.4 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
 // catálogo some por corte de 10 ou por falta de dado no período.
 // Todos os dados deste teste são fictícios.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

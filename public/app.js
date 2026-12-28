@@ -2196,6 +2196,7 @@ const HA_RANKINGS = {
   mostPlayed: { label: 'Quem mais jogou no período', format: (v) => `${fmt(v)} partidas` },
   collection: { label: 'Maior coleção', format: (v) => `${fmt(v)} Brawlers` },
   weekGain: { label: 'Maior saldo da semana', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+  mostLost: { label: 'Quem mais perdeu troféu', format: (v) => `−${fmt(v)} troféus` },
 };
 const haSigned = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + fmt(v));
 const haPct = (v) => (v == null ? '—' : String(v).replace('.', ',') + '%');
@@ -2521,6 +2522,7 @@ function renderHouseAnalytics() {
         ${Object.entries(HA_RANKINGS).map(([key, meta]) => `<button type="button" class="ha-chip ${houseAnalyticsState.ranking === key ? 'is-active' : ''}" data-ha-ranking="${key}">${esc(meta.label)}</button>`).join('')}
       </div>
       ${houseAnalyticsState.ranking === 'winRate' ? `<p class="ha-note">Mínimo de ${fmt(data.rankings.winRateMinDecided)} partidas decididas.</p>` : ''}
+      ${houseAnalyticsState.ranking === 'mostLost' ? `<p class="ha-note">Perda bruta no período: soma só das perdas, sem compensar com os ganhos.</p>` : ''}
       ${haRankingList(rankingRows, rankingMeta, data.rankings.totalMembers)}
     </div>
   </section>`;

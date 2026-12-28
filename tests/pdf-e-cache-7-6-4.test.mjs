@@ -40,7 +40,7 @@ before(async () => {
     stdio: 'ignore',
   });
   const health = await wait();
-  assert.equal(health.appVersion, '7.7.3');
+  assert.equal(health.appVersion, '7.7.4');
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
   assert.equal(login.status, 200);
   ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
@@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
 
 test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
   const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
-  assert.match(sw, /star-park-public-shell-7\.7\.3/);
+  assert.match(sw, /star-park-public-shell-7\.7\.4/);
   // Install fura o cache HTTP velho.
   assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
   // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
@@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
   assert.equal(unversioned.status, 200);
   assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
   await unversioned.arrayBuffer();
-  const versioned = await fetch(`${base}/app.js?v=7.7.3`);
+  const versioned = await fetch(`${base}/app.js?v=7.7.4`);
   assert.equal(versioned.status, 200);
   assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
   await versioned.arrayBuffer();
