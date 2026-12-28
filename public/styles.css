@@ -667,6 +667,9 @@ body.modal-open{overflow:hidden}
 
 /* Brawlers em partida */
 .ha-hbars{display:grid;gap:11px;padding:4px 0 2px}
+.ha-hbars-scroll{max-height:520px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin}
+.ha-hbars-scroll .ha-hbar{content-visibility:auto;contain-intrinsic-size:auto 28px}
+.ha-hbar-zero{opacity:.62}
 .ha-hbar{display:grid;grid-template-columns:66px 1fr 34px auto;gap:9px;align-items:center}
 .ha-hbar-name{font-weight:900;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
 .ha-hbar-track{height:18px;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35);border-radius:999px;overflow:hidden}
@@ -720,6 +723,8 @@ body.modal-open{overflow:hidden}
 .ha-rank-track i{display:block;height:100%;background:linear-gradient(90deg,#42c5f1,#ffd83f);border-radius:999px}
 .ha-rank-track i.is-negative{background:linear-gradient(90deg,#ff8fab,#ff5c8a)}
 .ha-ranking li>strong{font:400 19px/1.1 'Lilita One','Fredoka',sans-serif;text-align:right;color:#fff}
+.ha-ranking li.ha-rank-unranked{opacity:.72;border-style:dashed}
+.ha-ranking li.ha-rank-unranked .ha-rank-pos{color:#8ea6c9}
 
 /* Duelo: versus de arena */
 .ha-duel-pickers{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;margin-bottom:14px}
