@@ -1,0 +1,1009 @@
+name: "STAR PARK 7.7.4 — Arquivo permanente de partidas (arquivo único)"
+
+# Uma única execução sobre a 7.7.3. Pedido da Zilene em 28/12/2026:
+# guardar todas as partidas daqui pra frente, sem limite de 100 por
+# membro, mais ranking de quem mais perdeu troféu (perda bruta, todos
+# os ativos, sem corte). Arquivo permanente membro-mês compacto com
+# agregados diários, deduplicação forte, migração da janela atual sem
+# dupla contagem, Analítica lendo o histórico completo observado.
+# Testa, cria UMA branch com UM commit e abre UM PR.
+# Sem merge e sem deploy automáticos.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Confirme que deseja preparar a 7.7.4 (arquivo permanente de partidas) em uma branch para revisão (sem publicar automaticamente)."
+        required: true
+        type: choice
+        options:
+          - "CONFIRMAR_ARQUIVO_PARTIDAS_7_7_4"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: star-park-7-7-4-arquivo-partidas
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-validate:
+    name: Aplicar 7.7.4 (arquivo permanente de partidas), testar e preparar PR
+    if: ${{ inputs.confirm == 'CONFIRMAR_ARQUIVO_PARTIDAS_7_7_4' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Baixar a versão atual do repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Preparar Node.js 22
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+      - name: Criar branch isolada
+        id: branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="${{ github.event.repository.default_branch }}"
+          BRANCH="star-park-7-7-4-arquivo-partidas-$GITHUB_RUN_ID"
+          git fetch origin "$BASE"
+          git checkout -B "$BRANCH" "origin/$BASE"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Aplicar a 7.7.4 (arquivo permanente de partidas) de uma vez
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PYEOF'
+          import json, pathlib, sys
+          version = json.loads(pathlib.Path('package.json').read_text())['version']
+          if version != '7.7.3':
+              sys.exit('PATCH ABORTADO: esperado STAR PARK 7.7.3, encontrado %s.' % version)
+          PYEOF
+          cat > /tmp/star-park-7-7-4-arquivo-partidas.patch <<'PATCH_EOF'
+          diff --git a/README.md b/README.md
+          index aba3b75..e7b6943 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,6 +1,6 @@
+          -# STAR PARK 7.7.3
+          +# STAR PARK 7.7.4
+           
+          -## Analítica da House pública (7.7.3)
+          +## Analítica da House pública (7.7.4)
+           
+           - A Analítica saiu da área de membros para a parte pública (menu A COMUNIDADE, sem login) e concentrou Ranking, Duelo de perfis e Estatísticas antigos, que foram removidos como áreas separadas; atalhos antigos caem na aba certa da Analítica. Os indicadores das áreas antigas entraram nela: totais da House (troféus, média, recorde, vitórias oficiais 3x3/Solo/Duo, nível médio de XP, Brawlers desbloqueados, partidas observadas desde a coleta, cobertura de perfis), ranking de evolução desde a entrada e categorias do duelo antigo. Soma da House inteira só aparece com todos os perfis; faltando perfil, fica — com a cobertura ao lado.
+           - Área em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período. em abas (Grupo, Dia a dia, Rankings e Duelo) com gráficos grandes em arena à noite: o grupo inteiro somado (taxa de vitória com a conta do lado, modos e mapas fortes/fracos, Brawlers mais usados em partida, ritmo e coleção), o dia a dia com quantos troféus a House ganhou, perdeu e o saldo de cada dia (cada dia das 00:00 às 23:59 em America/Belem, pelo horário jogado), rankings da House e duelo de perfil entre dois membros no mesmo período.
+          diff --git a/tmp/sp774/lib/battle-archive.mjs b/lib/battle-archive.mjs
+          new file mode 100644
+          index 0000000..f15f691
+          --- /dev/null
+          +++ b/lib/battle-archive.mjs
+          @@ -0,0 +1,221 @@
+          +// 7.7.4 — Arquivo permanente de partidas observadas (sem teto de 100).
+          +//
+          +// A API oficial só expõe batalhas recentes; o que a sincronização enxerga
+          +// fica guardado para sempre, da publicação em diante. Desenho econômico:
+          +// - Um documento por membro-mês na coleção battleArchive (deferred no
+          +//   boot, fora do caminho essencial), com as partidas em tuplas compactas
+          +//   [epochSeg, brawler, modo, tipo, mapa, resultado, rank, variação].
+          +// - Agregados diários permanentes dentro do mesmo documento (dia
+          +//   00:00–23:59 America/Belem), recalculados só do mês tocado.
+          +// - Deduplicação forte: a tupla inteira é a chave. Reobservar a mesma
+          +//   partida (outro ciclo, migração, retry) nunca duplica. A mesma partida
+          +//   jogada por 2+ membros fica guardada uma vez por participante
+          +//   (participações preservadas) e a Analítica deduplica no total do grupo.
+          +// - Escrita só quando há partida nova: ciclo sem novidade não toca o
+          +//   arquivo. member.battleHistory continua como janela recente (100)
+          +//   para Replay/perfil; o arquivo é a fonte completa da Analítica.
+          +
+          +export const BATTLE_ARCHIVE_TIME_ZONE = 'America/Belem';
+          +
+          +const dayFmt = new Intl.DateTimeFormat('en-CA', {
+          +  timeZone: BATTLE_ARCHIVE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+          +});
+          +
+          +export function parseArchiveBattleTime(value) {
+          +  if (!value) return null;
+          +  const raw = String(value);
+          +  const compact = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3}))?Z$/);
+          +  const date = compact
+          +    ? new Date(`${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}.${String(compact[7] || '000').padEnd(3, '0')}Z`)
+          +    : new Date(raw);
+          +  return Number.isNaN(date.getTime()) ? null : date;
+          +}
+          +
+          +export function archiveDayKey(date) {
+          +  return dayFmt.format(date); // YYYY-MM-DD em America/Belem
+          +}
+          +
+          +const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+          +const txt = (v, max = 80) => {
+          +  const s = String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+          +  return s || null;
+          +};
+          +
+          +/** Registro completo -> tupla compacta. Sem horário válido, não arquiva. */
+          +export function compactBattle(record) {
+          +  const at = parseArchiveBattleTime(record?.battleTime);
+          +  if (!at) return null;
+          +  return [
+          +    Math.floor(at.getTime() / 1000),
+          +    txt(record.brawlerName),
+          +    txt(record.mode, 50),
+          +    txt(record.type, 50),
+          +    txt(record.map),
+          +    txt(record.result, 24),
+          +    num(record.rank),
+          +    num(record.trophyChange),
+          +  ];
+          +}
+          +
+          +/** Tupla compacta -> registro no formato que a Analítica já consome. */
+          +export function expandBattle(tuple, memberId) {
+          +  if (!Array.isArray(tuple) || !Number.isFinite(Number(tuple[0]))) return null;
+          +  const at = new Date(Number(tuple[0]) * 1000);
+          +  return {
+          +    id: `${memberId}_arquivo_${tuple.join('|')}`,
+          +    memberId,
+          +    battleTime: at.toISOString(),
+          +    brawlerName: tuple[1] ?? null,
+          +    mode: tuple[2] ?? null,
+          +    type: tuple[3] ?? null,
+          +    map: tuple[4] ?? null,
+          +    result: tuple[5] ?? null,
+          +    rank: num(tuple[6]),
+          +    trophyChange: num(tuple[7]),
+          +  };
+          +}
+          +
+          +export const battleTupleKey = (tuple) => tuple.join('|');
+          +
+          +function resultKind(result) {
+          +  const r = String(result || '').toLowerCase();
+          +  if (r === 'victory' || r === 'win') return 'win';
+          +  if (r === 'defeat' || r === 'loss') return 'loss';
+          +  if (r === 'draw') return 'draw';
+          +  return 'other';
+          +}
+          +
+          +/** Agregados diários permanentes de um documento membro-mês. */
+          +export function dailyAggregates(tuples) {
+          +  const daily = {};
+          +  for (const tuple of tuples || []) {
+          +    const at = new Date(Number(tuple[0]) * 1000);
+          +    if (Number.isNaN(at.getTime())) continue;
+          +    const day = archiveDayKey(at);
+          +    const row = daily[day] || (daily[day] = {
+          +      battles: 0, wins: 0, losses: 0, draws: 0, gained: 0, lost: 0, missingTrophyChange: 0,
+          +    });
+          +    row.battles += 1;
+          +    const kind = resultKind(tuple[5]);
+          +    if (kind === 'win') row.wins += 1;
+          +    else if (kind === 'loss') row.losses += 1;
+          +    else if (kind === 'draw') row.draws += 1;
+          +    const change = num(tuple[7]);
+          +    if (change === null) row.missingTrophyChange += 1;
+          +    else if (change > 0) row.gained += change;
+          +    else if (change < 0) row.lost += -change;
+          +  }
+          +  for (const row of Object.values(daily)) row.net = row.gained - row.lost;
+          +  return daily;
+          +}
+          +
+          +function refreshDoc(doc) {
+          +  doc.battles.sort((a, b) => a[0] - b[0] || battleTupleKey(a).localeCompare(battleTupleKey(b)));
+          +  doc.count = doc.battles.length;
+          +  doc.daily = dailyAggregates(doc.battles);
+          +  doc.firstBattleAt = doc.battles.length ? new Date(doc.battles[0][0] * 1000).toISOString() : null;
+          +  doc.lastBattleAt = doc.battles.length ? new Date(doc.battles.at(-1)[0] * 1000).toISOString() : null;
+          +  return doc;
+          +}
+          +
+          +/**
+          + * Arquiva registros de um membro. Muta `archiveDocs` (array da coleção) e
+          + * devolve quantas partidas novas entraram. Reobservar não duplica e não
+          + * marca documento como alterado (nada novo = nenhuma escrita).
+          + */
+          +export function archiveBattles(archiveDocs, memberId, records) {
+          +  if (!Array.isArray(archiveDocs) || !memberId || !Array.isArray(records) || !records.length) return 0;
+          +  const byMonth = new Map();
+          +  for (const record of records) {
+          +    const tuple = compactBattle(record);
+          +    if (!tuple) continue;
+          +    const month = archiveDayKey(new Date(tuple[0] * 1000)).slice(0, 7);
+          +    if (!byMonth.has(month)) byMonth.set(month, []);
+          +    byMonth.get(month).push(tuple);
+          +  }
+          +  let added = 0;
+          +  for (const [month, tuples] of byMonth) {
+          +    const id = `${memberId}__${month}`;
+          +    let doc = archiveDocs.find((d) => d && d.id === id);
+          +    if (!doc) {
+          +      doc = { id, memberId, month, battles: [], count: 0, daily: {}, firstBattleAt: null, lastBattleAt: null };
+          +      archiveDocs.push(doc);
+          +    }
+          +    const known = new Set((doc.battles || []).map(battleTupleKey));
+          +    let touched = false;
+          +    for (const tuple of tuples) {
+          +      const key = battleTupleKey(tuple);
+          +      if (known.has(key)) continue;
+          +      known.add(key);
+          +      doc.battles.push(tuple);
+          +      added += 1;
+          +      touched = true;
+          +    }
+          +    if (touched) refreshDoc(doc);
+          +  }
+          +  return added;
+          +}
+          +
+          +/** Migração idempotente: arquiva a janela atual (até 100) do membro. */
+          +export function migrateMemberBattles(archiveDocs, member) {
+          +  if (!member?.id) return 0;
+          +  return archiveBattles(archiveDocs, member.id, Array.isArray(member.battleHistory) ? member.battleHistory : []);
+          +}
+          +
+          +/** Todas as partidas arquivadas de um membro, expandidas e ordenadas. */
+          +export function archivedBattlesForMember(archiveDocs, memberId) {
+          +  const rows = [];
+          +  for (const doc of Array.isArray(archiveDocs) ? archiveDocs : []) {
+          +    if (!doc || doc.memberId !== memberId) continue;
+          +    for (const tuple of doc.battles || []) {
+          +      const row = expandBattle(tuple, memberId);
+          +      if (row) rows.push(row);
+          +    }
+          +  }
+          +  return rows.sort((a, b) => a.battleTime.localeCompare(b.battleTime));
+          +}
+          +
+          +/** Resumo do arquivo inteiro para rótulo honesto na Analítica. */
+          +export function archiveSummary(archiveDocs) {
+          +  let total = 0;
+          +  let first = null;
+          +  let last = null;
+          +  const members = new Set();
+          +  for (const doc of Array.isArray(archiveDocs) ? archiveDocs : []) {
+          +    if (!doc) continue;
+          +    total += Number(doc.count) || (doc.battles || []).length;
+          +    if (doc.memberId) members.add(doc.memberId);
+          +    if (doc.firstBattleAt && (!first || doc.firstBattleAt < first)) first = doc.firstBattleAt;
+          +    if (doc.lastBattleAt && (!last || doc.lastBattleAt > last)) last = doc.lastBattleAt;
+          +  }
+          +  return { totalBattles: total, members: members.size, firstBattleAt: first, lastBattleAt: last };
+          +}
+          +
+          +/**
+          + * Estimativa de custo mensal (cota/armazenamento) com premissas explícitas.
+          + * Escrita do arquivo: no máximo 1 documento por membro por ciclo com
+          + * partida nova; na prática, ciclos com novidade ≈ sessões de jogo.
+          + */
+          +export function estimateArchiveCost({
+          +  members = 38,
+          +  battlesPerMemberPerDay = 20,
+          +  sessionsPerMemberPerDay = 4,
+          +  daysPerMonth = 30,
+          +  bytesPerBattle = 95,
+          +} = {}) {
+          +  const participationsPerMonth = members * battlesPerMemberPerDay * daysPerMonth;
+          +  const archiveWritesPerMonth = members * sessionsPerMemberPerDay * daysPerMonth;
+          +  const archiveWritesPerDay = Math.ceil(archiveWritesPerMonth / daysPerMonth);
+          +  const storageBytesPerMonth = participationsPerMonth * bytesPerBattle;
+          +  const docsPerMonth = members; // um documento membro-mês por membro
+          +  return {
+          +    members, battlesPerMemberPerDay, sessionsPerMemberPerDay, daysPerMonth, bytesPerBattle,
+          +    participationsPerMonth,
+          +    archiveWritesPerDay,
+          +    archiveWritesPerMonth,
+          +    docsPerMonth,
+          +    storageBytesPerMonth,
+          +    storageMbPerMonth: Math.round((storageBytesPerMonth / 1_000_000) * 100) / 100,
+          +    monthsToFillFreeStorage: Math.floor(1_073_741_824 / Math.max(1, storageBytesPerMonth)),
+          +  };
+          +}
+          diff --git a/lib/firestore-store.mjs b/lib/firestore-store.mjs
+          index 80382f1..6fc082e 100644
+          --- a/lib/firestore-store.mjs
+          +++ b/lib/firestore-store.mjs
+          @@ -4,6 +4,9 @@ import { beforeFirestoreOperation, recordFirestoreOperation, recordWriteAvoided
+           export const STORE_COLLECTIONS = Object.freeze([
+             'users', 'applications', 'members', 'events', 'announcements', 'weeklyJournal', 'audit',
+             'privacyRequests', 'snapshots', 'messageLogs', 'accountRequests', 'memberExitArchive', 'clubs', 'clubExitArchive',
+          +  // 7.7.4: arquivo permanente de partidas (membro-mês). Deferred no boot:
+          +  // não é essencial para abrir e o cofre evita reler a cada deploy.
+          +  'battleArchive',
+           ]);
+           
+           const REVISION_COLLECTION = '_system';
+          diff --git a/lib/house-analytics.mjs b/lib/house-analytics.mjs
+          index 6f9c3c5..4774bac 100644
+          --- a/lib/house-analytics.mjs
+          +++ b/lib/house-analytics.mjs
+          @@ -1,7 +1,9 @@
+           // 7.7.3 — Analítica da House pública (concentra Ranking, Duelo e Estatísticas antigos): motor de cálculo puro, só leitura.
+           //
+           // Calcula somente com dados que a sincronização existente já guarda:
+          -// - member.battleHistory: últimas 100 batalhas observadas por membro
+          +// - member.battleHistory: histórico completo observado do arquivo
+          +//   permanente (7.7.4, sem teto de 100), unido pelo servidor à janela
+          +//   recente do membro sem dupla contagem
+           //   (battleTime, brawlerName, mode, type, map, result, rank, trophyChange).
+           // - member.trophyHistory: pontos de troféus quando o valor muda (até 180).
+           // - member.brawlers / member.playerStats: coleção do perfil oficial.
+          @@ -10,8 +12,9 @@
+           //
+           // Precisão e limites honestos:
+           // - A API oficial só expõe batalhas recentes; nada aqui é vitalício.
+          -// - "Tudo observado" = tudo que continua guardado em battleHistory
+          -//   (teto de 100 batalhas por membro aplicado pela sincronização).
+          +// - "Tudo observado" = tudo que o arquivo permanente guardou desde que
+          +//   a coleta começou (a janela de até 100/membro foi migrada na 7.7.4);
+          +//   o passado anterior à coleta a API não entrega e não é inventado.
+           // - O histórico guardado não traz a lista de companheiros da partida.
+           //   A mesma partida jogada por 2+ membros da House é deduplicada no total
+           //   do grupo pela chave: instante + modo + tipo + mapa + resultado +
+          @@ -394,6 +397,11 @@ export function buildHouseAnalytics(members, options = {}) {
+               mostPlayed: rankBy((r) => r.battles),
+               collection: rankBy((r) => r.collectionCount, () => true, () => 'sem coleção sincronizada'),
+               weekGain: rankBy((r) => r.weekNet, (r) => r.weekBattles > 0, () => 'sem partidas na semana'),
+          +    // 7.7.4: quem mais perdeu troféu — perda BRUTA no período (soma só
+          +    // das perdas, sem compensar com ganhos). Todos os ativos, sem corte;
+          +    // quem não perdeu ou não jogou vai ao fim marcado, sem posição.
+          +    mostLost: rankBy((r) => r.lost, (r) => r.lost > 0,
+          +      (r) => (r.battles > 0 ? 'não perdeu troféus no período' : 'sem partidas no período')),
+               evolutionSinceEntry: rankBy((r) => r.evolutionSinceEntry, () => true, () => 'sem base de entrada registrada'),
+               winRateMinDecided: WIN_RATE_MIN_DECIDED,
+               totalMembers: active.length,
+          @@ -536,7 +544,13 @@ export function buildHouseAnalytics(members, options = {}) {
+                 excludedNoTime,
+                 missingTrophyChange: group.missingTrophyChange,
+                 partialMembers,
+          -      retainedBattlesPerMember: 100,
+          +      retainedBattlesPerMember: null,
+          +      archive: options.archive && typeof options.archive === 'object' ? {
+          +        totalBattles: Number(options.archive.totalBattles) || 0,
+          +        members: Number(options.archive.members) || 0,
+          +        firstBattleAt: options.archive.firstBattleAt || null,
+          +        lastBattleAt: options.archive.lastBattleAt || null,
+          +      } : null,
+               },
+               group,
+               modes,
+          @@ -554,7 +568,7 @@ export function buildHouseAnalytics(members, options = {}) {
+               members: memberRows.map((r) => ({ id: r.id, displayName: r.displayName, representedBrawlerName: r.representedBrawlerName, currentTrophies: r.currentTrophies, battles: r.battles })),
+               warnings: [
+                 'Partidas observadas pelo site a partir das batalhas recentes da API oficial; não é o histórico da vida inteira da conta.',
+          -      'O site guarda as últimas 100 batalhas observadas de cada membro; períodos longos usam o que continua guardado.',
+          +      'O site guarda todas as partidas que a sincronização observa, sem limite por membro; o passado anterior ao começo da coleta a API oficial não entrega.',
+                 ...(partialMembers ? [`${partialMembers} membro(s) com sincronização parcial ou pendente; o que não veio ficou fora da conta.`] : []),
+                 ...(excludedNoTime ? [`${excludedNoTime} batalha(s) guardada(s) sem horário ficaram fora do período.`] : []),
+                 ...(group.missingTrophyChange ? [`${group.missingTrophyChange} participação(ões) sem variação de troféus informada; ganhou/perdeu soma só o que veio.`] : []),
+          diff --git a/package-lock.json b/package-lock.json
+          index 9dd811b..f893c04 100644
+          --- a/package-lock.json
+          +++ b/package-lock.json
+          @@ -1523,8 +1523,8 @@
+                 }
+               },
+               "node_modules/yargs": {
+          -      "version": "17.7.3",
+          -      "resolved": "https://registry.npmjs.org/yargs/-/yargs-17.7.3.tgz",
+          +      "version": "17.7.4",
+          +      "resolved": "https://registry.npmjs.org/yargs/-/yargs-17.7.4.tgz",
+                 "integrity": "sha512-GZtjxm/J/4TSxuL3FNYjCmLktBTnIw/rVmKSIyKeYAZpmJB2ig9VauCC5xsa82GNKVKDAqpOn3KVzNt0zmrU0g==",
+                 "license": "MIT",
+                 "optional": true,
+          diff --git a/package.json b/package.json
+          index 096f85d..1329839 100644
+          --- a/package.json
+          +++ b/package.json
+          @@ -1,6 +1,6 @@
+           {
+             "name": "star-park-house",
+          -  "version": "7.7.3",
+          +  "version": "7.7.4",
+             "private": true,
+             "type": "module",
+             "description": "Plataforma comunitária independente para a House STAR PARK.",
+          diff --git a/public/app.js b/public/app.js
+          index b1e50d7..cf23e62 100644
+          --- a/public/app.js
+          +++ b/public/app.js
+          @@ -2196,6 +2196,7 @@ const HA_RANKINGS = {
+             mostPlayed: { label: 'Quem mais jogou no período', format: (v) => `${fmt(v)} partidas` },
+             collection: { label: 'Maior coleção', format: (v) => `${fmt(v)} Brawlers` },
+             weekGain: { label: 'Maior saldo da semana', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+          +  mostLost: { label: 'Quem mais perdeu troféu', format: (v) => `−${fmt(v)} troféus` },
+           };
+           const haSigned = (v) => (v == null ? '—' : (v > 0 ? '+' : '') + fmt(v));
+           const haPct = (v) => (v == null ? '—' : String(v).replace('.', ',') + '%');
+          @@ -2521,6 +2522,7 @@ function renderHouseAnalytics() {
+                   ${Object.entries(HA_RANKINGS).map(([key, meta]) => `<button type="button" class="ha-chip ${houseAnalyticsState.ranking === key ? 'is-active' : ''}" data-ha-ranking="${key}">${esc(meta.label)}</button>`).join('')}
+                 </div>
+                 ${houseAnalyticsState.ranking === 'winRate' ? `<p class="ha-note">Mínimo de ${fmt(data.rankings.winRateMinDecided)} partidas decididas.</p>` : ''}
+          +      ${houseAnalyticsState.ranking === 'mostLost' ? `<p class="ha-note">Perda bruta no período: soma só das perdas, sem compensar com os ganhos.</p>` : ''}
+                 ${haRankingList(rankingRows, rankingMeta, data.rankings.totalMembers)}
+               </div>
+             </section>`;
+          diff --git a/public/index.html b/public/index.html
+          index c6092b3..a0bcb82 100644
+          --- a/public/index.html
+          +++ b/public/index.html
+          @@ -5,10 +5,10 @@
+             <meta name="theme-color" content="#137ed1"><link rel="manifest" href="/manifest.webmanifest"><meta name="description" content="STAR PARK — A arena é nossa. Comunidade independente de Brawl Stars.">
+             <title>STAR PARK — A arena é nossa!</title>
+             <link rel="preload" href="/assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+          -  <link rel="stylesheet" href="/fonts.css?v=7.7.3">
+          -  <link rel="stylesheet" href="styles.css?v=7.7.3"><link rel="stylesheet" href="starpark-next.css?v=7.7.3">
+          -<link rel="stylesheet" href="/starpark-7.css?v=7.7.3">
+          -<link rel="stylesheet" href="/replay-7-2.css?v=7.7.3">
+          +  <link rel="stylesheet" href="/fonts.css?v=7.7.4">
+          +  <link rel="stylesheet" href="styles.css?v=7.7.4"><link rel="stylesheet" href="starpark-next.css?v=7.7.4">
+          +<link rel="stylesheet" href="/starpark-7.css?v=7.7.4">
+          +<link rel="stylesheet" href="/replay-7-2.css?v=7.7.4">
+           </head>
+           <body>
+           <div class="app-shell">
+          @@ -191,7 +191,7 @@
+                 <section class="page" id="page-admin-master"><div id="masterContent"></div></section>
+                 <section class="page" id="page-admin-audit"><div class="page-intro"><div><span class="kicker">RASTREABILIDADE</span><h1>Registro de <em>auditoria.</em></h1><p>Ações administrativas sensíveis com autor, horário e detalhes.</p></div></div><div id="auditList" class="admin-list"></div></section>
+                 <section class="page" id="page-admin-privacy"><div class="page-intro"><div><span class="kicker">LGPD & TITULARES</span><h1>Solicitações de <em>privacidade.</em></h1><p>Gerencie pedidos de acesso, correção e exclusão de dados pessoais.</p></div></div><div id="privacyAdminList" class="admin-list"></div><div class="warning-note">Antes do lançamento público, complete a identificação do controlador, a base legal, a retenção e o fluxo de participação dos responsáveis por menores. Este painel não substitui revisão jurídica.</div></section>
+          -      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.7.3</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+          +      <section class="page" id="page-admin-api"><div class="page-intro"><div><span class="kicker">INTEGRAÇÃO OFICIAL</span><h1>API &amp; <em>sincronização.</em></h1><p>Um painel único para cota, gráficos, sincronizações, cofre e sobrevivência — cada número uma vez, sem grade repetida.</p></div></div><div id="gatewayPanel" class="game-panel gw-panel"><div class="panel-head"><div><span class="kicker">PAINEL COMPLETO · 7.7.4</span><h3>Saúde, cota e sincronizações</h3></div><span id="gatewayLevel" class="status-tag">Carregando…</span></div><div class="gw-action-bar"><div><b>Sincronizar agora</b><p>Jogadores pela API oficial; catálogo visual pela fonte pública, mesmo sem chave da Supercell.</p></div><div class="row-actions"><button class="btn btn-outline" id="adminSyncPlayers">SINCRONIZAR JOGADORES ↻</button><button class="btn btn-navy" id="adminSyncBrawlers">ATUALIZAR BRAWLERS ↻</button></div></div><div id="apiAdminFeedback" class="form-feedback" aria-live="polite"></div><div id="gatewayPanelBody"><div class="gw-loading" role="status">Carregando o painel completo…</div></div></div></section>
+                 <section class="page" id="page-admin-settings"><div class="page-intro"><div><span class="kicker">PREFERÊNCIAS DA HOUSE</span><h1>Configurações <em>gerais.</em></h1><p>Parâmetros públicos e regras operacionais da comunidade.</p></div></div><form id="settingsForm" class="form-card settings-form"><label class="toggle-row"><span><b>Recrutamento aberto</b><small>Permite o envio de novas candidaturas públicas.</small></span><input type="checkbox" name="recruitmentOpen"></label><label class="toggle-row"><span><b>Exibir nickname no diretório</b><small>Controla a publicação do nome no jogo.</small></span><input type="checkbox" name="showNickname"></label><label class="toggle-row"><span><b>Exibir tag no perfil público</b><small>Desativado por padrão. Exige autorização.</small></span><input type="checkbox" name="showTag"></label><label class="toggle-row"><span><b>Exibir evolução de troféus</b><small>Mostra a diferença entre troféus atuais e baseline.</small></span><input type="checkbox" name="showEvolution"></label><label>Prazo padrão de reserva (horas)<input name="reservationHours" type="number" min="1" max="336" required></label><button class="btn btn-yellow" type="submit">SALVAR CONFIGURAÇÕES</button><div id="settingsFeedback" class="form-feedback"></div></form></section>
+               </div>
+               <footer class="site-footer"><div class="footer-brand"><span>★</span><b>STAR<span>PARK</span></b></div><p>Este material não é oficial e não é aprovado pela Supercell. Para mais informações, consulte a Política de Conteúdo para Fãs: <a href="http://supercell.com/en/fan-content-policy/pt/" target="_blank" rel="noopener noreferrer">http://supercell.com/en/fan-content-policy/pt/</a>. A STAR PARK é uma House independente.</p><button class="footer-admin-link" type="button" data-go="admin-gate">ACESSO DA ADMINISTRAÇÃO</button><span> A ARENA É NOSSA.</span></footer>
+          @@ -219,8 +219,8 @@
+             </div>
+             <div class="toast" id="toast" role="status" aria-live="polite"></div>
+           </div>
+          -<script src="app.js?v=7.7.3" defer></script>
+          -<script src="starpark-next.js?v=7.7.3" defer></script>
+          -<script src="/starpark-7.js?v=7.7.3" defer></script>
+          -<script src="/replay-7-2.js?v=7.7.3" defer></script>
+          +<script src="app.js?v=7.7.4" defer></script>
+          +<script src="starpark-next.js?v=7.7.4" defer></script>
+          +<script src="/starpark-7.js?v=7.7.4" defer></script>
+          +<script src="/replay-7-2.js?v=7.7.4" defer></script>
+           </body></html>
+          diff --git a/public/starpark-7.js b/public/starpark-7.js
+          index 1550138..344b4cc 100644
+          --- a/public/starpark-7.js
+          +++ b/public/starpark-7.js
+          @@ -132,8 +132,8 @@
+               if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
+               if(journalAssetsPromise)return journalAssetsPromise;
+               journalAssetsPromise=new Promise((resolve,reject)=>{
+          -      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.3';css.dataset.journalAsset='css';
+          -      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.3';script.defer=true;script.dataset.journalAsset='js';
+          +      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.4';css.dataset.journalAsset='css';
+          +      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.4';script.defer=true;script.dataset.journalAsset='js';
+                 let cssDone=false,jsDone=false;
+                 const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
+                 const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
+          diff --git a/public/sw.js b/public/sw.js
+          index 46006a7..2cf6999 100644
+          --- a/public/sw.js
+          +++ b/public/sw.js
+          @@ -4,7 +4,7 @@
+           // do candidato saía no formato antigo. Agora é network-first: busca na rede
+           // (revalidando), guarda a cópia nova e só usa o cache se estiver offline.
+           // Sem ignoreSearch — arquivo de versão velha nunca responde por um pedido novo.
+          -const CACHE='star-park-public-shell-7.7.3';
+          +const CACHE='star-park-public-shell-7.7.4';
+           const STATIC=['/','/index.html','/fonts.css','/styles.css','/starpark-next.css','/starpark-7.css','/replay-7-2.js','/replay-7-2.css','/app.js','/starpark-next.js','/starpark-7.js','/manifest.webmanifest','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2'];
+           self.addEventListener('install',event=>event.waitUntil(
+             caches.open(CACHE)
+          diff --git a/server.mjs b/server.mjs
+          index 349691a..012ce2d 100644
+          --- a/server.mjs
+          +++ b/server.mjs
+          @@ -12,13 +12,14 @@ import { IntelligentActivityManager } from './lib/activity-manager.mjs';
+           import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
+           import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
+           import {buildHouseAnalytics, analyticsDayKey} from './lib/house-analytics.mjs';
+          +import {archiveBattles, archivedBattlesForMember, archiveSummary, compactBattle, battleTupleKey, migrateMemberBattles} from './lib/battle-archive.mjs';
+           import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
+           import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
+           import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
+           import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
+           
+           const ROOT = path.dirname(fileURLToPath(import.meta.url));
+          -const APP_VERSION = '7.7.3';
+          +const APP_VERSION = '7.7.4';
+           const PORT = Number(process.env.PORT || 4173);
+           const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
+           const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
+          @@ -250,7 +251,7 @@ const MAINTENANCE_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset=
+           
+           const defaultStore = () => ({
+             users: [], applications: [], members: [], events: [], announcements: [], weeklyJournal: [], audit: [],
+          -  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [], masterAlerts: [], accessLog: [],
+          +  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [], battleArchive: [], masterAlerts: [], accessLog: [],
+             settings: {recruitmentOpen:process.env.STAR_PARK_RECRUITMENT_OPEN_ON_BOOT==='true',recruitmentClosedMessage:'As inscrições estão temporariamente fechadas.',showNickname:true,showTag:false,showEvolution:true,reservationHours:72,syncIntervalHours:6,syncIntervalSeconds:60},
+           });
+           let store = defaultStore();
+          @@ -493,6 +494,18 @@ async function initStore(){
+               }
+             }
+           }
+          +  // 7.7.4: migração única da janela atual (até 100/membro) para o
+          +  // arquivo permanente, sem dupla contagem (dedupe por tupla). Roda uma
+          +  // vez; o marcador fica em settings e o arquivo cresce daí em diante.
+          +  if (!store.settings?.battleArchiveMigratedAt) {
+          +    await mutate(() => {
+          +      if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+          +      let migrated = 0;
+          +      for (const member of store.members) migrated += migrateMemberBattles(store.battleArchive, member);
+          +      store.settings = { ...store.settings, battleArchiveMigratedAt: nowISO(), battleArchiveMigratedBattles: migrated };
+          +      audit(null, 'Arquivo permanente de partidas criado (7.7.4)', `${migrated} partida(s) da janela atual arquivadas sem dupla contagem; daqui em diante nenhuma partida observada é descartada.`);
+          +    }, { essential: false, origin: 'players', label: 'Migração do arquivo de partidas' }).catch(error => console.error('[STAR PARK] Migração do arquivo de partidas falhou:', fmtError(error)));
+          +  }
+             await ensurePrimaryOwnerMark().catch(error=>console.error('[STAR PARK] Falha ao marcar conta principal:',fmtError(error)));
+           }
+           function stableKey(name){return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
+          @@ -1068,7 +1081,16 @@ function incrementCountMap(target,source){for(const [name,count] of Object.entri
+           // oficial e sem escrita por membro neste caminho.
+           const houseAnalyticsCache = new Map();
+           function houseAnalytics(period, duelA, duelB) {
+          -  const members = store.members.filter(m => m.status === 'ACTIVE');
+          +  // 7.7.4: a Analítica lê o arquivo permanente completo (sem teto de
+          +  // 100), unido à janela recente do membro sem dupla contagem.
+          +  if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+          +  const members = store.members.filter(m => m.status === 'ACTIVE').map(m => {
+          +    const archived = archivedBattlesForMember(store.battleArchive, m.id);
+          +    if (!archived.length) return m;
+          +    const seen = new Set(archived.map(b => { const t = compactBattle(b); return t ? battleTupleKey(t) : b.id; }));
+          +    const extra = (m.battleHistory || []).filter(b => { const t = compactBattle(b); return !t || !seen.has(battleTupleKey(t)); });
+          +    return { ...m, battleHistory: [...archived, ...extra] };
+          +  });
+             const fingerprintSource = members.map(m => [m.id, m.displayName, m.representedBrawlerName, m.currentTrophies, m.apiSyncStatus,
+               (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName].join(':')).join(','),
+               (m.trophyHistory || []).map(t => `${t.capturedAt}:${t.trophies}`).join(','),
+          @@ -1079,7 +1101,7 @@ function houseAnalytics(period, duelA, duelB) {
+             const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
+             const cached = houseAnalyticsCache.get(key);
+             if (cached) return cached;
+          -  const result = buildHouseAnalytics(store.members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name) });
+          +  const result = buildHouseAnalytics(members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name), archive: archiveSummary(store.battleArchive) });
+             houseAnalyticsCache.clear();
+             houseAnalyticsCache.set(key, result);
+             return result;
+          @@ -1087,6 +1109,10 @@ function houseAnalytics(period, duelA, duelB) {
+           
+           function applyBattleRecords(member,records){
+             if(!records.length)return;
+          +  // 7.7.4: toda partida nova observada entra no arquivo permanente
+          +  // (deduplicado); a janela de 100 do membro segue só para Replay/perfil.
+          +  if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+          +  archiveBattles(store.battleArchive, member.id, records);
+             const existing=member.battleUsage||{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};
+             const delta=aggregateBattleStats(records);
+             existing.totalObserved=(Number(existing.totalObserved)||0)+delta.totalObserved;
+          @@ -2399,7 +2425,7 @@ if(req.method==='POST'&&manageUser){
+                    const api=await fetchPlayer(tag,true);const player=api.player||{};const actualName=safeText(player.name,40);if(!actualName)throw httpError(404,'A API não encontrou um perfil válido para esta tag.');
+                    if(actualName.toLocaleLowerCase('pt-BR')!==expectedName.toLocaleLowerCase('pt-BR'))throw httpError(409,`Confirmação diferente do perfil encontrado. A API retornou: ${actualName}.`);
+                    const capturedAt=api.fetchedAt||nowISO();const trophies=validNumber(player.trophies)?Number(player.trophies):null;const battleRecords=extractBattleRecords(api.battlelog,tag,member.id);const newBrawlers=normalizeOwnedBrawlers(player.brawlers);
+          -         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
+          +         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};store.battleArchive=(store.battleArchive||[]).filter(d=>d.memberId!==current.id);current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
+                    playerCache.delete(tag);return sendJSON(res,200,{ok:true,playerTag:tag,gameNickname:actualName,currentTrophies:trophies,baselineStatus:trophies===null?'PENDING_CAPTURE':'CAPTURED'});
+                  }
+                 const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);
+          diff --git a/tests/analitica-house-fase4.test.mjs b/tests/analitica-house-fase4.test.mjs
+          index a2bfee3..b9767c5 100644
+          --- a/tests/analitica-house-fase4.test.mjs
+          +++ b/tests/analitica-house-fase4.test.mjs
+          @@ -95,7 +95,7 @@ test('ranking de taxa de vitória exige mínimo de partidas decididas', () => {
+               member('m1', 'Ana Fictícia', many),
+               member('m2', 'Beto Fictício', few),
+             ], { period: '30', now: NOW });
+          -  // 7.7.3: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
+          +  // 7.7.4: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
+             assert.deepEqual(data.rankings.winRate.map((r) => r.id), ['m1', 'm2']);
+             assert.equal(data.rankings.winRate[1].ranked, false);
+             assert.equal(data.rankings.winRate[1].position, null);
+          diff --git a/tmp/sp774/tests/arquivo-partidas-7-7-4.test.mjs b/tests/arquivo-partidas-7-7-4.test.mjs
+          new file mode 100644
+          index 0000000..a9fa3ab
+          --- /dev/null
+          +++ b/tests/arquivo-partidas-7-7-4.test.mjs
+          @@ -0,0 +1,138 @@
+          +// 7.7.4 — Arquivo permanente de partidas (sem teto de 100) +
+          +// ranking de quem mais perdeu troféu (perda bruta, todos os ativos).
+          +import test from 'node:test';
+          +import assert from 'node:assert/strict';
+          +import {
+          +  archiveBattles, archivedBattlesForMember, archiveSummary,
+          +  migrateMemberBattles, estimateArchiveCost, dailyAggregates, compactBattle,
+          +} from '../lib/battle-archive.mjs';
+          +import { buildHouseAnalytics } from '../lib/house-analytics.mjs';
+          +import { STORE_COLLECTIONS, DEFERRED_COLLECTIONS } from '../lib/firestore-store.mjs';
+          +
+          +const rec = (i, over = {}) => ({
+          +  id: `m1_hash${i}`,
+          +  memberId: 'm1',
+          +  battleTime: new Date(Date.UTC(2026, 11, 1, 12, 0, 0) + i * 3600_000).toISOString(),
+          +  brawlerName: 'Shelly', mode: 'gemGrab', type: 'ranked', map: 'Hard Rock Mine',
+          +  result: i % 2 ? 'defeat' : 'victory', rank: null, trophyChange: i % 2 ? -8 : 10,
+          +  ...over,
+          +});
+          +
+          +test('arquivo cresce além de 100 e reobservar não duplica', () => {
+          +  const docs = [];
+          +  const first = Array.from({ length: 100 }, (_, i) => rec(i));
+          +  assert.equal(archiveBattles(docs, 'm1', first), 100);
+          +  // Mesmo lote de novo (outro ciclo/retry): nada novo, nenhuma escrita.
+          +  const snapshot = JSON.stringify(docs);
+          +  assert.equal(archiveBattles(docs, 'm1', first), 0);
+          +  assert.equal(JSON.stringify(docs), snapshot);
+          +  // Mais 150 partidas: passa de 100 sem descartar as antigas.
+          +  const more = Array.from({ length: 150 }, (_, i) => rec(100 + i));
+          +  assert.equal(archiveBattles(docs, 'm1', more), 150);
+          +  assert.equal(archivedBattlesForMember(docs, 'm1').length, 250);
+          +  assert.equal(archiveSummary(docs).totalBattles, 250);
+          +});
+          +
+          +test('migração da janela de 100 é idempotente e sem dupla contagem', () => {
+          +  const docs = [];
+          +  const member = { id: 'm1', battleHistory: Array.from({ length: 100 }, (_, i) => rec(i)) };
+          +  assert.equal(migrateMemberBattles(docs, member), 100);
+          +  assert.equal(migrateMemberBattles(docs, member), 0);
+          +  // Partida nova que também está na janela não duplica na migração seguinte.
+          +  member.battleHistory.push(rec(100));
+          +  assert.equal(migrateMemberBattles(docs, member), 1);
+          +  assert.equal(archivedBattlesForMember(docs, 'm1').length, 101);
+          +});
+          +
+          +test('mesma partida compartilhada: participações preservadas, grupo conta uma vez', () => {
+          +  const docs = [];
+          +  const shared = {
+          +    battleTime: '2026-12-27T15:00:00.000Z', mode: 'gemGrab', type: 'ranked',
+          +    map: 'Hard Rock Mine', result: 'victory', rank: null,
+          +  };
+          +  archiveBattles(docs, 'a', [{ ...shared, memberId: 'a', brawlerName: 'Shelly', trophyChange: 10 }]);
+          +  archiveBattles(docs, 'b', [{ ...shared, memberId: 'b', brawlerName: 'Colt', trophyChange: 10 }]);
+          +  assert.equal(archiveSummary(docs).totalBattles, 2); // 2 participações guardadas
+          +  const members = ['a', 'b'].map((id) => ({
+          +    id, status: 'ACTIVE', displayName: id.toUpperCase(), representedBrawlerName: 'Shelly',
+          +    currentTrophies: 1000, battleHistory: archivedBattlesForMember(docs, id),
+          +  }));
+          +  const data = buildHouseAnalytics(members, { period: 'all', now: new Date('2026-12-28T12:00:00Z') });
+          +  assert.equal(data.group.battles, 1); // partida única no grupo
+          +  assert.equal(data.group.participations, 2);
+          +  assert.equal(data.group.sharedBattles, 1);
+          +  assert.equal(data.group.gained, 20); // cada um ganhou os seus
+          +});
+          +
+          +test('agregados diários reconciliam com as partidas (dia America/Belem)', () => {
+          +  const docs = [];
+          +  // 2026-12-28T02:30Z = 2026-12-27 23:30 em Belém (UTC-3): dia 27.
+          +  archiveBattles(docs, 'm1', [
+          +    rec(0, { battleTime: '2026-12-28T02:30:00.000Z', result: 'defeat', trophyChange: -8 }),
+          +    rec(1, { battleTime: '2026-12-28T03:30:00.000Z', result: 'victory', trophyChange: 10 }),
+          +  ]);
+          +  const daily = Object.assign({}, ...docs.map((d) => d.daily));
+          +  assert.equal(daily['2026-12-27'].battles, 1);
+          +  assert.equal(daily['2026-12-27'].lost, 8);
+          +  assert.equal(daily['2026-12-28'].battles, 1);
+          +  assert.equal(daily['2026-12-28'].gained, 10);
+          +  const total = Object.values(daily).reduce((s, d) => s + d.battles, 0);
+          +  assert.equal(total, archiveSummary(docs).totalBattles);
+          +  // dailyAggregates puro bate com o guardado.
+          +  assert.deepEqual(dailyAggregates(docs.flatMap((d) => d.battles)), daily);
+          +});
+          +
+          +test('coleção battleArchive existe e é deferred no boot', () => {
+          +  assert.ok(STORE_COLLECTIONS.includes('battleArchive'));
+          +  assert.ok(DEFERRED_COLLECTIONS.includes('battleArchive'));
+          +});
+          +
+          +test('estimativa de custo cabe nos limites com 38 membros', () => {
+          +  const est = estimateArchiveCost({ members: 38, battlesPerMemberPerDay: 20, sessionsPerMemberPerDay: 4 });
+          +  assert.equal(est.participationsPerMonth, 38 * 20 * 30);
+          +  assert.ok(est.archiveWritesPerDay <= 200, `escritas/dia ${est.archiveWritesPerDay}`);
+          +  assert.ok(est.storageMbPerMonth < 5, `MB/mês ${est.storageMbPerMonth}`);
+          +  assert.ok(est.monthsToFillFreeStorage > 60);
+          +  // Tupla compacta real fica perto da premissa de bytes.
+          +  const bytes = Buffer.byteLength(JSON.stringify(compactBattle(rec(0))));
+          +  assert.ok(bytes < 130, `tupla ${bytes} bytes`);
+          +});
+          +
+          +test('ranking quem mais perdeu: perda bruta, todos, empate e marcações', () => {
+          +  const mk = (id, battles) => ({
+          +    id, status: 'ACTIVE', displayName: id, representedBrawlerName: 'Shelly',
+          +    currentTrophies: 1000, battleHistory: battles,
+          +  });
+          +  const b = (result, trophyChange, hour) => ({
+          +    battleTime: `2026-12-27T${String(hour).padStart(2, '0')}:00:00.000Z`,
+          +    brawlerName: 'Shelly', mode: 'gemGrab', type: 'ranked', map: 'M', result, rank: null, trophyChange,
+          +  });
+          +  const members = [
+          +    // Perdeu 30 no bruto, ganhou 100: saldo positivo, mas lidera a perda.
+          +    mk('perdeu-muito', [b('defeat', -10, 10), b('defeat', -10, 11), b('defeat', -10, 12), b('victory', 100, 13)]),
+          +    mk('empatado-a', [b('defeat', -20, 10)]),
+          +    mk('empatado-b', [b('defeat', -5, 10), b('defeat', -15, 11)]),
+          +    mk('nao-perdeu', [b('victory', 10, 10)]),
+          +    mk('sem-partidas', []),
+          +  ];
+          +  const data = buildHouseAnalytics(members, { period: '7', now: new Date('2026-12-28T12:00:00Z') });
+          +  const rows = data.rankings.mostLost;
+          +  assert.equal(rows.length, 5); // todos os ativos, sem corte
+          +  assert.equal(data.rankings.totalMembers, 5);
+          +  assert.equal(rows[0].id, 'perdeu-muito');
+          +  assert.equal(rows[0].value, 30); // bruta, sem compensar os +100
+          +  assert.equal(rows[0].position, 1);
+          +  const tied = rows.filter((r) => r.value === 20);
+          +  assert.equal(tied.length, 2);
+          +  assert.ok(tied.every((r) => r.position === 2)); // empate = mesma posição
+          +  const noLoss = rows.find((r) => r.id === 'nao-perdeu');
+          +  assert.equal(noLoss.ranked, false);
+          +  assert.equal(noLoss.position, null);
+          +  assert.match(noLoss.note, /não perdeu/);
+          +  const noGames = rows.find((r) => r.id === 'sem-partidas');
+          +  assert.equal(noGames.ranked, false);
+          +  assert.match(noGames.note, /sem partidas/);
+          +  // Soma das perdas do ranking reconcilia com o grupo.
+          +  const rankedSum = rows.filter((r) => r.ranked).reduce((s, r) => s + r.value, 0);
+          +  assert.equal(rankedSum, data.group.lost);
+          +});
+          diff --git a/tests/audit-7-1-0.test.mjs b/tests/audit-7-1-0.test.mjs
+          index e358864..b937cd0 100644
+          --- a/tests/audit-7-1-0.test.mjs
+          +++ b/tests/audit-7-1-0.test.mjs
+          @@ -48,8 +48,8 @@ test('auditoria 7.6.1: Jornal revogado, palco fica só para o Replay e cache é
+             assert.match(sp7, /O Jornal saiu do site; seu Replay continua\./);
+             assert.match(sp7, /member-journal/);
+             assert.doesNotMatch(sp7, /sp7-j-slides|título \| valor/);
+          -  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.7\.3/);
+          -  assert.match(html, /app\.js\?v=7\.7\.3/);
+          -  assert.match(sw, /7\.7\.3/);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.3');
+          +  assert.doesNotMatch(html, /journal-replay\.(?:css|js)/); assert.match(sp7, /journal-replay\.css\?v=7\.7\.4/);
+          +  assert.match(html, /app\.js\?v=7\.7\.4/);
+          +  assert.match(sw, /7\.7\.4/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.4');
+           });
+          diff --git a/tests/auditoria-7-6-3.test.mjs b/tests/auditoria-7-6-3.test.mjs
+          index d0167eb..436ee84 100644
+          --- a/tests/auditoria-7-6-3.test.mjs
+          +++ b/tests/auditoria-7-6-3.test.mjs
+          @@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
+               read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
+             ]);
+             const version = JSON.parse(pkg).version;
+          -  assert.equal(version, '7.7.3');
+          +  assert.equal(version, '7.7.4');
+             assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
+             const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
+             assert.ok(versions.length >= 9, 'index tem assets versionados');
+          diff --git a/tests/corrigir-membro-7-6-9.test.mjs b/tests/corrigir-membro-7-6-9.test.mjs
+          index 7aebb4c..e91051f 100644
+          --- a/tests/corrigir-membro-7-6-9.test.mjs
+          +++ b/tests/corrigir-membro-7-6-9.test.mjs
+          @@ -181,10 +181,10 @@ test('7.6.11 permissão: membro não corrige e administração sem telefone não
+           
+           test('7.6.11 tela: CORRIGIR substitui o botão de tag e a página reúne tudo', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const html = await (await fetch(`${base}/`)).text();
+             assert.match(html, /id="page-admin-member-correct"/);
+          -  const js = await (await fetch(`${base}/app.js?v=7.7.3`)).text();
+          +  const js = await (await fetch(`${base}/app.js?v=7.7.4`)).text();
+             assert.match(js, /data-correct-member/);
+             assert.match(js, />CORRIGIR<\/button>/);
+             assert.ok(!js.includes('data-correct-player-tag'), 'botão antigo de tag saiu da lista');
+          diff --git a/tests/desatualizados-7-6-12.test.mjs b/tests/desatualizados-7-6-12.test.mjs
+          index d601e97..f03bebe 100644
+          --- a/tests/desatualizados-7-6-12.test.mjs
+          +++ b/tests/desatualizados-7-6-12.test.mjs
+          @@ -52,7 +52,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex') }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -166,11 +166,11 @@ test('7.7.1 versão consistente em tudo', async () => {
+               read('package.json'), read('server.mjs'), read('public/index.html'),
+               read('public/sw.js'), read('README.md'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.3');
+          -  assert.match(server, /APP_VERSION = '7\.7\.3'/);
+          -  assert.match(html, /\?v=7\.7\.3/);
+          -  assert.match(html, /PAINEL COMPLETO · 7\.7\.3/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.4');
+          +  assert.match(server, /APP_VERSION = '7\.7\.4'/);
+          +  assert.match(html, /\?v=7\.7\.4/);
+          +  assert.match(html, /PAINEL COMPLETO · 7\.7\.4/);
+             assert.doesNotMatch(html, /7\.6\.12/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.3/);
+          -  assert.match(readme, /^# STAR PARK 7\.7\.3/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.4/);
+          +  assert.match(readme, /^# STAR PARK 7\.7\.4/);
+           });
+          diff --git a/tests/journal-7-1-0.test.mjs b/tests/journal-7-1-0.test.mjs
+          index f238f09..fe1dcdf 100644
+          --- a/tests/journal-7-1-0.test.mjs
+          +++ b/tests/journal-7-1-0.test.mjs
+          @@ -409,7 +409,7 @@ after(async () => {
+           
+           test('integração: versão 7.2.0, allowlist do replay e textos sem provedor', async () => {
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const serverSource = await fs.readFile(path.join(ROOT, 'server.mjs'), 'utf8');
+             assert.ok(serverSource.includes("'/journal-replay.js'"));
+             assert.ok(serverSource.includes("'/journal-replay.css'"));
+          diff --git a/tests/lista-e-senhas-7-6-2.test.mjs b/tests/lista-e-senhas-7-6-2.test.mjs
+          index 4d67c07..531f5b8 100644
+          --- a/tests/lista-e-senhas-7-6-2.test.mjs
+          +++ b/tests/lista-e-senhas-7-6-2.test.mjs
+          @@ -71,7 +71,7 @@ before(async () => {
+             await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
+             child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const ownerLogin = await login('dona', 'SenhaDaDona!2026');
+             assert.equal(ownerLogin.response.status, 200);
+             assert.equal(ownerLogin.body.user.mustChangePassword, false);
+          diff --git a/tests/pdf-e-cache-7-6-4.test.mjs b/tests/pdf-e-cache-7-6-4.test.mjs
+          index 9eb8fde..d86e65c 100644
+          --- a/tests/pdf-e-cache-7-6-4.test.mjs
+          +++ b/tests/pdf-e-cache-7-6-4.test.mjs
+          @@ -40,7 +40,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
+          @@ -82,7 +82,7 @@ test('7.6.4 PDF baixa pela rota direta, protegido por permissão', async () => {
+           
+           test('7.6.4 service worker network-first, install com reload e registro sem cache', async () => {
+             const [sw, sp7] = await Promise.all([read('public/sw.js'), read('public/starpark-7.js')]);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.3/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.4/);
+             // Install fura o cache HTTP velho.
+             assert.match(sw, /fetch\(item,\{cache:'reload'\}\)/);
+             // Fetch busca na rede primeiro, revalidando; cache é só reserva offline.
+          @@ -111,7 +111,7 @@ test('7.6.4 servidor: asset sem versão é no-cache, versionado continua immutab
+             assert.equal(unversioned.status, 200);
+             assert.equal(unversioned.headers.get('cache-control'), 'no-cache');
+             await unversioned.arrayBuffer();
+          -  const versioned = await fetch(`${base}/app.js?v=7.7.3`);
+          +  const versioned = await fetch(`${base}/app.js?v=7.7.4`);
+             assert.equal(versioned.status, 200);
+             assert.match(versioned.headers.get('cache-control') || '', /max-age=31536000, immutable/);
+             await versioned.arrayBuffer();
+          diff --git a/tests/rank-todos-7-7-3.test.mjs b/tests/rank-todos-7-7-3.test.mjs
+          index a1adb6c..53e3f07 100644
+          --- a/tests/rank-todos-7-7-3.test.mjs
+          +++ b/tests/rank-todos-7-7-3.test.mjs
+          @@ -5,7 +5,7 @@ import path from 'node:path';
+           import { fileURLToPath } from 'node:url';
+           import { buildHouseAnalytics } from '../lib/house-analytics.mjs';
+           
+          -// 7.7.3 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
+          +// 7.7.4 — Rankings com todos: nenhum membro ativo e nenhum Brawler do
+           // catálogo some por corte de 10 ou por falta de dado no período.
+           // Todos os dados deste teste são fictícios.
+           const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+          diff --git a/tests/relacao-completa-7-6-3.test.mjs b/tests/relacao-completa-7-6-3.test.mjs
+          index 5edd3cb..027626e 100644
+          --- a/tests/relacao-completa-7-6-3.test.mjs
+          +++ b/tests/relacao-completa-7-6-3.test.mjs
+          @@ -66,7 +66,7 @@ before(async () => {
+               stdio: 'ignore',
+             });
+             const health = await wait();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+             const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
+             assert.equal(login.status, 200);
+             const cookies = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+          diff --git a/tests/replay-7-2-0.test.mjs b/tests/replay-7-2-0.test.mjs
+          index f25a09c..f048ee6 100644
+          --- a/tests/replay-7-2-0.test.mjs
+          +++ b/tests/replay-7-2-0.test.mjs
+          @@ -120,8 +120,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
+           
+           test('7.2.0 index carrega replay com cache 7.2.0', async () => {
+             const html = await read('public/index.html');
+          -  assert.match(html, /replay-7-2\.css\?v=7\.7\.3/);
+          -  assert.match(html, /replay-7-2\.js\?v=7\.7\.3/);
+          -  assert.match(html, /app\.js\?v=7\.7\.3/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.7\.4/);
+          +  assert.match(html, /replay-7-2\.js\?v=7\.7\.4/);
+          +  assert.match(html, /app\.js\?v=7\.7\.4/);
+             assert.doesNotMatch(html, /\?v=7\.1\.1/);
+           });
+          diff --git a/tests/revogacao-jornal-7-6-0.test.mjs b/tests/revogacao-jornal-7-6-0.test.mjs
+          index 85491c2..a975129 100644
+          --- a/tests/revogacao-jornal-7-6-0.test.mjs
+          +++ b/tests/revogacao-jornal-7-6-0.test.mjs
+          @@ -11,11 +11,11 @@ test('7.6.2 versão consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.3');
+          -  assert.match(server, /APP_VERSION = '7\.7\.3'/);
+          -  assert.match(html, /\?v=7\.7\.3/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.4');
+          +  assert.match(server, /APP_VERSION = '7\.7\.4'/);
+          +  assert.match(html, /\?v=7\.7\.4/);
+             assert.doesNotMatch(html, /7\.5\.6/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.3/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.4/);
+           });
+           
+           test('7.6.1 Jornal sai da home, do menu e do admin; link antigo cai em página limpa', async () => {
+          diff --git a/tests/temporada-7-2-1.test.mjs b/tests/temporada-7-2-1.test.mjs
+          index 7193ddb..89c4613 100644
+          --- a/tests/temporada-7-2-1.test.mjs
+          +++ b/tests/temporada-7-2-1.test.mjs
+          @@ -56,10 +56,10 @@ test('7.2.1 versao consistente', async () => {
+             const [pkg, server, html, sw] = await Promise.all([
+               read('package.json'), read('server.mjs'), read('public/index.html'), read('public/sw.js'),
+             ]);
+          -  assert.equal(JSON.parse(pkg).version, '7.7.3');
+          -  assert.match(server, /APP_VERSION = '7\.7\.3'/);
+          -  assert.match(html, /replay-7-2\.css\?v=7\.7\.3/);
+          -  assert.match(sw, /star-park-public-shell-7\.7\.3/);
+          +  assert.equal(JSON.parse(pkg).version, '7.7.4');
+          +  assert.match(server, /APP_VERSION = '7\.7\.4'/);
+          +  assert.match(html, /replay-7-2\.css\?v=7\.7\.4/);
+          +  assert.match(sw, /star-park-public-shell-7\.7\.4/);
+           });
+           
+           test('7.2.1 imagens da Temporada e icones sem quadrado vazio', async () => {
+          diff --git a/tests/vinculo-candidatura-7-6-8.test.mjs b/tests/vinculo-candidatura-7-6-8.test.mjs
+          index ee01f32..bbd2631 100644
+          --- a/tests/vinculo-candidatura-7-6-8.test.mjs
+          +++ b/tests/vinculo-candidatura-7-6-8.test.mjs
+          @@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
+             assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
+             assert.match(appJs, /app\.id===member\.applicationId\|\|clean\(app\.playerTag\)===clean\(member\.playerTag\)/); // 7.6.11 fusão: mesma regra, no cartão único
+             const health = await (await fetch(`${base}/api/health`)).json();
+          -  assert.equal(health.appVersion, '7.7.3');
+          +  assert.equal(health.appVersion, '7.7.4');
+           });
+          PATCH_EOF
+          git apply --check /tmp/star-park-7-7-4-arquivo-partidas.patch
+          git apply /tmp/star-park-7-7-4-arquivo-partidas.patch
+      - name: Instalar dependências e testar
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm ci --ignore-scripts
+          node --check public/app.js
+          node --check public/starpark-next.js
+          node --check public/starpark-7.js
+          node --check public/replay-7-2.js
+          node --check public/sw.js
+          node --check server.mjs
+          node --check lib/house-analytics.mjs
+          node --check lib/battle-archive.mjs
+          npm test
+          git diff --check
+      - name: Um commit e um PR para revisão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "STAR PARK 7.7.4 — Arquivo permanente de partidas e ranking de quem mais perdeu"
+          git push origin "HEAD:${{ steps.branch.outputs.branch }}"
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.7.4 — Arquivo permanente de partidas e ranking de quem mais perdeu" --body "Pedido da Zilene em 28/12/2026: guardar todas as partidas daqui pra frente, sem limite de 100 por membro, e ranking de quem mais perdeu troféu. Arquivo permanente na coleção battleArchive (um documento compacto por membro-mês, agregados diários 00:00-23:59 America/Belem, deduplicação por tupla, escrita só com partida nova, deferred no boot). Migração única da janela atual de até 100/membro sem dupla contagem. Analítica lê o histórico completo observado com rótulo honesto do começo da coleta; passado anterior a API oficial não entrega. Ranking mostLost: perda bruta no período sem compensar ganhos, todos os ativos sem corte, empate mesma posição, quem não perdeu/sem partidas no fim marcado. Custo estimado com 38 membros: cerca de 152 escritas extras/dia no pior cenário de sessões e cerca de 2,2 MB/mês. Testes locais 230/230, incluindo deduplicação, migração, crescimento além de 100 e o ranking novo. Sem merge e sem deploy automáticos."
