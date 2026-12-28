@@ -12,13 +12,14 @@ import { IntelligentActivityManager } from './lib/activity-manager.mjs';
 import { IntelligentSyncScheduler } from './lib/sync-scheduler.mjs';
 import {aggregateBattleStats, extractBattleRecords, normalizePlayerStats} from './lib/brawl-stats.mjs';
 import {buildHouseAnalytics, analyticsDayKey} from './lib/house-analytics.mjs';
+import {archiveBattles, archivedBattlesForMember, archiveSummary, compactBattle, battleTupleKey, migrateMemberBattles} from './lib/battle-archive.mjs';
 import {applicationWasApproved, memberAccountEligible, memberApplicationLinked, findLinkableApplication, syncLinkedApplicationTag, accountRoles} from './lib/star-park-domain.mjs';
 import {normalizeClubProfile, findDepartedClubMembers, appendClubTrophyPoint} from './lib/clubs.mjs';
 import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.3';
+const APP_VERSION = '7.7.4';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -250,7 +251,7 @@ const MAINTENANCE_HTML = `<!doctype html><html lang="pt-BR"><head><meta charset=
 
 const defaultStore = () => ({
   users: [], applications: [], members: [], events: [], announcements: [], weeklyJournal: [], audit: [],
-  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [], masterAlerts: [], accessLog: [],
+  privacyRequests: [], snapshots: [], messageLogs: [], accountRequests: [], memberExitArchive: [], clubs: [], clubExitArchive: [], battleArchive: [], masterAlerts: [], accessLog: [],
   settings: {recruitmentOpen:process.env.STAR_PARK_RECRUITMENT_OPEN_ON_BOOT==='true',recruitmentClosedMessage:'As inscrições estão temporariamente fechadas.',showNickname:true,showTag:false,showEvolution:true,reservationHours:72,syncIntervalHours:6,syncIntervalSeconds:60},
 });
 let store = defaultStore();
@@ -493,6 +494,18 @@ async function initStore(){
     }
   }
 }
+  // 7.7.4: migração única da janela atual (até 100/membro) para o
+  // arquivo permanente, sem dupla contagem (dedupe por tupla). Roda uma
+  // vez; o marcador fica em settings e o arquivo cresce daí em diante.
+  if (!store.settings?.battleArchiveMigratedAt) {
+    await mutate(() => {
+      if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+      let migrated = 0;
+      for (const member of store.members) migrated += migrateMemberBattles(store.battleArchive, member);
+      store.settings = { ...store.settings, battleArchiveMigratedAt: nowISO(), battleArchiveMigratedBattles: migrated };
+      audit(null, 'Arquivo permanente de partidas criado (7.7.4)', `${migrated} partida(s) da janela atual arquivadas sem dupla contagem; daqui em diante nenhuma partida observada é descartada.`);
+    }, { essential: false, origin: 'players', label: 'Migração do arquivo de partidas' }).catch(error => console.error('[STAR PARK] Migração do arquivo de partidas falhou:', fmtError(error)));
+  }
   await ensurePrimaryOwnerMark().catch(error=>console.error('[STAR PARK] Falha ao marcar conta principal:',fmtError(error)));
 }
 function stableKey(name){return String(name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
@@ -1068,7 +1081,16 @@ function incrementCountMap(target,source){for(const [name,count] of Object.entri
 // oficial e sem escrita por membro neste caminho.
 const houseAnalyticsCache = new Map();
 function houseAnalytics(period, duelA, duelB) {
-  const members = store.members.filter(m => m.status === 'ACTIVE');
+  // 7.7.4: a Analítica lê o arquivo permanente completo (sem teto de
+  // 100), unido à janela recente do membro sem dupla contagem.
+  if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+  const members = store.members.filter(m => m.status === 'ACTIVE').map(m => {
+    const archived = archivedBattlesForMember(store.battleArchive, m.id);
+    if (!archived.length) return m;
+    const seen = new Set(archived.map(b => { const t = compactBattle(b); return t ? battleTupleKey(t) : b.id; }));
+    const extra = (m.battleHistory || []).filter(b => { const t = compactBattle(b); return !t || !seen.has(battleTupleKey(t)); });
+    return { ...m, battleHistory: [...archived, ...extra] };
+  });
   const fingerprintSource = members.map(m => [m.id, m.displayName, m.representedBrawlerName, m.currentTrophies, m.apiSyncStatus,
     (m.battleHistory || []).map(b => [b.id, b.battleTime, b.trophyChange, b.result, b.mode, b.map, b.brawlerName].join(':')).join(','),
     (m.trophyHistory || []).map(t => `${t.capturedAt}:${t.trophies}`).join(','),
@@ -1079,7 +1101,7 @@ function houseAnalytics(period, duelA, duelB) {
   const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
   const cached = houseAnalyticsCache.get(key);
   if (cached) return cached;
-  const result = buildHouseAnalytics(store.members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name) });
+  const result = buildHouseAnalytics(members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name), archive: archiveSummary(store.battleArchive) });
   houseAnalyticsCache.clear();
   houseAnalyticsCache.set(key, result);
   return result;
@@ -1087,6 +1109,10 @@ function houseAnalytics(period, duelA, duelB) {
 
 function applyBattleRecords(member,records){
   if(!records.length)return;
+  // 7.7.4: toda partida nova observada entra no arquivo permanente
+  // (deduplicado); a janela de 100 do membro segue só para Replay/perfil.
+  if (!Array.isArray(store.battleArchive)) store.battleArchive = [];
+  archiveBattles(store.battleArchive, member.id, records);
   const existing=member.battleUsage||{totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};
   const delta=aggregateBattleStats(records);
   existing.totalObserved=(Number(existing.totalObserved)||0)+delta.totalObserved;
@@ -2399,7 +2425,7 @@ if(req.method==='POST'&&manageUser){
          const api=await fetchPlayer(tag,true);const player=api.player||{};const actualName=safeText(player.name,40);if(!actualName)throw httpError(404,'A API não encontrou um perfil válido para esta tag.');
          if(actualName.toLocaleLowerCase('pt-BR')!==expectedName.toLocaleLowerCase('pt-BR'))throw httpError(409,`Confirmação diferente do perfil encontrado. A API retornou: ${actualName}.`);
          const capturedAt=api.fetchedAt||nowISO();const trophies=validNumber(player.trophies)?Number(player.trophies):null;const battleRecords=extractBattleRecords(api.battlelog,tag,member.id);const newBrawlers=normalizeOwnedBrawlers(player.brawlers);
-         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
+         await mutate(()=>{const current=store.members.find(m=>m.id===member.id);if(!current)throw httpError(404,'Membro não encontrado.');if(store.members.some(m=>m.id!==current.id&&m.status==='ACTIVE'&&cleanTag(m.playerTag)===tag))throw httpError(409,'A tag foi vinculada a outro membro durante a operação.');if(store.applications.some(a=>a.id!==current.applicationId&&activeStatuses.has(a.status)&&cleanTag(a.playerTag)===tag))throw httpError(409,'A tag foi reservada por outra candidatura durante a operação.');const oldTag=cleanTag(current.playerTag);const archived={playerTag:oldTag,gameNickname:current.gameNickname||null,changedAt:nowISO(),changedBy:user.id,reason,baselineTrophies:current.baselineTrophies??null,currentTrophies:current.currentTrophies??null,playerStats:current.playerStats||null,brawlers:current.brawlers||[],recentBattles:current.recentBattles||[],apiSyncStatus:current.apiSyncStatus||null,apiSyncError:current.apiSyncError||null,trophyHistory:current.trophyHistory||[],battleHistory:current.battleHistory||[],battleUsage:current.battleUsage||null};current.tagHistory=[...(current.tagHistory||[]),archived];current.previousPlayerTags=[...new Set([...(current.previousPlayerTags||[]),oldTag].filter(Boolean))];current.playerTag=tag;current.gameNickname=actualName;current.currentTrophies=trophies;current.currentTrophiesCapturedAt=capturedAt;current.baselineTrophies=trophies;current.baselineCapturedAt=trophies===null?null:capturedAt;current.baselineStatus=trophies===null?'PENDING_CAPTURE':'CAPTURED';current.playerStats=normalizePlayerStats(player);current.brawlers=newBrawlers;current.apiSyncStatus=api.battlelogAvailable?'OK':'PARTIAL';current.apiSyncError=api.battlelogError||null;current.lastSyncAttemptAt=capturedAt;current.lastBattleLogSyncAt=api.battlelogAvailable?capturedAt:(current.lastBattleLogSyncAt||null);current.trophyHistory=trophies===null?[]:[{trophies,capturedAt,source:'tag-correction-baseline'}];current.battleHistory=[];current.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};store.battleArchive=(store.battleArchive||[]).filter(d=>d.memberId!==current.id);current.recentBattles=(api.battlelog||[]).map(x=>({brawlerName:battleBrawlerName(x,tag)})).filter(x=>x.brawlerName);applyBattleRecords(current,battleRecords);if(trophies!==null)store.snapshots.push({id:id(),memberId:current.id,trophies,capturedAt,source:'tag-correction-baseline',syncStatus:'CAPTURED'});const syncedApplication=syncLinkedApplicationTag(current,store.applications,tag,user.name||'Administração STAR PARK',nowISO());audit(user,'Tag de membro corrigida',`${current.displayName}: #${oldTag} → #${tag} • API: ${actualName} • Motivo: ${reason}${syncedApplication?' • tag da candidatura vinculada sincronizada':''}`);});
          playerCache.delete(tag);return sendJSON(res,200,{ok:true,playerTag:tag,gameNickname:actualName,currentTrophies:trophies,baselineStatus:trophies===null?'PENDING_CAPTURE':'CAPTURED'});
        }
       const memberStatus=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/status$/);

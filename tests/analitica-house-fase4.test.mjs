@@ -95,7 +95,7 @@ test('ranking de taxa de vitória exige mínimo de partidas decididas', () => {
     member('m1', 'Ana Fictícia', many),
     member('m2', 'Beto Fictício', few),
   ], { period: '30', now: NOW });
-  // 7.7.3: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
+  // 7.7.4: ninguém some — quem não atinge o mínimo vai para o fim, marcado.
   assert.deepEqual(data.rankings.winRate.map((r) => r.id), ['m1', 'm2']);
   assert.equal(data.rankings.winRate[1].ranked, false);
   assert.equal(data.rankings.winRate[1].position, null);
