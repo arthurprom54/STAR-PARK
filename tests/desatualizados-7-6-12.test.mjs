@@ -52,7 +52,7 @@ before(async () => {
   await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
   child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex') }, stdio: 'ignore' });
   const health = await wait();
-  assert.equal(health.appVersion, '7.7.1');
+  assert.equal(health.appVersion, '7.7.2');
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'dona', password: 'SenhaDaDona!2026' }) });
   assert.equal(login.status, 200);
   ownerAuth = { cookie: login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ') };
@@ -166,11 +166,11 @@ test('7.7.1 versão consistente em tudo', async () => {
     read('package.json'), read('server.mjs'), read('public/index.html'),
     read('public/sw.js'), read('README.md'),
   ]);
-  assert.equal(JSON.parse(pkg).version, '7.7.1');
-  assert.match(server, /APP_VERSION = '7\.7\.1'/);
-  assert.match(html, /\?v=7\.7\.1/);
-  assert.match(html, /PAINEL COMPLETO · 7\.7\.1/);
+  assert.equal(JSON.parse(pkg).version, '7.7.2');
+  assert.match(server, /APP_VERSION = '7\.7\.2'/);
+  assert.match(html, /\?v=7\.7\.2/);
+  assert.match(html, /PAINEL COMPLETO · 7\.7\.2/);
   assert.doesNotMatch(html, /7\.6\.12/);
-  assert.match(sw, /star-park-public-shell-7\.7\.1/);
-  assert.match(readme, /^# STAR PARK 7\.7\.1/);
+  assert.match(sw, /star-park-public-shell-7\.7\.2/);
+  assert.match(readme, /^# STAR PARK 7\.7\.2/);
 });
