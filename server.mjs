@@ -18,7 +18,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.2';
+const APP_VERSION = '7.7.3';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -1075,11 +1075,11 @@ function houseAnalytics(period, duelA, duelB) {
     (m.brawlers || []).map(b => `${b.name}:${b.trophies}`).join(','),
     m.baselineTrophies ?? '', JSON.stringify(m.playerStats || null),
     JSON.stringify(m.battleUsage || null)].join('|')).join('||');
-  const fingerprint = crypto.createHash('sha256').update(fingerprintSource).digest('hex');
+  const fingerprint = crypto.createHash('sha256').update(fingerprintSource + '||' + roster.map(b => b.name).join(',')).digest('hex');
   const key = [period, duelA || '', duelB || '', analyticsDayKey(new Date()), fingerprint].join('|');
   const cached = houseAnalyticsCache.get(key);
   if (cached) return cached;
-  const result = buildHouseAnalytics(store.members, { period, duelA, duelB });
+  const result = buildHouseAnalytics(store.members, { period, duelA, duelB, brawlerCatalog: roster.map(b => b.name) });
   houseAnalyticsCache.clear();
   houseAnalyticsCache.set(key, result);
   return result;

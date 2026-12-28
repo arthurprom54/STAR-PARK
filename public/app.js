@@ -2289,17 +2289,19 @@ function haColumnChart(rows, emptyText) {
   }).join('')}</div>`;
 }
 
-function haBrawlerBars(rows) {
-  const top = (rows || []).slice(0, 6);
-  if (!top.length) return '<div class="empty-box small-empty">Sem partidas observadas neste período.</div>';
-  const max = Math.max(1, top[0].battles);
+function haBrawlerBars(rows, catalogTotal) {
+  const all = rows || [];
+  if (!all.length) return '<div class="empty-box small-empty">Sem Brawlers no catálogo.</div>';
+  const max = Math.max(1, all[0].battles);
+  const withBattles = all.filter((r) => r.battles > 0).length;
   const palette = ['#8662e8', '#1686e7', '#ff568b', '#ff8a32', '#1db584', '#42c5f1'];
-  return `<div class="ha-hbars">${top.map((row, i) => `
-    <div class="ha-hbar">
-      <span class="ha-hbar-name">${esc(row.name)}</span>
-      <span class="ha-hbar-track"><i style="width:${Math.max(5, Math.round(row.battles / max * 100))}%;background:linear-gradient(90deg,${palette[i % palette.length]},${palette[i % palette.length]}99)"></i></span>
+  return `<p class="ha-note ha-note-center">${fmt(all.length)} de ${fmt(catalogTotal ?? all.length)} Brawlers do catálogo · ${fmt(withBattles)} com partidas no período · role para ver todos</p>
+  <div class="ha-hbars ha-hbars-scroll">${all.map((row, i) => `
+    <div class="ha-hbar${row.battles > 0 ? '' : ' ha-hbar-zero'}">
+      <span class="ha-hbar-name">${row.position ? row.position + 'º ' : ''}${esc(row.name)}</span>
+      <span class="ha-hbar-track"><i style="width:${row.battles > 0 ? Math.max(5, Math.round(row.battles / max * 100)) : 0}%;background:linear-gradient(90deg,${palette[i % palette.length]},${palette[i % palette.length]}99)"></i></span>
       <b>${fmt(row.battles)}</b>
-      <span class="ha-rate-chip" style="background:${haRateColor(row.winRate)}">${row.decided ? `${esc(haPct(row.winRate))} · ${row.wins}/${row.decided}` : 'sem decisão'}</span>
+      <span class="ha-rate-chip" style="background:${haRateColor(row.winRate)}">${row.battles === 0 ? 'sem partidas no período' : row.decided ? `${esc(haPct(row.winRate))} · ${row.wins}/${row.decided}` : 'sem decisão'}</span>
     </div>`).join('')}</div>`;
 }
 
@@ -2361,7 +2363,7 @@ function haRepresentativeArt(entry, extraClass) {
 }
 
 function haPodium(rows, meta) {
-  const top3 = rows.slice(0, 3);
+  const top3 = rows.filter((e) => e.ranked && e.value != null).slice(0, 3);
   if (!top3.length) return '';
   const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
   const places = top3.length === 3 ? [2, 1, 3] : top3.map((_, i) => i + 1);
@@ -2378,18 +2380,20 @@ function haPodium(rows, meta) {
     </div>`).join('')}</div>`;
 }
 
-function haRankingList(rows, meta) {
-  if (!rows.length) return '<div class="empty-box small-empty">Ainda não há dados suficientes para este ranking no período.</div>';
+function haRankingList(rows, meta, totalMembers) {
+  if (!rows.length) return '<div class="empty-box small-empty">Ainda não há membros ativos para este ranking.</div>';
   const maxAbs = Math.max(1, ...rows.map((e) => Math.abs(e.value || 0)));
+  const rankedCount = rows.filter((e) => e.ranked).length;
   return `${haPodium(rows, meta)}
-  <ol class="ha-ranking">${rows.map((entry, index) => `
-    <li>
-      <span class="ha-rank-pos">${index + 1}º</span>
+  <p class="ha-note ha-note-center">${fmt(rows.length)} de ${fmt(totalMembers ?? rows.length)} membros ativos · ${fmt(rankedCount)} com dados neste ranking${rankedCount < rows.length ? ' · quem não tem dados suficientes aparece no fim, marcado' : ''}</p>
+  <ol class="ha-ranking">${rows.map((entry) => `
+    <li${entry.ranked ? '' : ' class="ha-rank-unranked"'}>
+      <span class="ha-rank-pos">${entry.position ? entry.position + 'º' : '—'}</span>
       <span class="ha-rank-art">${haRepresentativeArt(entry, 'ha-rank-character')}</span>
       <span class="ha-rank-main"><b>${esc(cleanDisplayName(entry.displayName))}</b>
-      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) + ' · ' : ''}${fmt(entry.battles)} partidas no período${entry.partialBase ? ' · base parcial' : ''}</small>
-      <span class="ha-rank-track"><i style="width:${Math.max(4, Math.round(Math.abs(entry.value || 0) / maxAbs * 100))}%" class="${(entry.value || 0) < 0 ? 'is-negative' : ''}"></i></span></span>
-      <strong>${esc(meta.format(entry.value, entry))}</strong>
+      <small>${entry.representedBrawlerName ? esc(entry.representedBrawlerName) + ' · ' : ''}${entry.ranked ? fmt(entry.battles) + ' partidas no período' + (entry.partialBase ? ' · base parcial' : '') : esc(entry.note || 'sem dados suficientes')}</small>
+      <span class="ha-rank-track"><i style="width:${entry.ranked ? Math.max(4, Math.round(Math.abs(entry.value || 0) / maxAbs * 100)) : 0}%" class="${(entry.value || 0) < 0 ? 'is-negative' : ''}"></i></span></span>
+      <strong>${entry.ranked ? esc(meta.format(entry.value, entry)) : '—'}</strong>
     </li>`).join('')}</ol>`;
 }
 
@@ -2484,7 +2488,7 @@ function renderHouseAnalytics() {
     </div>
     <div class="ha-block">
       <h4>Brawlers em partida</h4>
-      ${haBrawlerBars(data.brawlersUsed)}
+      ${haBrawlerBars(data.brawlersUsed, data.brawlerCatalogTotal)}
     </div>
     <div class="ha-block">
       <h4>Ritmo da House</h4>
@@ -2517,7 +2521,7 @@ function renderHouseAnalytics() {
         ${Object.entries(HA_RANKINGS).map(([key, meta]) => `<button type="button" class="ha-chip ${houseAnalyticsState.ranking === key ? 'is-active' : ''}" data-ha-ranking="${key}">${esc(meta.label)}</button>`).join('')}
       </div>
       ${houseAnalyticsState.ranking === 'winRate' ? `<p class="ha-note">Mínimo de ${fmt(data.rankings.winRateMinDecided)} partidas decididas.</p>` : ''}
-      ${haRankingList(rankingRows, rankingMeta)}
+      ${haRankingList(rankingRows, rankingMeta, data.rankings.totalMembers)}
     </div>
   </section>`;
   const duelTab = `
@@ -2570,7 +2574,9 @@ document.addEventListener('click', (event) => {
   if (!data) return;
   if (event.target.closest('[data-ha-copy-ranking]')) {
     const meta = HA_RANKINGS[houseAnalyticsState.ranking];
-    const lines = (data.rankings[houseAnalyticsState.ranking] || []).map((e, i) => `${i + 1}º ${cleanDisplayName(e.displayName)} — ${meta.format(e.value, e)}`);
+    const lines = (data.rankings[houseAnalyticsState.ranking] || []).map((e) => e.ranked
+      ? `${e.position}º ${cleanDisplayName(e.displayName)} — ${meta.format(e.value, e)}`
+      : `— ${cleanDisplayName(e.displayName)} — ${e.note || 'sem dados suficientes'}`);
     haCopyText(`⭐ STAR PARK · ${meta.label}\n${lines.join('\n')}`);
   }
   if (event.target.closest('[data-ha-copy-duel]') && data.duel) {
