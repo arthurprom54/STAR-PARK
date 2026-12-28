@@ -27,19 +27,17 @@ test('lista de conferência é PDF direto (sem copiar em texto) e separa os trê
   assert.match(app,/member-roster-export/); // lista dos administradores continua usando
 });
 
-test('rankings usam nomes normalizados e mantêm todos os membros, sem alterar o Top 5 inicial',async()=>{
+test('7.7.1 rankings vivem na Analítica pública, Top 5 inicial intacto',async()=>{
   const app=await read('../public/app.js');
   const html=await read('../public/index.html');
-  assert.match(app,/function normalizeRankingName/);
   assert.match(app,/function findRosterBrawler/);
-  assert.match(app,/rows=members\.map\(member=>/);
   assert.match(app,/top\.slice\(0,5\)/);
-  assert.match(html,/id="rankPagination"/);
+  assert.match(html,/id="page-analytics"/);
+  assert.doesNotMatch(html,/id="page-rankings"/);
 });
 
-test('gráficos e ranking de Brawlers utilizam a rotina real de retratos do catálogo',async()=>{
+test('7.7.1 pódio da Analítica usa corpo inteiro do catálogo, sem retrato',async()=>{
   const app=await read('../public/app.js');
-  assert.match(app,/findRosterBrawler\(kind==='brawlers'\?item\.name:item\.representedBrawlerName\)/);
-  assert.match(app,/findRosterBrawler\(item\.name\)/);
-  assert.match(app,/brawlerImageMarkup\(brawler,'bar-brawler-image'\)/);
+  assert.match(app,/findRosterBrawler\(entry\.representedBrawlerName\)/);
+  assert.match(app,/safeImageUrl\(brawler\.modelImageUrl\)/);
 });

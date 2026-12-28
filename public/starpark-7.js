@@ -38,7 +38,7 @@
     if(toast){toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}
     else window.alert(message);
   }
-  const ROUTE_LABELS={journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS','member-journal':'MEU REPLAY','member-season':'TEMPORADA DA HOUSE','admin-journal':'JORNAL ENCERRADO','admin-captain':'PAINEL DO CAPITÃO',brawlers:'BRAWLERS'};
+  const ROUTE_LABELS={journal:'JORNAL ENCERRADO','member-journal':'MEU REPLAY','member-season':'TEMPORADA DA HOUSE','admin-journal':'JORNAL ENCERRADO','admin-captain':'PAINEL DO CAPITÃO',brawlers:'BRAWLERS'};
   function route(name, area='public'){
     if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name)){const nav=$('[data-page="brawlers"]');if(nav)nav.click();return;}
     if(name==='member-representative'){const nav=$('[data-page="member-profile"]');if(nav)nav.click();return;}
@@ -54,7 +54,7 @@
     window.scrollTo({top:0,behavior:'smooth'});
     if(name==='member-season')loadMemberSeason();
     if(name==='member-journal')loadMemberJournal();
-    if(name==='compare')loadCompare();
+    if(name==='compare'){window.starParkSetPage?.('compare');return;}
     if(name==='admin-captain')loadCaptain();
   }
   function addNav(navId,label,name,area,icon='★'){
@@ -68,13 +68,11 @@
     $('.content-wrap')?.appendChild(page);
   }
   function buildPages(){
-    addNav('publicNav','Duelo de perfis','compare','public','⚔');
     addNav('memberNav','Temporada da House','member-season','member','★');
     addNav('memberNav','Meu Replay','member-journal','member','◉');
     addNav('adminNav','Painel do Capitão','admin-captain','admin','♜');
     const retiredJournal=`<div class="sp7-empty sp7-journal-empty" role="status"><span class="sp7-kicker">JORNAL ENCERRADO</span><h2>O Jornal saiu do site; seu Replay continua.</h2><p>A retrospectiva semanal foi encerrada e arquivada pela administração. Seu Replay pessoal, seu perfil e o ranking continuam aqui.</p><div class="sp7-journal-empty-actions"><button type="button" class="sp7-button" data-sp-route="home">Voltar para o início</button></div></div>`;
     addPage('journal',retiredJournal);
-    addPage('compare',`<header class="sp7-page-head duel-head"><div><span class="sp7-kicker">ARENA REPLAY · FRENTE A FRENTE</span><h1>Duelo de <em>perfis.</em></h1><p>Dois lados, um cartaz. Compare jogadores e Brawlers somente com informações do catálogo e dos perfis públicos.</p></div><span class="duel-head-vs" aria-hidden="true">VS</span></header><section class="sp7-panel duel-panel"><div class="sp7-compare-controls"><label class="duel-field duel-field-type"><span class="duel-field-label">Tipo de duelo</span><select id="sp7-compare-type"><option value="players">Jogadores</option><option value="brawlers">Brawlers</option></select></label><label class="duel-field duel-field-a"><span class="duel-field-label">Lado azul · buscar</span><input id="sp7-compare-search-a" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-a"><datalist id="sp7-compare-list-a"></datalist><select id="sp7-compare-a" aria-label="Primeiro lado do duelo"></select></label><label class="duel-field duel-field-b"><span class="duel-field-label">Lado rosa · buscar</span><input id="sp7-compare-search-b" type="search" placeholder="Digite para filtrar" list="sp7-compare-list-b"><datalist id="sp7-compare-list-b"></datalist><select id="sp7-compare-b" aria-label="Segundo lado do duelo"></select></label><button class="sp7-button duel-go" id="sp7-compare-go">LUTAR</button></div><div id="sp7-compare-result" aria-live="polite"></div></section>`);
     addPage('member-season',`<div id="sp7-season-content" aria-live="polite"><div class="season-state season-state-loading"><span class="season-state-seal">ARENA REPLAY</span><h1>Preparando sua temporada…</h1><p>Buscando seus registros sincronizados e as metas da House.</p><div class="season-loading-bar" aria-hidden="true"><i></i></div></div></div>`);
     addPage('member-journal',`<div id="sp7-member-journal" class="sp7-journal-host" aria-live="polite"><div class="sp7-journal-loading">Preparando seu Replay da Arena…</div></div>`);
     addPage('admin-journal',retiredJournal);
@@ -134,8 +132,8 @@
     if(window.StarParkJournalReplay)return Promise.resolve(window.StarParkJournalReplay);
     if(journalAssetsPromise)return journalAssetsPromise;
     journalAssetsPromise=new Promise((resolve,reject)=>{
-      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.0';css.dataset.journalAsset='css';
-      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.0';script.defer=true;script.dataset.journalAsset='js';
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/journal-replay.css?v=7.7.1';css.dataset.journalAsset='css';
+      const script=document.createElement('script');script.src='/journal-replay.js?v=7.7.1';script.defer=true;script.dataset.journalAsset='js';
       let cssDone=false,jsDone=false;
       const done=()=>{if(cssDone&&jsDone&&window.StarParkJournalReplay)resolve(window.StarParkJournalReplay);};
       const fail=()=>{journalAssetsPromise=null;css.remove();script.remove();reject(new Error('Não foi possível carregar o Replay agora. Confira a conexão e toque em tentar de novo.'));};
@@ -272,69 +270,6 @@
       state.member=m;
     }catch(error){host.innerHTML=`<div class="season-state season-state-error"><span class="season-state-seal">TEMPORADA DA HOUSE</span><h1>Não deu para carregar agora.</h1><p>${esc(error.message)}</p><button class="season-retry" type="button" data-sp-route="member-season">TENTAR DE NOVO</button></div>`;}
   }
-  async function loadCompare(){
-    const type=$('#sp7-compare-type')?.value||'players';
-    fillCompareOptions(type);
-    if(state.members.length||state.brawlers.length)compare();
-  }
-  function fillCompareOptions(type){
-    const a=$('#sp7-compare-a'),b=$('#sp7-compare-b');if(!a||!b)return;
-    const items=type==='players'?state.members:state.brawlers;
-    const value=item=>type==='players'?item.id:(item.key||item.id);
-    const name=item=>type==='players'?item.displayName:item.name;
-    const options=items.map(item=>`<option value="${esc(value(item))}">${esc(name(item))}</option>`).join('');
-    a.innerHTML=options;b.innerHTML=options;if(b.options.length>1)b.selectedIndex=1;const listOptions=items.map(item=>`<option value="${esc(name(item))}"></option>`).join('');const listA=$('#sp7-compare-list-a'),listB=$('#sp7-compare-list-b');if(listA)listA.innerHTML=listOptions;if(listB)listB.innerHTML=listOptions;
-    const query=new URLSearchParams(location.search).get('sp-compare');
-    if(query){const parts=query.split(',');if(a.querySelector('[value="'+CSS.escape(parts[0])+'"]'))a.value=parts[0];if(parts[1]&&b.querySelector('[value="'+CSS.escape(parts[1])+'"]'))b.value=parts[1];}
-  }
-  function duelBars(rows){
-    // rows: [{label, a, b, format}] valores reais ou null; barra proporcional ao maior lado
-    return `<div class="duel-bars">${rows.map(row=>{
-      const a=row.a==null?null:Number(row.a),b=row.b==null?null:Number(row.b);
-      const max=Math.max(1,Math.abs(a||0),Math.abs(b||0));
-      const pct=v=>v==null?0:Math.max(3,Math.min(100,Math.abs(v)/max*100));
-      const winA=a!=null&&b!=null&&a>b,winB=a!=null&&b!=null&&b>a;
-      return `<div class="duel-bar-row"><span class="duel-bar-value is-a ${winA?'is-winner':''}">${a==null?'—':esc(row.format(a))}</span><span class="duel-bar-track is-a"><i style="width:${pct(a)}%"></i></span><span class="duel-bar-label">${esc(row.label)}</span><span class="duel-bar-track is-b"><i style="width:${pct(b)}%"></i></span><span class="duel-bar-value is-b ${winB?'is-winner':''}">${b==null?'—':esc(row.format(b))}</span></div>`;
-    }).join('')}</div>`;
-  }
-  async function compare(){
-    const typeEl=$('#sp7-compare-type'),aEl=$('#sp7-compare-a'),bEl=$('#sp7-compare-b'),host=$('#sp7-compare-result');
-    if(!typeEl||!aEl||!bEl||!host)return;
-    const type=typeEl.value,a=aEl.value,b=bEl.value;
-    if(!a||!b||a===b){host.innerHTML='<p class="sp7-muted duel-empty">Escolha dois lados diferentes para o duelo começar.</p>';return;}
-    if(type==='brawlers'){
-      const items=[a,b].map(id=>state.brawlers.find(x=>String(x.key||x.id)===String(id)||String(x.id)===String(id))).filter(Boolean);
-      if(items.length<2){host.innerHTML='<p class="sp7-muted duel-empty">Catálogo ainda carregando. Tente de novo em instantes.</p>';return;}
-      const side=(item,cls)=>{const owner=state.members.find(m=>m.representedBrawlerName===item.name);
-        const stateLabel=item.status==='RESERVED'?'RESERVADO':item.status==='UNAVAILABLE'?'REPRESENTADO':'DISPONÍVEL';
-        return `<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${artImg(item,'duel-character',item.name)||`<span class="sp7-portrait-fallback">${esc(String(item.name||'?').slice(0,1))}</span>`}<span class="sp7-portrait-fallback sp7-image-fallback">${esc(String(item.name||'?').slice(0,1))}</span></div><h3>${esc(item.name)}</h3><div class="duel-chips"><span>${esc(window.starParkClassLabel?.(typeof item.class==='object'?item.class?.name:item.class)||'Classe não informada')}</span><span>${esc(window.starParkRarityLabel?.(typeof item.rarity==='object'?item.rarity?.name:item.rarity)||'Raridade não informada')}</span><span>${stateLabel}</span></div><p>${owner?'Representado por <b>'+esc(owner.displayName)+'</b>':item.status==='AVAILABLE'?'Vaga aberta na House':item.status==='RESERVED'?'Reservado para candidatura':'Representado · perfil não público'}</p>${item.status==='AVAILABLE'?`<button class="duel-apply" type="button" data-apply-brawler="${esc(item.key||item.id)}">CANDIDATAR-ME COM ${esc(item.name.toUpperCase())}</button>`:''}</article>`;};
-      host.innerHTML=`<div class="duel-poster">${side(items[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(items[1],'is-b')}</div>
-        ${duelBars([{label:'ORDEM NO JOGO',a:items[0].orderNumber??null,b:items[1].orderNumber??null,format:v=>'#'+String(v).padStart(2,'0')}])}
-        <p class="sp7-muted duel-note">Duelo de catálogo: classe, raridade e situação reais na House. Nenhuma estatística ausente foi estimada.</p>`;
-      return;
-    }
-    host.innerHTML='<p class="sp7-muted duel-empty">Chamando os dois lados para a arena…</p>';
-    try{
-      const profiles=await Promise.all([api('/api/public/members/'+encodeURIComponent(a)),api('/api/public/members/'+encodeURIComponent(b))]);
-      const data=profiles.map(entry=>{
-        const m=entry.member||{},history=(m.trophyHistory||[]).filter(point=>point.trophies!=null),recent=entry.recentBattles||[];
-        const gain=m.currentTrophies!=null&&m.baselineTrophies!=null?Number(m.currentTrophies)-Number(m.baselineTrophies)
-          :(history.length>1?Number(history.at(-1).trophies)-Number(history[0].trophies):null);
-        const recentWins=recent.filter(x=>x.result==='victory'||x.result==='win').length;
-        return {m,gain,recent,recentWins,recentRate:recent.length?Math.round(recentWins/recent.length*100):null};
-      });
-      const side=(d,cls)=>`<article class="duel-side ${cls}"><span class="duel-side-tag">${cls==='is-a'?'LADO AZUL':'LADO ROSA'}</span><div class="duel-art">${brawlerPortraitMarkup(d.m.representedBrawlerName,'duel-portrait')}</div><h3>${esc(d.m.displayName||'Jogador')}</h3><p class="duel-rep">${esc(d.m.gameNickname||'Jogador da House')} · representa <b>${esc(d.m.representedBrawlerName||'não informado')}</b></p><strong class="duel-score">${fmt(d.m.currentTrophies)}</strong><span class="duel-score-label">TROFÉUS ATUAIS</span><button class="sp7-button sp7-ghost duel-share" data-sp-share-profile="${esc(d.m.id)}">COPIAR LINK DO PERFIL</button></article>`;
-      host.innerHTML=`<div class="duel-poster">${side(data[0],'is-a')}<div class="duel-vs" aria-hidden="true">VS</div>${side(data[1],'is-b')}</div>
-        ${duelBars([
-          {label:'TROFÉUS',a:data[0].m.currentTrophies??null,b:data[1].m.currentTrophies??null,format:v=>fmt(v)},
-          {label:'EVOLUÇÃO',a:data[0].gain,b:data[1].gain,format:v=>(v>=0?'+':'')+fmt(v)},
-          {label:'FORMA RECENTE',a:data[0].recentRate,b:data[1].recentRate,format:v=>v+'%'},
-          {label:'PARTIDAS OBSERVADAS',a:data[0].recent.length||null,b:data[1].recent.length||null,format:v=>fmt(v)}
-        ])}
-        <p class="sp7-muted duel-note">Somente dados públicos reais. Lado sem dado aparece com traço, nunca com zero inventado.</p>`;
-      const url=new URL(location.href);url.searchParams.set('sp-compare',a+','+b);history.replaceState({},'',url);
-    }catch(error){host.innerHTML='<div class="sp7-empty">'+esc(error.message)+'</div>';}
-  }
   async function loadCaptain(){
     if(!hasRole('ADMIN'))return;
     try{
@@ -459,7 +394,6 @@
     if(copy){await copyText(copy.dataset.spCopy);return;}
     const share=event.target.closest('[data-sp-share-profile]');
     if(share){await copyProfileLink(share.dataset.spShareProfile);return;}
-    if(event.target.closest('#sp7-compare-go')){await compare();return;}
     if(event.target.closest('#sp7-team-balance')){balanceTeams();return;}
     if(event.target.closest('#sp7-team-save')){
       try{const result=await api('/api/admin/team-assignments',{method:'POST',body:JSON.stringify({groups:state.teams})});state.teams=result.groups||state.teams;$('#sp7-team-feedback').textContent='Formações salvas no servidor.';}
@@ -473,11 +407,8 @@
     document.addEventListener('click',handleClicks);
     document.addEventListener('input',event=>{
       if(event.target.id==='sp7-global-search')globalSearch();
-      if(event.target.id==='sp7-compare-search-a'||event.target.id==='sp7-compare-search-b'){const select=$(event.target.id.endsWith('-a')?'#sp7-compare-a':'#sp7-compare-b');const term=event.target.value.trim().toLocaleLowerCase('pt-BR');const option=[...select.options].find(item=>item.textContent.toLocaleLowerCase('pt-BR').includes(term));if(option)select.value=option.value;}
     });
     document.addEventListener('change',event=>{
-      if(event.target.id==='sp7-compare-type'){fillCompareOptions(event.target.value);compare();}
-      if(event.target.id==='sp7-compare-a'||event.target.id==='sp7-compare-b')compare();
       if(event.target.hasAttribute('data-sp-team-move')){const memberId=event.target.dataset.spTeamMove,target=Number(event.target.value);state.teams.forEach(team=>team.memberIds=team.memberIds.filter(id=>id!==memberId));if(state.teams[target]&&!state.teams[target].memberIds.includes(memberId))state.teams[target].memberIds.push(memberId);renderCaptain();}
       if(event.target.id==='sp7-team-count'||event.target.id==='sp7-team-size')balanceTeams();
     });
@@ -516,7 +447,7 @@
     const directProfile=new URLSearchParams(location.search).get('sp-profile');
     const duel=new URLSearchParams(location.search).get('sp-compare');
     if(directProfile)setTimeout(()=>openPlayer(directProfile),800);
-    if(duel){route('compare');setTimeout(compare,500);}
+    if(duel){window.starParkSetPage?.('compare');}
     window.addEventListener('starpark:auth-change',()=>loadSession().then(()=>{if(hasRole('ADMIN'))addBrawlerManagementFilter();}));
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>init().catch(()=>{}),{once:true});else init().catch(()=>{});

@@ -33,9 +33,8 @@
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   const ICON_BY_PAGE = {
-    home: 'home', directory: 'users', brawlers: 'star', rankings: 'trophy',
-    statistics: 'chart', events: 'calendar', announcements: 'news', recruit: 'join',
-    journal: 'journal', compare: 'swords',
+    home: 'home', directory: 'users', brawlers: 'star', analytics: 'chart', events: 'calendar', announcements: 'news', recruit: 'join',
+    journal: 'journal',
     'member-home': 'grid', 'member-profile': 'user', 'member-trophies': 'bolt',
     'member-events': 'calendar', 'member-news': 'news', 'member-privacy': 'shield',
     'member-season': 'target', 'member-representative': 'star', 'member-journal': 'journal',
@@ -169,13 +168,6 @@
     setTimeout(() => searchObserver.disconnect(), 8000);
   }
 
-  /* busca dos seletores do Duelo compara com respiro, sem rajada de consultas */
-  let duelTimer = null;
-  document.addEventListener('input', event => {
-    if (!['sp7-compare-search-a', 'sp7-compare-search-b'].includes(event.target.id)) return;
-    clearTimeout(duelTimer);
-    duelTimer = setTimeout(() => $('#sp7-compare-go')?.click(), 650);
-  });
 
   paintIcons();
   syncMenuState();

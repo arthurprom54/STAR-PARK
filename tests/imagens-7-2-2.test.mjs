@@ -43,16 +43,16 @@ test('7.2.2 suplemento sem ID inventado e ordem única 1 a 111', async () => {
   assert.match(server, /orderNumber:index\+1/);
   assert.match(app, /orderNumber:index\+1/);
   assert.match(app, /brawler-card-number">\$\{b\.orderNumber/);
-  assert.match(sp7, /ORDEM NO JOGO',a:items\[0\]\.orderNumber/);
-  assert.doesNotMatch(sp7, /releaseNumber\?\?null/);
+  // 7.7.1: duelo antigo removido; ordem única continua no catálogo.
+  assert.doesNotMatch(sp7, /addPage\('compare'/);
 });
 
-test('7.2.2 Duelo funciona para Rey, Ruby e Thunder Frogs pela chave única', async () => {
-  const sp7 = await read('public/starpark-7.js');
-  assert.match(sp7, /const value=item=>type==='players'\?item\.id:\(item\.key\|\|item\.id\)/);
-  assert.match(sp7, /state\.brawlers\.find\(x=>String\(x\.key\|\|x\.id\)===String\(id\)\|\|String\(x\.id\)===String\(id\)\)/);
-  assert.match(sp7, /artImg\(item,'duel-character',item\.name\)/);
-  assert.doesNotMatch(sp7, /duel-art">\$\{\(item\.modelImageUrl/);
+test('7.7.1 Duelo vive na Analítica, com arte de corpo inteiro pela chave do catálogo', async () => {
+  const [app, sp7] = await Promise.all([read('public/app.js'), read('public/starpark-7.js')]);
+  assert.match(app, /function haRepresentativeArt/);
+  assert.match(app, /safeImageUrl\(brawler\.modelImageUrl\)/);
+  assert.match(app, /compare:'duelo'/);
+  assert.doesNotMatch(sp7, /addPage\('compare'/);
 });
 
 test('7.2.2 Principais da coleção e Meu perfil com arte real', async () => {

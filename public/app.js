@@ -22,7 +22,7 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
 function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
 function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
 window.starParkHasRole=userHasRole;
-const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',rankings:'RANKINGS',statistics:'ESTATÍSTICAS',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO',compare:'DUELO DE PERFIS','member-analytics':'ANALÍTICA DA HOUSE'};
+const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',analytics:'ANALÍTICA DA HOUSE',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO'};
 // 7.6.11: fusão de verdade — Gestão de membros + Candidaturas +
 // Monitoramento numa lista só de pessoas, sem seções trocáveis.
 // Os atalhos antigos caem na lista já filtrada do jeito certo.
@@ -37,11 +37,15 @@ function setPeopleFilter(filter,options={}){
 }
 document.addEventListener('click',e=>{const chip=e.target.closest('[data-people-filter]');if(chip)setPeopleFilter(chip.dataset.peopleFilter);});
 function setPage(name){
+ // 7.7.1: Ranking, Duelo de perfis e Estatísticas antigos vivem dentro da
+ // Analítica pública; atalhos antigos caem na aba certa, sem duplicar área.
+ const ANALYTICS_ALIASES={rankings:'rankings',statistics:'grupo',compare:'duelo','member-analytics':null};
+ if(name in ANALYTICS_ALIASES){if(ANALYTICS_ALIASES[name])houseAnalyticsState.tab=ANALYTICS_ALIASES[name];name='analytics';}
  if(['arena-map','mapa-vivo','mapa-vivo-da-arena','mapa'].includes(name))name='brawlers';
  if(PEOPLE_ALIASES[name]){setPeopleFilter(PEOPLE_ALIASES[name],{render:false});name='admin-people';}
  const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
  const isAdminPage=name.startsWith('admin-')&&name!=='admin-gate';
- if(isMemberPage&&!userHasRole('MEMBER')&&!(name==='member-analytics'&&userHasRole('ADMIN')))name='member-gate';
+ if(isMemberPage&&!userHasRole('MEMBER'))name='member-gate';
  if(isAdminPage&&!userHasRole('ADMIN'))name='admin-gate';
  const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
  $$('.page').forEach(p=>p.classList.toggle('active',p===page));
@@ -54,10 +58,10 @@ function setPage(name){
  window.scrollTo({top:0,behavior:'smooth'});
  if(name==='admin-clubs'&&auth.user){loadClubData(true);startClubSyncMonitor();}else stopClubSyncMonitor();
  if(name==='admin-master')loadMaster();
- if(name==='member-analytics')loadHouseAnalytics();
+ if(name==='analytics')loadHouseAnalytics();
 }
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
-document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go)setPage(go.dataset.go);const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
+document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go){if(go.dataset.analyticsTab)houseAnalyticsState.tab=go.dataset.analyticsTab;setPage(go.dataset.go);}const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
 $('#menuToggle').addEventListener('click',()=>{if(window.starParkToggleMenu)window.starParkToggleMenu();else{$('#sidebar').classList.add('open');$('#mobileScrim').classList.add('show');}});$('#mobileScrim').addEventListener('click',()=>{if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');}});
 function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',MEMBER:'Membro'}[role]||'Visitante');}
 function setIdentity(){
@@ -68,7 +72,7 @@ function setIdentity(){
 }
 function applyNavigation(){if(!auth.user)currentArea='public';else if(currentArea==='admin'&&!userHasRole('ADMIN'))currentArea=userHasRole('MEMBER')?'member':'public';else if(currentArea==='member'&&!userHasRole('MEMBER'))currentArea=userHasRole('ADMIN')?'admin':'public';if(!['public','member','admin'].includes(currentArea))currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';$$('.area-nav').forEach(n=>n.classList.toggle('active',n.id===`${currentArea}Nav`));window.dispatchEvent(new Event('starpark:auth-change'));}
 function selectWorkspace(area){const keepMenu=$('#sidebar')?.classList.contains('open');if(area==='member'&&!userHasRole('MEMBER'))return setPage('member-gate');if(area==='admin'&&!userHasRole('ADMIN'))return setPage('admin-gate');if(!['public','member','admin'].includes(area))return;currentArea=area;applyNavigation();if(area==='public')setPage('home');else if(area==='member'){setPage('member-home');loadMemberPortal();}else{setPage('admin-home');loadAdminData();}if(keepMenu)window.starParkOpenMenu?.({keepScroll:true});}
-window.starParkSelectWorkspace=selectWorkspace;window.starParkCurrentArea=()=>currentArea;
+window.starParkSelectWorkspace=selectWorkspace;window.starParkSetPage=setPage;window.starParkCurrentArea=()=>currentArea;
 async function loadSession(){try{const s=await api('/api/session');auth.user=s.user;auth.csrf=s.csrf;renderSupremeAndGhost(s);}catch{auth={user:null,csrf:null};renderSupremeAndGhost(null);}currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';setIdentity();applyNavigation();}
 function openMySpace(){if(!auth.user){setPage('access');return;}selectWorkspace(userHasRole('MEMBER')?'member':userHasRole('ADMIN')?'admin':'public');}
 $('#topAccessButton').addEventListener('click',openMySpace);
@@ -193,7 +197,7 @@ async function loadBrawlerCatalog(serverResult){
    if(live.length<Math.max(100,serverItems.length-10))throw new Error('A fonte pública não confirmou uma lista completa; a lista local foi preservada.');
    roster=normalizeRoster(live);
    updateCatalogMeta({count:roster.length,source:'brawlapi-live',lastSuccessfulSync:new Date().toISOString(),apiConfigured:serverResult?.apiConfigured===true});
-   renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();renderHome();renderDirectory();renderRankings();renderStatistics();
+   renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();renderHome();renderDirectory();
   }catch(error){
    if(serverItems.length){roster=normalizeRoster(serverItems.map(item=>({...item,modelImageUrl:item.modelImageUrl||(item.id?`https://cdn.brawlify.com/brawlers/model/${item.id}.png`:null)})));updateCatalogMeta({...serverResult,source:serverResult?.source||'local-fallback',lastSyncError:error.message});}
   }
@@ -212,7 +216,7 @@ async function loadPublic(){
  if(results[3].status==='fulfilled')events=results[3].value.items||[];else events=[];
  if(results[4].status==='fulfilled')announcements=results[4].value.items||[];else announcements=[];
  if(results[5].status==='fulfilled')updateRecruitSettings(results[5].value);
- renderHome();renderDirectory();renderRankings();renderStatistics();renderEvents();renderAnnouncements();updateHeader();
+ renderHome();renderDirectory();renderEvents();renderAnnouncements();updateHeader();
  starParkPublicDataReady=true;window.starPark7RefreshPublicData=loadPublic;window.dispatchEvent(new Event('starpark:public-data'));
 }
 function updateHeader(){const pill=$('#apiPill');api('/api/health').then(h=>{pill.classList.toggle('offline',h.status!=='online');pill.querySelector('span').textContent=h.status==='online'?'Site no ar':h.status==='survival'?'Modo sobrevivência':'Manutenção';pill.title='Estado do site. Detalhes de cota e sincronização ficam no painel Cota e Gateway da administração.';}).catch(()=>{pill.classList.add('offline');pill.querySelector('span').textContent='API indisponível';});}
@@ -413,140 +417,12 @@ function applyBrawlerCatalogFilters(){renderBrawlers();}
 $('#publicCatalogRefresh').addEventListener('click',async()=>{const b=$('#publicCatalogRefresh');b.disabled=true;const old=b.textContent;b.textContent='ATUALIZANDO…';try{const server=await api('/api/brawlers').catch(()=>null);roster=[];await loadBrawlerCatalog(server);renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();toast(`Catálogo carregado: ${roster.length} personagens.`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=old;}});
 function populateBrawlerSelects(){const opts=roster.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(b=>`<option value="${esc(b.key)}" ${b.status!=='AVAILABLE'?'disabled':''}>${esc(b.name)}${b.status==='RESERVED'?' — reservado':b.status==='UNAVAILABLE'?' — representado':''}</option>`).join('');['#recruitBrawler','#adminBrawlerSelect'].forEach(sel=>{const el=$(sel);if(el){const old=el.value;el.innerHTML='<option value="">Selecione um Brawler</option>'+opts;if(old)el.value=old;}});}
 
-function normalizeRankingName(value){
- return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]/g,'');
-}
 function findRosterBrawler(value){
  const needle=normalizeRankingName(value);
  if(!needle)return null;
  return roster.find(item=>normalizeRankingName(item.name)===needle||normalizeRankingName(item.key)===needle)||null;
 }
 
-function renderRankings(){
- const query=($('#rankSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
- const pageSize=Math.max(20,Math.min(100,Number($('#rankPageSize')?.value)||20));
- let rows=[],title='',method='',kind='members';
- if(currentRank==='trophies'){
-  title='Ranking de troféus';
-  method='Todos os membros com perfil público aparecem. Quem ainda não tem sincronização permanece visível, sem receber zero artificial.';
-  rows=members.map(member=>({...member,score:member.currentTrophies!==null&&member.currentTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))?Number(member.currentTrophies):null}));
- }else if(currentRank==='evolution'){
-  title='Evolução desde a entrada';
-  method='Diferença entre os troféus atuais e o baseline capturado na entrada. Dados incompletos ficam identificados como pendentes.';
-  rows=members.map(member=>{
-   const valid=member.currentTrophies!==null&&member.currentTrophies!==undefined&&member.baselineTrophies!==null&&member.baselineTrophies!==undefined&&Number.isFinite(Number(member.currentTrophies))&&Number.isFinite(Number(member.baselineTrophies));
-   return {...member,score:valid?Number(member.currentTrophies)-Number(member.baselineTrophies):null};
-  });
- }else{
-  kind='brawlers';
-  title='Brawlers mais utilizados';
-  method='Contagem de participações encontradas nos Battle Logs coletados pela STAR PARK. Não representa o histórico vitalício de partidas.';
-  rows=(summary.usage||[]).map(item=>({...item,score:Number(item.count)||0}));
- }
-
- const searchable=item=>kind==='brawlers'?String(item.name||''):`${item.displayName||''} ${item.gameNickname||''} ${item.representedBrawlerName||''}`;
- rows=rows.filter(item=>!query||searchable(item).toLocaleLowerCase('pt-BR').includes(query));
- rows.sort((a,b)=>{
-  if(a.score===null&&b.score===null)return String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
-  if(a.score===null)return 1;
-  if(b.score===null)return -1;
-  return b.score-a.score||String(a.displayName||a.name||'').localeCompare(String(b.displayName||b.name||''),'pt-BR');
- });
-
- $('#rankTitle').textContent=title;
- $('#rankMethod').textContent=method;
- $('#rankKicker').textContent=currentRank==='usage'?'PARTIDAS OBSERVADAS':currentRank==='evolution'?'PROGRESSO INDIVIDUAL':'PONTUAÇÃO ATUAL';
- $('#rankCount').textContent=fmt(rows.length);
- $('#rankPopulation').textContent=kind==='members'?`${fmt(members.length)} membros com perfil público`:`${fmt(rows.length)} Brawlers observados`;
-
- const hasScore=item=>item.score!==null&&item.score!==undefined&&Number.isFinite(Number(item.score));
- const ranked=rows.filter(hasScore);
- const pending=rows.filter(item=>!hasScore(item));
- const podium=ranked.slice(0,3);
- const rest=[...ranked.slice(3),...pending];
- const pageCount=Math.max(1,Math.ceil(rest.length/pageSize));
- rankingPage=Math.max(0,Math.min(rankingPage,pageCount-1));
- const pageRows=rest.slice(rankingPage*pageSize,(rankingPage+1)*pageSize);
-
- const artFor=item=>{
-  const b=findRosterBrawler(kind==='brawlers'?item.name:item.representedBrawlerName);
-  return b?brawlerImageMarkup(b,'sp-rank-image'):`<span class="sp-rank-no-image unavailable">${kind==='brawlers'||item.representedBrawlerName?'Retrato indisponível':'Sem representante'}</span>`;
- };
- const scoreFor=item=>{
-  if(!hasScore(item))return currentRank==='evolution'?'Baseline pendente':currentRank==='trophies'?'Aguardando sincronização':'Sem partidas observadas';
-  if(currentRank==='usage')return `${fmt(item.score)} partidas`;
-  if(currentRank==='evolution')return `${item.score>=0?'+':''}${fmt(item.score)} troféus`;
-  return `${fmt(item.score)} troféus`;
- };
- const displayName=item=>item.displayName||item.name||'Sem nome';
- const detailName=item=>kind==='brawlers'?'Brawler observado':item.gameNickname||'Membro STAR PARK';
-
- if(!rows.length){
-  $('#rankingContent').innerHTML='<div class="rank-empty"><b>Nenhum resultado encontrado.</b><p>Altere a busca ou aguarde novos dados da comunidade.</p></div>';
-  $('#rankPagination').innerHTML='';
-  return;
- }
-
- const maxScore=Math.max(1,...ranked.map(item=>Math.abs(Number(item.score)||0)));
- const barFor=item=>hasScore(item)?`<span class="sp-rank-bar" aria-hidden="true"><i style="width:${Math.max(4,Math.min(100,Math.abs(Number(item.score))/maxScore*100))}%"></i></span>`:'';
- const profileAttr=item=>kind==='members'&&item.id?` data-player-profile="${esc(item.id)}" tabindex="0" role="button" aria-label="Abrir perfil de ${esc(displayName(item))}"`:'';
- const podiumHtml=podium.length?`<section class="sp-rank-featured">
-   <div class="sp-rank-featured-head"><b>PÓDIO DA ARENA</b><span>TOP 3 · ARENA REPLAY</span></div>
-   <div class="sp-rank-featured-grid">${podium.map((item,index)=>{
-    const place=index+1;
-    return `<article class="sp-rank-top-card" data-place="${place}"${profileAttr(item)}>
-     <span class="sp-rank-top-label">${place===1?'CAMPEÃO DA ARENA':place+'º LUGAR'}</span>
-     <span class="sp-rank-top-number">#${String(place).padStart(2,'0')}</span>
-     <span class="sp-rank-top-art">${artFor(item)}</span>
-     <span class="sp-rank-top-copy"><b>${esc(displayName(item))}</b><small>${esc(kind==='brawlers'?'Brawler em destaque':item.representedBrawlerName||item.gameNickname||'Membro STAR PARK')}</small></span>
-     <strong class="sp-rank-top-score">${scoreFor(item)}</strong>
-     ${barFor(item)}
-    </article>`;
-   }).join('')}</div>
-  </section>`:'';
-
- const standingsHtml=pageRows.length?`<section class="sp-rank-standings">
-   <div class="sp-rank-standings-head"><div><b>CLASSIFICAÇÃO</b><small>${fmt(rows.length)} resultados nesta consulta</small></div><span>${kind==='brawlers'?'BRAWLERS':'MEMBROS'}</span></div>
-   <div class="sp-rank-standings-list">${pageRows.map(item=>{
-    const position=hasScore(item)?ranked.indexOf(item)+1:null;
-    return `<article class="sp-rank-row"${profileAttr(item)}>
-     <span class="sp-rank-row-position">${position?'#'+String(position).padStart(2,'0'):'—'}</span>
-     <span class="sp-rank-row-art">${artFor(item)}</span>
-     <span class="sp-rank-row-person"><b>${esc(displayName(item))}</b><small>${esc(detailName(item))}</small>${barFor(item)}</span>
-     <strong class="sp-rank-row-score ${hasScore(item)?'':'is-pending'}">${scoreFor(item)}</strong>
-    </article>`;
-   }).join('')}</div>
-  </section>`:'';
-
- const pendingNote=pending.length?`<p class="rank-pending-note">${fmt(pending.length)} membro(s) continuam na lista, mas ainda não têm dados suficientes para receber uma posição numérica.</p>`:'';
- $('#rankingContent').innerHTML=podiumHtml+standingsHtml+pendingNote;
- $('#rankPagination').innerHTML=rest.length?`<span>Exibindo ${fmt(Math.min(rest.length,rankingPage*pageSize+1))}–${fmt(Math.min(rest.length,(rankingPage+1)*pageSize))} de ${fmt(rest.length)} fora do Top 3</span><div><button type="button" data-rank-page="${Math.max(0,rankingPage-1)}" ${rankingPage===0?'disabled':''}>ANTERIOR</button><b>PÁGINA ${rankingPage+1} / ${pageCount}</b><button type="button" data-rank-page="${Math.min(pageCount-1,rankingPage+1)}" ${rankingPage>=pageCount-1?'disabled':''}>PRÓXIMA</button></div>`:'';
-}
-
-
-$$('.rank-tab').forEach(b=>b.addEventListener('click',()=>{$$('.rank-tab').forEach(x=>x.classList.toggle('active',x===b));currentRank=b.dataset.rank;rankingPage=0;$('#rankSearch').value='';renderRankings();}));
-$('#rankSearch').addEventListener('input',()=>{rankingPage=0;renderRankings();});
-$('#rankPageSize').addEventListener('change',()=>{rankingPage=0;renderRankings();});
-$('#rankPagination').addEventListener('click',event=>{const button=event.target.closest('[data-rank-page]');if(!button||button.disabled)return;rankingPage=Number(button.dataset.rankPage)||0;renderRankings();});
-function renderBars(selector,rows,key){
- const el=$(selector);
- if(!el)return;
- if(!rows?.length){
-  el.innerHTML='<div class="empty-box small-empty"><b>Sem dados agregados ainda.</b><p>Os gráficos aparecem quando houver perfis sincronizados.</p></div>';
-  return;
- }
- const top=rows.slice(0,7);
- const max=Math.max(...top.map(x=>x[key]||0),1);
- const showBrawlerArt=selector==='#usageChart'||selector==='#trophyBrawlerChart';const isModeChart=selector==='#modeChart';
- el.innerHTML=top.map(item=>{
-  const value=Number(item[key])||0;
-  const brawler=showBrawlerArt?findRosterBrawler(item.name):null;
-  const portrait=isModeChart?'<span class="bar-mode-mark" aria-hidden="true">★</span>':brawler?`<span class="bar-brawler-art">${brawlerImageMarkup(brawler,'bar-brawler-image')}</span>`:'<span class="bar-brawler-art is-empty" aria-hidden="true"></span>';
-  return `<div class="bar-row"><span class="bar-label">${portrait}<span class="bar-label-name">${esc(isModeChart?modeLabel(item.name):cleanDisplayName(item.name))}</span></span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(value/max)*100)}%"></div></div><strong>${fmt(value)}</strong></div>`;
- }).join('');
-}
-
-function renderStatistics(){const battle=summary.battleStats||{};const active=Number(summary.activeMembers)||0;const covered=Number(summary.profileStatsCoverage)||0;const winsCovered=Number(summary.officialVictoryProfiles)||0;$('#analyticsCoverageNote').textContent=`Perfis com dados oficiais: ${covered}/${active}. Contadores de vitórias completos: ${winsCovered}/${active}. Dados que ainda não chegaram da API são exibidos como indisponíveis, não como zero.`;$('#analyticsTotal').textContent=summary.totalTrophies==null?'—':fmt(summary.totalTrophies);$('#analyticsUsed').textContent=summary.mostUsedBrawler?.name||'—';$('#analyticsUsedDetail').textContent=summary.mostUsedBrawler?`${fmt(summary.mostUsedBrawler.count)} partidas observadas`:'Nenhuma partida capturada';$('#analyticsTrophyBrawler').textContent=summary.mostTrophyBrawler?.name||'—';$('#analyticsWins').textContent=fmt(summary.totalOfficialVictories);$('#analytics3v3').textContent=fmt(summary.total3v3Victories);$('#analyticsSoloDuo').textContent=`${fmt(summary.totalSoloVictories)} / ${fmt(summary.totalDuoVictories)}`;$('#analyticsAverage').textContent=fmt(summary.averageTrophies);$('#analyticsBrawlers').textContent=fmt(summary.totalBrawlersOwned);$('#analyticsBattles').textContent=fmt(battle.totalObserved??0);$('#analyticsHighest').textContent=fmt(summary.highestProfileTrophies);$('#analyticsXpLevel').textContent=fmt(summary.averageExperienceLevel);$('#analyticsObservedWins').textContent=fmt(battle.wins);$('#analyticsObservedLosses').textContent=fmt(battle.losses);$('#analyticsObservedDraws').textContent=fmt(battle.draws);$('#analyticsProfileCoverage').textContent=`${covered}/${active}`;renderBars('#trophyBrawlerChart',summary.trophyTotals||[],'trophies');renderBars('#usageChart',summary.usage||[],'count');renderBars('#modeChart',battle.modes||[],'count');}
 function eventMarkup(e){return `<article class="event-card"><div class="event-date"><strong>${esc(String(e.date||'').slice(8,10)||'—')}</strong><small>${esc(dateLabel(e.date).split(' ')[1]||'')}</small></div><div class="event-main"><b>${esc(e.title)}</b><small>${esc(e.type||'Evento')} · ${esc(e.time||'Horário a definir')}</small><p>${esc(e.description||'Sem descrição adicional.')}</p><span class="event-status">${e.limit?`${e.registrations?.length||0}/${e.limit} participantes`:'Inscrições abertas'}</span></div></article>`;}
 function renderEvents(){$('#publicEventList').innerHTML=events.length?events.map(eventMarkup).join(''):'<div class="empty-box"><span>◷</span><b>Nenhum evento publicado.</b><p>Quando a administração criar uma atividade, ela aparecerá aqui.</p></div>';}
 function newsMarkup(a){return `<article class="news-card"><span class="news-icon">${a.category==='Notícia'?'✦':'▤'}</span><div class="news-main"><b>${esc(a.title)}</b><small>${esc(a.category||'Comunicado')} · ${dateTime(a.createdAt)} ${a.author?`· ${esc(a.author)}`:''}</small><p>${esc(a.content)}</p></div>${a.pinned?'<span class="news-pin">FIXADO</span>':''}</article>`;}
@@ -2188,7 +2064,7 @@ async function refreshLiveData(){
   if(summaryResult.status==='fulfilled')summary=summaryResult.value;
   if(membersResult.status==='fulfilled')members=membersResult.value.items||[];
   if(summaryResult.status==='fulfilled'||membersResult.status==='fulfilled'){
-   renderHome();renderDirectory();renderRankings();renderStatistics();updateHeader();
+   renderHome();renderDirectory();updateHeader();
    if(userHasRole('MEMBER')&&currentPage.startsWith('member-'))await loadMemberPortal();
    if(auth.user&&currentPage==='admin-api')renderApiStatus();
    if(auth.user&&currentPage==='admin-clubs')await loadClubData(true);
@@ -2198,7 +2074,7 @@ async function refreshLiveData(){
 }
 setInterval(()=>refreshLiveData(),300_000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLiveData();});
-async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(auth.user?.mustChangePassword)await showMustChangePassword();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();setPage(location.hash==='#brawlers'?'brawlers':'home');await loadPublic();}updateRecruitFormState();}
+async function init(){if(['#arena-map','#mapa-vivo','#mapa-vivo-da-arena','#mapa'].includes(location.hash))history.replaceState({},'',location.pathname+location.search+'#brawlers');await loadSession();if(auth.user?.mustChangePassword)await showMustChangePassword();if(userHasRole('ADMIN')){currentArea='admin';applyNavigation();setPage('admin-home');await loadAdminData();void loadPublic().then(()=>{if(currentArea==='admin')renderAdmin();});}else if(userHasRole('MEMBER')){currentArea='member';applyNavigation();setPage('member-home');await loadMemberPortal();void loadPublic();}else{applyNavigation();const hashPage=location.hash.replace('#','');setPage(['brawlers','analytics','rankings','statistics','compare','member-analytics'].includes(hashPage)?hashPage:'home');await loadPublic();}updateRecruitFormState();}
 
 // Sinal de atividade humana: no máximo uma chamada por minuto, sem escritas/leituras no Firestore.
 let lastActivityReportAt=0;
@@ -2305,13 +2181,14 @@ function renderSupremeAndGhost(session){
   }
 }
 
-// 7.7.0 — Analítica da House. Só leitura: busca o resultado
+// 7.7.1 — Analítica da House pública. Só leitura: busca o resultado
 // pronto do servidor, calculado dos dados que a sincronização já guarda.
 let houseAnalyticsState = { period: '7', data: null, ranking: 'trophies', duelA: '', duelB: '', tab: 'grupo' };
 const HA_RANKINGS = {
   trophies: { label: 'Mais troféus', format: (v) => fmt(v) },
   evolution7: { label: 'Evolução em 7 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
   evolution30: { label: 'Evolução em 30 dias', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
+  evolutionSinceEntry: { label: 'Evolução desde a entrada', format: (v) => (v > 0 ? '+' : '') + fmt(v) },
   winRate: { label: 'Melhor taxa de vitória', format: (v, e) => `${String(v).replace('.', ',')}% (${e.wins} de ${e.decided})` },
   mostPlayed: { label: 'Quem mais jogou no período', format: (v) => `${fmt(v)} partidas` },
   collection: { label: 'Maior coleção', format: (v) => `${fmt(v)} Brawlers` },
@@ -2330,7 +2207,7 @@ async function loadHouseAnalytics() {
   const query = new URLSearchParams({ period });
   if (duelA && duelB && duelA !== duelB) { query.set('a', duelA); query.set('b', duelB); }
   try {
-    houseAnalyticsState.data = await api(`/api/member/analytics?${query.toString()}`);
+    houseAnalyticsState.data = await api(`/api/public/analytics?${query.toString()}`);
     renderHouseAnalytics();
   } catch (error) {
     box.innerHTML = `<div class="empty-box"><b>Não deu para carregar a Analítica da House.</b><p>${esc(error.message)}</p></div>`;
@@ -2568,6 +2445,25 @@ function renderHouseAnalytics() {
           <div><b>${data.rhythm.peakHour ? esc(data.rhythm.peakHour.name) : '—'}</b><small>${data.rhythm.peakWeekday ? esc(data.rhythm.peakWeekday.name.replace('-feira','')) : 'ritmo'}</small></div>
         </div>
       </div>
+    </div>
+    <div class="ha-block">
+      <h4>Totais da House</h4>
+      ${data.houseTotals ? `<div class="ha-stat-strip">
+        <div><b>${fmt(data.houseTotals.totalTrophies)}</b><small>troféus totais${data.houseTotals.totalTrophies == null ? ` (${fmt(data.houseTotals.validTrophyProfiles)}/${fmt(data.houseTotals.totalMembers)} perfis)` : ''}</small></div>
+        <div><b>${fmt(data.houseTotals.averageTrophies)}</b><small>média por perfil</small></div>
+        <div><b>${fmt(data.houseTotals.highestProfileTrophies)}</b><small>maior recorde</small></div>
+      </div>
+      <div class="ha-stat-strip">
+        <div><b>${fmt(data.houseTotals.officialVictories.total)}</b><small>vitórias oficiais${data.houseTotals.officialVictories.total == null ? ` (${fmt(data.houseTotals.officialVictories.profilesComplete)}/${fmt(data.houseTotals.totalMembers)} perfis)` : ''}</small></div>
+        <div><b>${fmt(data.houseTotals.officialVictories.victories3v3)} · ${fmt(data.houseTotals.officialVictories.victoriesSolo)} · ${fmt(data.houseTotals.officialVictories.victoriesDuo)}</b><small>3x3 · Solo · Duo</small></div>
+        <div><b>${fmt(data.houseTotals.averageExperienceLevel)}</b><small>nível médio de XP</small></div>
+      </div>
+      <div class="ha-stat-strip">
+        <div><b>${fmt(data.houseTotals.totalBrawlersOwned)}</b><small>Brawlers desbloqueados (soma)</small></div>
+        <div><b>${fmt(data.houseTotals.cumulativeObserved.totalObserved)}</b><small>partidas observadas desde a coleta (${fmt(data.houseTotals.cumulativeObserved.wins)}V × ${fmt(data.houseTotals.cumulativeObserved.losses)}D × ${fmt(data.houseTotals.cumulativeObserved.draws)}E)</small></div>
+        <div><b>${fmt(data.houseTotals.profileCoverage)}/${fmt(data.houseTotals.totalMembers)}</b><small>perfis com dados</small></div>
+      </div>
+      <p class="ha-note">Brawler mais usado desde a coleta: <b>${data.houseTotals.mostUsedCumulative ? esc(data.houseTotals.mostUsedCumulative.name) + ' (' + fmt(data.houseTotals.mostUsedCumulative.count) + ')' : '—'}</b> · maior soma de troféus por Brawler: <b>${data.houseTotals.mostTrophyBrawler ? esc(data.houseTotals.mostTrophyBrawler.name) + ' (' + fmt(data.houseTotals.mostTrophyBrawler.trophies) + ')' : '—'}</b>. Soma da House inteira só aparece com todos os perfis; faltando perfil, fica — com a cobertura ao lado, nunca zero inventado.</p>` : ''}
     </div>
     <div class="ha-block">
       <h4>Saldo acumulado</h4>
