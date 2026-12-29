@@ -9,6 +9,12 @@ name: "STAR PARK 7.7.6 — Correção Firestore (arquivo único)"
 # Correção mínima: '@google-cloud/firestore' vira dependência direta
 # (^9.4.1) no package.json e o package-lock.json é regenerado, sem
 # trocar versão de nenhum pacote e sem tocar no banco de imagens.
+# Segunda correção (29/12/2026): a primeira execução falhou com 404
+# em yargs-17.7.4.tgz. Essa versão não existe no registry; a
+# integridade no lock é exatamente a do yargs 17.7.3, só o rótulo
+# estava errado. Local passava pelo cache do npm; no Actions, sem
+# cache, deu 404. O lock agora aponta para yargs 17.7.3 de verdade,
+# e a instalação da execução usa cache novo e vazio como prova.
 # Uma única execução sobre a main atual (7.7.6 mergeada, PR #35):
 # testa, cria UMA branch com UM commit e abre UM PR.
 # Sem merge e sem deploy automáticos.
@@ -478,8 +484,11 @@ jobs:
                  "engines": {
                    "node": ">=10"
                  }
-          @@ -1527,7 +1482,6 @@
-                 "resolved": "https://registry.npmjs.org/yargs/-/yargs-17.7.4.tgz",
+          @@ -1526,8 +1481,7 @@
+          -      "version": "17.7.4",
+          -      "resolved": "https://registry.npmjs.org/yargs/-/yargs-17.7.4.tgz",
+          +      "version": "17.7.3",
+          +      "resolved": "https://registry.npmjs.org/yargs/-/yargs-17.7.3.tgz",
                  "integrity": "sha512-GZtjxm/J/4TSxuL3FNYjCmLktBTnIw/rVmKSIyKeYAZpmJB2ig9VauCC5xsa82GNKVKDAqpOn3KVzNt0zmrU0g==",
                  "license": "MIT",
           -      "optional": true,
@@ -513,7 +522,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          npm ci --omit=dev --ignore-scripts
+          npm ci --omit=dev --ignore-scripts --cache /tmp/npm-cache-novo-star-park
           test -d node_modules/@google-cloud/firestore
           node -e "Promise.all([import('firebase-admin/firestore'),import('@google-cloud/firestore'),import('./lib/firebase-admin.mjs')]).then(([a,b,c])=>{console.log('firebase-admin/firestore OK');console.log('@google-cloud/firestore OK',typeof b.Firestore);console.log('lib/firebase-admin.mjs OK',typeof c.createFirestoreDb)}).catch(e=>{console.error(e);process.exit(1)})"
           npm ls @google-cloud/firestore firebase-admin --depth=0
@@ -530,4 +539,4 @@ jobs:
           git add package.json package-lock.json
           git commit -m "STAR PARK 7.7.6 — Correção Firestore: dependência direta"
           git push origin "HEAD:${{ steps.branch.outputs.branch }}"
-          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.7.6 — Correção Firestore (dependência direta)" --body "Correção urgente da 7.7.6: o deploy no Railway crashou por falta do módulo @google-cloud/firestore na imagem (era só dependência opcional/transitiva do firebase-admin e o build reaproveitou cache sem instalá-lo); rollback para a 7.7.5 saudável já feito. Esta correção torna @google-cloud/firestore ^9.4.1 dependência direta no package.json e regenera o package-lock.json, sem trocar versão de nenhum pacote e sem tocar no banco de imagens (6.025 imagens, Buzz Lightyear fora permanentemente). Provas locais: npm ci e npm ci --omit=dev em cópia limpa com import de firebase-admin/firestore OK, servidor subindo com health 7.7.6 sem credenciais e suíte completa 240/240. Sem merge e sem deploy automáticos."
+          gh pr create --base "${{ steps.branch.outputs.base }}" --head "${{ steps.branch.outputs.branch }}" --title "STAR PARK 7.7.6 — Correção Firestore (dependência direta)" --body "Correção urgente da 7.7.6: o deploy no Railway crashou por falta do módulo @google-cloud/firestore na imagem (era só dependência opcional/transitiva do firebase-admin e o build reaproveitou cache sem instalá-lo); rollback para a 7.7.5 saudável já feito. Esta correção torna @google-cloud/firestore ^9.4.1 dependência direta no package.json e regenera o package-lock.json, sem trocar versão de nenhum pacote e sem tocar no banco de imagens (6.025 imagens, Buzz Lightyear fora permanentemente). Também corrige o rótulo do yargs no lock: 17.7.4 não existe no registry (404 na primeira execução) e a integridade gravada é a do 17.7.3, para onde o lock agora aponta. Provas locais: npm ci com cache novo e vazio em cópia limpa com import de firebase-admin/firestore OK, servidor subindo com health 7.7.6 sem credenciais e suíte completa 240/240. Sem merge e sem deploy automáticos."
