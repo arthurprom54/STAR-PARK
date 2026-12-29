@@ -259,5 +259,8 @@ test('tela da analítica v4 é arena à noite em abas, com gráficos e sem gráf
   const artFn = app.slice(app.indexOf('function haRepresentativeArt'), app.indexOf('function haPodium'));
   assert.ok(!artFn.includes('imageUrl2'), 'pódio não usa retrato de reserva');
   assert.ok(!artFn.includes('brawlhub'), 'pódio não usa retrato de reserva');
-  assert.ok(!artFn.includes('data-fallbacks'), 'pódio não troca corpo inteiro por retrato');
+  // 7.7.6: fallback do pódio é só do corpo inteiro do banco da House para o
+  // modelo externo de corpo inteiro — nunca para retrato/medalhão.
+  assert.ok(artFn.includes('packPrincipaisCandidates(brawler)'), 'pódio prefere corpo inteiro do banco da House');
+  assert.ok(artFn.includes('safeImageUrl(brawler.modelImageUrl)'), 'reserva do pódio é o modelo externo de corpo inteiro');
 });

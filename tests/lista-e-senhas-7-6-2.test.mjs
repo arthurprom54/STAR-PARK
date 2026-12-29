@@ -71,7 +71,7 @@ before(async () => {
   await fs.writeFile(path.join(tempData, 'store.json'), JSON.stringify(store));
   child = spawn(process.execPath, ['server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STAR_PARK_DATA_DIR: tempData, STAR_PARK_STORAGE_DRIVER: 'json', NODE_ENV: 'test', STAR_PARK_DISABLE_CATALOG_SYNC: '1', BRAWL_STARS_API_TOKEN: '', STAR_PARK_OWNER_USERNAME: 'dona', STAR_PARK_OWNER_PASSWORD: 'SenhaDaDona!2026', STAR_PARK_SESSION_SECRET: crypto.randomBytes(48).toString('hex'), STAR_PARK_DISABLE_CATALOG_SYNC: '1' }, stdio: 'ignore' });
   const health = await wait();
-  assert.equal(health.appVersion, '7.7.5');
+  assert.equal(health.appVersion, '7.7.6');
   const ownerLogin = await login('dona', 'SenhaDaDona!2026');
   assert.equal(ownerLogin.response.status, 200);
   assert.equal(ownerLogin.body.user.mustChangePassword, false);

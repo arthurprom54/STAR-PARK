@@ -19,7 +19,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.5';
+const APP_VERSION = '7.7.6';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -46,6 +46,10 @@ const STORAGE_DRIVER = String(process.env.STAR_PARK_STORAGE_DRIVER || 'json').tr
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const CACHE_FILE = path.join(DATA_DIR, 'brawlers-cache.json');
 const PUBLIC_DIR = path.join(ROOT, 'public');
+// 7.7.6: imagens do mega pack fora do repositório. Só serve /mega-pack/
+// se STAR_PARK_PACK_DIR apontar para a pasta do pack (prévia local ou
+// volume); sem a variável, produção não expõe nada novo.
+const PACK_DIR = process.env.STAR_PARK_PACK_DIR ? path.resolve(process.env.STAR_PARK_PACK_DIR) : null;
 const SNAPSHOT_FILE = path.join(PUBLIC_DIR, 'brawlers.json');
 const SUPPLEMENT_FILE = path.join(PUBLIC_DIR, 'brawlers-supplement.json');
 const scrypt = promisify(crypto.scrypt);
@@ -1099,7 +1103,21 @@ function sendJSON(res,status,data){let body=Buffer.from(JSON.stringify(data));co
 // 7.6.4: asset sem ?v= da versão atual é sempre no-cache (revalida com ETag).
 // Antes ele ficava 1h em cache + stale-while-revalidate e o celular misturava
 // index novo com app.js velho. Só o asset versionado (?v=versão) é immutable.
-async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const stat=await fs.stat(file);const ext=path.extname(file);const encoding=COMPRESSIBLE_TYPES.has(ext)?acceptedEncoding(req):null;const cacheKey=`${file}:${stat.mtimeMs}:${stat.size}:${encoding||'identity'}`;let cached=staticAssetCache.get(cacheKey);if(!cached){const raw=await fs.readFile(file);const body=encoding?compressBody(raw,encoding,11):raw;cached={body,etag:'"'+crypto.createHash('sha256').update(body).digest('hex').slice(0,24)+'"'};staticAssetCache.set(cacheKey,cached);if(staticAssetCache.size>80)staticAssetCache.delete(staticAssetCache.keys().next().value);}const versioned=url.searchParams.get('v')===APP_VERSION;const cacheControl=versioned?'public, max-age=31536000, immutable':'no-cache';const headers={'Content-Type':MIME[ext]||'application/octet-stream','Cache-Control':cacheControl,'ETag':cached.etag,'Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"};if(encoding)headers['Content-Encoding']=encoding;if(req.headers['if-none-match']===cached.etag){res.writeHead(304,headers);return res.end();}headers['Content-Length']=cached.body.length;res.writeHead(200,headers);res.end(req.method==='HEAD'?undefined:cached.body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
+
+async function servePackImage(req,res,url){
+  if(!PACK_DIR)return sendJSON(res,404,{error:'Arquivo não encontrado.'});
+  let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}
+  const rel=requested.replace(/^\/mega-pack\//,'');
+  if(!/^[a-z0-9-]+\/(principais|skins|pins|habilidades|prestigio)\/[a-z0-9-]+\.webp$/i.test(rel))return sendJSON(res,404,{error:'Arquivo não encontrado.'});
+  const file=path.resolve(PACK_DIR,rel);
+  if(!file.startsWith(PACK_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});
+  try{
+    const body=await fs.readFile(file);
+    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'public, max-age=31536000, immutable','Content-Length':body.length,'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});
+    res.end(req.method==='HEAD'?undefined:body);
+  }catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}
+}
+async function serveStatic(req,res,url){let requested;try{requested=decodeURIComponent(url.pathname);}catch{return sendJSON(res,400,{error:'Caminho inválido.'});}if(requested==='/')requested='/index.html';const allowed=new Set(['/index.html','/fonts.css','/styles.css','/app.js','/starpark-next.js','/starpark-next.css','/starpark-7.js','/starpark-7.css','/journal-replay.js','/journal-replay.css','/replay-7-2.js','/replay-7-2.css','/manifest.webmanifest','/sw.js','/assets/hero-crew.svg','/assets/starpark-ranking-arena.webp','/assets/starpark-7-icon.svg','/assets/fonts/lilita-one.woff2','/assets/fonts/dm-sans.woff2','/assets/fonts/fredoka.woff2','/assets/fonts/space-grotesk.woff2','/brawlers.json','/brawlers-supplement.json','/banco-imagens.json']);if(!allowed.has(requested))return sendJSON(res,404,{error:'Arquivo não encontrado.'});const file=path.resolve(PUBLIC_DIR,`.${requested}`);if(!file.startsWith(PUBLIC_DIR+path.sep))return sendJSON(res,403,{error:'Acesso negado.'});try{const stat=await fs.stat(file);const ext=path.extname(file);const encoding=COMPRESSIBLE_TYPES.has(ext)?acceptedEncoding(req):null;const cacheKey=`${file}:${stat.mtimeMs}:${stat.size}:${encoding||'identity'}`;let cached=staticAssetCache.get(cacheKey);if(!cached){const raw=await fs.readFile(file);const body=encoding?compressBody(raw,encoding,11):raw;cached={body,etag:'"'+crypto.createHash('sha256').update(body).digest('hex').slice(0,24)+'"'};staticAssetCache.set(cacheKey,cached);if(staticAssetCache.size>80)staticAssetCache.delete(staticAssetCache.keys().next().value);}const versioned=url.searchParams.get('v')===APP_VERSION;const cacheControl=versioned?'public, max-age=31536000, immutable':'no-cache';const headers={'Content-Type':MIME[ext]||'application/octet-stream','Cache-Control':cacheControl,'ETag':cached.etag,'Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(),microphone=(),geolocation=(),autoplay=(self "https://www.youtube-nocookie.com" "https://www.youtube.com")','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.brawlapi.com; img-src 'self' data: https://cdn.brawlify.com https://cdn-misc.brawlify.com https://cdn.brawlhub.gg https://star-park-imagens.pages.dev; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; frame-src https://www.youtube-nocookie.com https://www.youtube.com"};if(encoding)headers['Content-Encoding']=encoding;if(req.headers['if-none-match']===cached.etag){res.writeHead(304,headers);return res.end();}headers['Content-Length']=cached.body.length;res.writeHead(200,headers);res.end(req.method==='HEAD'?undefined:cached.body);}catch{sendJSON(res,404,{error:'Arquivo não encontrado.'});}}
 
 async function fetchOfficialClub(tag) {
   const encoded = encodeURIComponent('#' + cleanTag(tag));
@@ -2711,6 +2729,7 @@ if(req.method==='POST'&&manageUser){
     const playerMatch=url.pathname.match(/^\/api\/player\/([^/]+)$/);if(req.method==='GET'&&playerMatch){rateLimit(req,'player',30,5*60*1000);const result=await fetchPlayer(playerMatch[1],url.searchParams.get('fresh')==='1');return sendJSON(res,200,result);}
     if(url.pathname.startsWith('/api/'))return sendJSON(res,404,{error:'Rota de API inexistente.'});
     if(!['GET','HEAD'].includes(req.method))return sendJSON(res,405,{error:'Método não permitido.'});
+    if(url.pathname.startsWith('/mega-pack/'))return servePackImage(req,res,url);
     return serveStatic(req,res,url);
   }catch(error){const status=Number(error.status)||500;if(res.headersSent){res.end();return;}return sendJSON(res,status,{error:status>=500?'Algo deu errado no servidor. Tente novamente em instantes.':fmtError(error),...(error.code?{code:error.code}:{})});}
 });
