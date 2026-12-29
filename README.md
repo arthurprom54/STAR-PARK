@@ -1,4 +1,8 @@
-# STAR PARK 7.7.5
+# STAR PARK 7.7.6
+
+## Banco de imagens completo da House (7.7.6)
+
+- Integração completa do mega pack: 6.025 imagens de 111 Brawlers (principais 1.007, skins 1.209, pins 2.440, habilidades 925, prestígio 444). Cards, detalhe, home, rankings, perfis e pódio preferem as principais do banco nosso (corpo inteiro ou moldura conforme o uso), com fallback honesto para as URLs externas atuais. O detalhe de cada Brawler ganha FORMAS, HABILIDADES, PRESTÍGIO, SKINS e PINS com contadores exatos, busca nas skins e toque para ampliar. O catálogo compacto (`public/banco-imagens.json`, gerado por `scripts/build-banco-imagens-catalog.mjs`) só carrega ao abrir o detalhe: zero peso na carga inicial e zero cota do Firestore. As imagens ficam fora do repositório; a base fica no campo `base` do catálogo e em `PACK_IMAGE_BASE` no app.js, apontando para a hospedagem externa publicada e conferida em https://star-park-imagens.pages.dev/ (Cloudflare Pages gratuito), com esse host no img-src da CSP; localmente, `/mega-pack/` continua servido só com `STAR_PARK_PACK_DIR` definido, para prévia e testes. Buzz Lightyear fora permanentemente.
 
 ## Auditoria total de precisão (7.7.5)
 

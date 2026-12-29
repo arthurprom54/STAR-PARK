@@ -82,6 +82,53 @@ body.modal-open{overflow:hidden}
 .brawler-ability img{width:44px;height:44px;object-fit:contain;flex:none}
 .brawler-ability span{min-width:0}.brawler-ability b{display:block;font-size:10px;color:#234565}.brawler-ability small{display:block;font-size:8px;color:#7b91a5;line-height:1.45;margin-top:3px}
 .brawler-source-note{font-size:8px;line-height:1.6;color:#7f93a6;margin-top:18px}
+/* 7.7.6 — Banco de imagens completo da House no detalhe do Brawler */
+.skins-pins-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.skins-pins h3{display:flex;align-items:center;gap:8px}
+.skins-pins-count{background:#ffcc50;border:2px solid #142c4a;border-radius:999px;padding:1px 9px;font:900 12px 'DM Sans';color:#17314e;box-shadow:0 2px 0 #142c4a}
+.banco-head{margin-top:22px}
+.banco-head:first-child{margin-top:0}
+.forma-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.forma-tile{display:flex;flex-direction:column;gap:6px;padding:8px;border:3px solid #142c4a;border-radius:14px;background:#fff;text-align:center;box-shadow:0 3px 0 #142c4a26}
+.forma-art{height:118px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:9px;background:radial-gradient(circle at 50% 40%,#ffffffcc 0 6%,#ffffff55 38%,transparent 62%),linear-gradient(145deg,var(--card-a,#7ed8ff),var(--card-b,#246ac2))}
+.forma-art img{max-height:114px;max-width:100%;object-fit:contain;filter:drop-shadow(0 4px 0 #102b4b33)}
+.forma-art img.sp-image-failed,.habilidade-art img.sp-image-failed,.prestigio-art img.sp-image-failed{display:none}
+.forma-tile b{font:700 11px/1.25 'Fredoka';color:#173a60;min-height:26px;display:flex;align-items:center;justify-content:center}
+.habilidade-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.habilidade-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px;border:2px solid #c5dce9;border-radius:14px;background:linear-gradient(160deg,#fff,#eaf5fd);text-align:center}
+.habilidade-art{height:64px;display:flex;align-items:center;justify-content:center}
+.habilidade-art img{max-height:64px;max-width:100%;object-fit:contain}
+.habilidade-tile b{font:700 11px/1.25 'Fredoka';color:#173a60}
+.habilidade-tile small{font:900 8px 'DM Sans';letter-spacing:.06em;text-transform:uppercase;color:#7b91a5}
+.prestigio-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+.prestigio-tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border:3px solid #142c4a;border-radius:14px;background:linear-gradient(160deg,#fff7e0,#ffe9b8);text-align:center;box-shadow:0 3px 0 #142c4a26}
+.prestigio-art{height:84px;display:flex;align-items:center;justify-content:center}
+.prestigio-art img{max-height:84px;max-width:100%;object-fit:contain}
+.prestigio-tile b{font:700 12px 'Fredoka';color:#173a60}
+@media(max-width:600px){.forma-grid,.habilidade-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.forma-art{height:96px}.forma-art img{max-height:92px}.prestigio-grid{gap:8px}.prestigio-art{height:64px}.prestigio-art img{max-height:64px}}
+.skin-search input{height:38px;border:2px solid #9fc9e4;border-radius:10px;padding:0 12px;font:700 12px 'DM Sans';color:#17314e;background:#fff;width:min(220px,60vw)}
+.skin-search input:focus{outline:3px solid #ffcc50;outline-offset:1px}
+.skin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-top:10px}
+.skin-card{display:flex;flex-direction:column;gap:6px;padding:8px;border:3px solid #142c4a;border-radius:14px;background:#fff;cursor:pointer;text-align:center;box-shadow:0 3px 0 #142c4a26;transition:transform .12s}
+.skin-card:hover,.skin-card:focus-visible{transform:translateY(-2px)}
+.skin-card[hidden]{display:none}
+.skin-art{height:128px;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;border-radius:9px;background:radial-gradient(circle at 50% 40%,#ffffffcc 0 6%,#ffffff55 38%,transparent 62%),linear-gradient(145deg,var(--card-a,#7ed8ff),var(--card-b,#246ac2))}
+.skin-art img{max-height:124px;max-width:100%;object-fit:contain;filter:drop-shadow(0 4px 0 #102b4b33)}
+.skin-art img.sp-image-failed{display:none}
+.skin-card b{font:700 11px/1.25 'Fredoka';color:#173a60;min-height:26px;display:flex;align-items:center;justify-content:center}
+.pin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;margin-top:10px}
+.pin-tile{display:flex;align-items:center;justify-content:center;aspect-ratio:1;border:2px solid #c5dce9;border-radius:12px;background:linear-gradient(160deg,#fff,#eaf5fd);padding:5px}
+.pin-tile img{max-width:100%;max-height:100%;object-fit:contain}
+.pin-tile img.sp-image-failed{display:none}
+.skins-pins-empty{font-size:12px;line-height:1.6;color:#5e7892;background:#eef6fc;border:2px dashed #bfd8e8;border-radius:11px;padding:12px;margin-top:10px}
+.skins-pins-note{font-size:9px;color:#7f93a6;margin-top:12px}
+.skin-lightbox{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#07172be8;backdrop-filter:blur(6px);padding:24px}
+.skin-lightbox[hidden]{display:none}
+.skin-lightbox img{max-height:76vh;max-width:min(92vw,520px);object-fit:contain;filter:drop-shadow(0 10px 0 #00000055)}
+.skin-lightbox b{font:700 22px 'Fredoka';color:#ffcc50;text-align:center}
+.skin-lightbox-close{position:absolute;top:16px;right:16px;width:42px;height:42px;border:3px solid #142c4a;border-radius:12px;background:#ffcc50;color:#17314e;font:900 26px/1 'Fredoka';box-shadow:0 3px 0 #142c4a;cursor:pointer}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:600px){.skin-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.skin-art{height:104px}.skin-art img{max-height:100px}.pin-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.skin-search input{width:150px}}
 .hero-brawler-cast{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .35s}
 .hero-scene.has-live-brawlers .hero-brawler-cast{opacity:1}
 .hero-scene.has-live-brawlers .hero-crew{opacity:.08}

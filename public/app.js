@@ -352,9 +352,27 @@ function fillCatalogFilterOptions(){
 }
 function brawlerColor(id){const colors=[['#7ed8ff','#246ac2'],['#ffcc5c','#e76a3b'],['#c29bff','#7041b6'],['#7be3b2','#249b7d'],['#ff91ad','#b83e75'],['#ffe47b','#e89a34'],['#a4e0eb','#3b7ab0']];return colors[(Number(id)||0)%colors.length];}
 function brawlerStateLabel(state){return state==='RESERVED'?'RESERVADO':state==='UNAVAILABLE'?'REPRESENTADO':'DISPONÍVEL';}
+// 7.7.6 — Banco de imagens da House (mega pack) fora do repositório.
+// Principais vêm primeiro do banco nosso; se não responder, a cadeia
+// data-fallbacks cai para as URLs externas atuais, sem quebrar nada.
+// Hospedagem publicada e conferida em 29/12/2026 (Cloudflare Pages
+// gratuito, 6.025 imagens): https://star-park-imagens.pages.dev/
+const PACK_IMAGE_BASE=String(window.STAR_PARK_IMAGE_BASE||'https://star-park-imagens.pages.dev/').replace(/\/?$/,'/');
+function packImageUrl(key,categoria,file){
+ if(!/^[a-z0-9-]+$/.test(key||'')||!/^(principais|skins|pins|habilidades|prestigio)$/.test(categoria)||!/^[a-z0-9-]+\.webp$/i.test(file||''))return null;
+ return `${PACK_IMAGE_BASE}${key}/${categoria}/${file}`;
+}
+function packPrincipaisCandidates(b,extraClass=''){
+ const key=slugKey(b?.key||'');
+ if(!key)return [];
+ const pequeno=/home-rank|sp-person|sp7/.test(extraClass);
+ const formas=pequeno?['com-moldura','retrato-hub','pin-padrao']:['corpo-inteiro'];
+ return formas.map(forma=>packImageUrl(key,'principais',`${forma}.webp`)).filter(Boolean);
+}
 function brawlerImageMarkup(b,extraClass=''){
  const hubPortrait=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;
- const candidates=(/home-rank/.test(extraClass)?[b.imageUrl2,b.imageUrl,b.modelImageUrl,b.imageUrl3,hubPortrait]:[b.modelImageUrl,b.imageUrl2,b.imageUrl,b.imageUrl3,hubPortrait]).map(safeImageUrl).filter(Boolean);
+ const externas=(/home-rank/.test(extraClass)?[b.imageUrl2,b.imageUrl,b.modelImageUrl,b.imageUrl3,hubPortrait]:[b.modelImageUrl,b.imageUrl2,b.imageUrl,b.imageUrl3,hubPortrait]).map(safeImageUrl).filter(Boolean);
+ const candidates=[...packPrincipaisCandidates(b,extraClass),...externas];
  const unique=[...new Set(candidates)];
  const [fc1,fc2]=brawlerColor(b.id||b.releaseNumber||b.name.length);
  const fallback=`<span class="brawler-character-fallback unavailable" style="--fallback-a:${fc1};--fallback-b:${fc2}" role="img" aria-label="Retrato de ${esc(b.name)} indisponível"><b>${esc(initials(b.name))}</b><small>${esc(b.name)}</small></span>`;
@@ -362,7 +380,7 @@ function brawlerImageMarkup(b,extraClass=''){
  const eager=/home-rank|sp-rank|vacancy|duel|athlete|collection|member-profile/.test(extraClass);
  return `<img class="brawler-character ${extraClass}" src="${esc(unique[0])}"${unique.length>1?` data-fallbacks="${esc(JSON.stringify(unique.slice(1)))}"`:''} alt="${esc(b.name)}" loading="${eager?'eager':'lazy'}" decoding="async" referrerpolicy="no-referrer">${fallback}`;
 }
-window.starParkBrawlerArtCandidates=b=>{if(!b)return[];const hub=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;return [...new Set([b.modelImageUrl,b.imageUrl2,b.imageUrl,hub,b.imageUrl3].map(safeImageUrl).filter(Boolean))];};
+window.starParkBrawlerArtCandidates=b=>{if(!b)return[];const hub=b.key?`https://cdn.brawlhub.gg/assets/brawler-portraits/${slugKey(b.key)}.webp`:null;return [...new Set([...packPrincipaisCandidates(b),...[b.modelImageUrl,b.imageUrl2,b.imageUrl,hub,b.imageUrl3].map(safeImageUrl).filter(Boolean)])];};
 window.starParkBrawlerPortraitMarkup=(name,extraClass='')=>{const b=findRosterBrawler(name);return b?brawlerImageMarkup(b,extraClass):`<span class="brawler-character-fallback unavailable">${name?'Retrato indisponível':'Sem representante'}</span>`;};
 function brawlerOwner(b){return members.find(m=>m.representedBrawlerName===b.name)||null;}
 function brawlerCard(b){
@@ -404,16 +422,118 @@ function renderHeroBrawlerCast(){
  host.innerHTML=list.slice(0,3).map((b,i)=>`<span class="hero-brawler hero-brawler-${i+1}">${brawlerImageMarkup(b)}</span>`).join('');
  if(list.length)host.closest('.hero-scene')?.classList.add('has-live-brawlers');
 }
+// 7.7.6 — Banco de imagens completo da House no detalhe do Brawler:
+// formas principais, habilidades, prestígio, skins e pins. O catálogo
+// compacto só carrega ao abrir o detalhe (zero peso na carga inicial,
+// zero cota do Firestore). As imagens moram fora do repositório: a base
+// vem do catálogo (hospedagem externa publicada: star-park-imagens.pages.dev).
+let bancoImagensCatalog = null, bancoImagensPromise = null, brawlerDetailToken = 0;
+function loadBancoImagensCatalog() {
+  if (bancoImagensCatalog) return Promise.resolve(bancoImagensCatalog);
+  if (!bancoImagensPromise) {
+    bancoImagensPromise = fetch('/banco-imagens.json?v=7.7.6')
+      .then(r => { if (!r.ok) throw new Error('catálogo indisponível'); return r.json(); })
+      .then(catalog => { bancoImagensCatalog = catalog; return catalog; })
+      .catch(error => { bancoImagensPromise = null; throw error; });
+  }
+  return bancoImagensPromise;
+}
+const FORMA_LABELS = { 'corpo-inteiro': 'Corpo inteiro', 'arte-grande': 'Arte grande', 'arte-quadrada': 'Arte quadrada', 'retrato-largo': 'Retrato largo', 'retrato-largo-2': 'Retrato largo 2', 'retrato-hub': 'Retrato', 'com-moldura': 'Com moldura', 'sem-moldura': 'Sem moldura', 'pin-padrao': 'Pin padrão', 'skin-padrao-quadrada': 'Skin padrão', 'arte-extra': 'Arte extra' };
+const HABILIDADE_LABELS = { acessorio: 'Acessório', 'poder-de-estrela': 'Poder de estrela', hipercarga: 'Hipercarga' };
+function bancoImagensSectionMarkup(b, entry, base) {
+  const img = (categoria, file, alt, cls = '') => `<img class="${cls}" src="${esc(`${base}${b.key}/${categoria}/${file}`)}" alt="${esc(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+  const formas = (entry?.m || []).filter(forma => /^[a-z0-9-]+$/.test(forma || ''));
+  const habilidades = (entry?.h || []).filter(([tipo, , file]) => HABILIDADE_LABELS[tipo] && /^[a-z0-9-]+\.webp$/i.test(file || ''));
+  const prestigio = (entry?.r || []).filter(nivel => Number.isInteger(nivel) && nivel >= 0);
+  const skins = (entry?.s || []).filter(([, file]) => /^[a-z0-9-]+\.webp$/i.test(file || ''));
+  const pins = (entry?.p || []).filter(id => Number.isInteger(id) && id > 0);
+  const head = (title, count, extra = '') => `<div class="skins-pins-head banco-head"><h3>${title} <span class="skins-pins-count">${count}</span></h3>${extra}</div>`;
+  const vazio = texto => `<p class="skins-pins-empty">${texto}</p>`;
+
+  const formaTiles = formas.map(forma => `<span class="forma-tile"><span class="forma-art">${img('principais', `${forma}.webp`, `${FORMA_LABELS[forma] || forma} de ${b.name}`)}</span><b>${esc(FORMA_LABELS[forma] || forma)}</b></span>`).join('');
+  const habilidadeTiles = habilidades.map(([tipo, nome, file]) => `<span class="habilidade-tile"><span class="habilidade-art">${img('habilidades', file, `${HABILIDADE_LABELS[tipo]} ${nome} de ${b.name}`)}</span><b>${esc(nome)}</b><small>${esc(HABILIDADE_LABELS[tipo])}</small></span>`).join('');
+  const prestigioTiles = prestigio.map(nivel => `<span class="prestigio-tile"><span class="prestigio-art">${img('prestigio', `prestigio-${String(nivel).padStart(2, '0')}.webp`, `Prestígio nível ${nivel} de ${b.name}`)}</span><b>Nível ${nivel}</b></span>`).join('');
+  const skinCards = skins.map(([name, file]) => {
+    const src = `${base}${b.key}/skins/${file}`;
+    return `<button class="skin-card" type="button" data-skin-open data-skin-name="${esc(name)}" data-skin-src="${esc(src)}" aria-label="Ampliar a skin ${esc(name)}"><span class="skin-art"><img src="${esc(src)}" alt="Skin ${esc(name)} de ${esc(b.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span><b>${esc(name)}</b></button>`;
+  }).join('');
+  const pinTiles = pins.map(id => `<span class="pin-tile">${img('pins', `pin-${id}.webp`, `Pin de ${b.name}`)}</span>`).join('');
+  const search = skins.length > 12
+    ? `<label class="skin-search"><span class="sr-only">Buscar skin de ${esc(b.name)}</span><input type="search" data-skin-search placeholder="Buscar skin…" autocomplete="off"></label>` : '';
+
+  return head('FORMAS', formas.length)
+    + (formas.length ? `<div class="forma-grid">${formaTiles}</div>`
+      : vazio(`Ainda não tem formas de ${esc(b.name)} no banco da House. Quando chegarem, aparecem aqui.`))
+    + head('HABILIDADES', habilidades.length)
+    + (habilidades.length ? `<div class="habilidade-grid">${habilidadeTiles}</div>`
+      : vazio(`Ainda não tem habilidades de ${esc(b.name)} no banco da House. Quando chegarem, aparecem aqui.`))
+    + head('PRESTÍGIO', prestigio.length)
+    + (prestigio.length ? `<div class="prestigio-grid">${prestigioTiles}</div>`
+      : vazio(`Ainda não tem prestígio de ${esc(b.name)} no banco da House. Quando chegar, aparece aqui.`))
+    + head('SKINS', skins.length, search)
+    + (skins.length ? `<div class="skin-grid">${skinCards}</div><p class="skins-pins-empty" data-skin-none hidden>Nenhuma skin com esse nome.</p>`
+      : vazio(`Ainda não tem skins de ${esc(b.name)} no banco da House. Quando chegarem, aparecem aqui.`))
+    + head('PINS', pins.length)
+    + (pins.length ? `<div class="pin-grid">${pinTiles}</div>`
+      : vazio(`Ainda não tem pins de ${esc(b.name)} no banco da House. Quando chegarem, aparecem aqui.`))
+    + `<p class="skins-pins-note">Banco de imagens da House. Toque numa skin para ampliar.</p>`
+    + `<div class="skin-lightbox" data-skin-lightbox hidden role="dialog" aria-label="Skin ampliada"><button class="skin-lightbox-close" type="button" data-skin-close aria-label="Fechar skin ampliada">×</button><img alt="" data-skin-lightbox-img><b data-skin-lightbox-name></b></div>`;
+}
+async function fillBancoImagens(b, token) {
+  const host = document.getElementById('bancoImagensSection');
+  if (!host) return;
+  try {
+    const catalog = await loadBancoImagensCatalog();
+    if (token !== brawlerDetailToken) return;
+    const base = String(window.STAR_PARK_IMAGE_BASE || catalog.base || 'https://star-park-imagens.pages.dev/').replace(/\/?$/, '/');
+    host.innerHTML = bancoImagensSectionMarkup(b, catalog.brawlers?.[b.key], base);
+  } catch {
+    if (token !== brawlerDetailToken) return;
+    host.innerHTML = '<h3>BANCO DE IMAGENS</h3><p class="skins-pins-empty">Não consegui carregar o banco de imagens agora. Fecha e abre de novo pra tentar outra vez.</p>';
+  }
+}
+document.addEventListener('click', event => {
+  const card = event.target.closest('[data-skin-open]');
+  const section = document.getElementById('bancoImagensSection');
+  if (card && section) {
+    const box = section.querySelector('[data-skin-lightbox]');
+    if (box) {
+      box.querySelector('[data-skin-lightbox-img]').src = card.dataset.skinSrc;
+      box.querySelector('[data-skin-lightbox-img]').alt = `Skin ${card.dataset.skinName}`;
+      box.querySelector('[data-skin-lightbox-name]').textContent = card.dataset.skinName;
+      box.hidden = false;
+    }
+    return;
+  }
+  if (event.target.closest('[data-skin-close]') || event.target.matches('[data-skin-lightbox]')) {
+    const box = section?.querySelector('[data-skin-lightbox]');
+    if (box) box.hidden = true;
+  }
+});
+document.addEventListener('input', event => {
+  const input = event.target.closest('[data-skin-search]');
+  if (!input) return;
+  const section = document.getElementById('bancoImagensSection');
+  const term = input.value.trim().toLocaleLowerCase('pt-BR');
+  let visible = 0;
+  section?.querySelectorAll('.skin-card').forEach(card => {
+    const show = !term || card.dataset.skinName.toLocaleLowerCase('pt-BR').includes(term);
+    card.hidden = !show;
+    if (show) visible++;
+  });
+  const none = section?.querySelector('[data-skin-none]');
+  if (none) none.hidden = visible > 0;
+});
 function openBrawlerDetail(key){
  const b=roster.find(x=>x.key===key);if(!b)return;
  const modal=$('#brawlerModal'),host=$('#brawlerDetailBody');const [c1,c2]=brawlerColor(b.id||b.releaseNumber||1),rarityColor=/^#[0-9a-fA-F]{6}$/.test(b.rarityColor||'')?b.rarityColor:'#f6bd4e';
  const powerUps=(arr,title)=>arr?.length?`<section class="brawler-detail-section"><h3>${title}</h3><div class="brawler-ability-grid">${arr.map(x=>`<article class="brawler-ability">${x.imageUrl?`<img class="brawler-ability-icon" src="${esc(safeImageUrl(x.imageUrl)||'')}" alt="${esc(x.name||title)}" loading="lazy">`:''}<span><b>${esc(x.name)}</b><small>${esc(x.description||'Descrição não informada.')}</small></span></article>`).join('')}</div></section>`:'';
- host.innerHTML=`<div class="brawler-detail-layout" style="--card-a:${c1};--card-b:${c2};--rarity-color:${rarityColor}"><div class="brawler-detail-art">${brawlerImageMarkup(b,'brawler-detail-character')}<span class="brawler-rarity-chip">${esc(rarityLabel(b.rarity))}</span></div><div class="brawler-detail-copy"><span class="kicker">ENCICLOPÉDIA DA ARENA ${b.orderNumber?`• #${String(b.orderNumber).padStart(2,'0')}`:''}</span><h2 id="brawlerModalTitle">${esc(b.name)}</h2><div class="brawler-detail-badges"><span>${esc(classLabel(b.class))}</span><span class="brawler-card-state state-${(b.status||'AVAILABLE').toLowerCase()}"><i></i>${brawlerStateLabel(b.status||'AVAILABLE')}</span></div><p>${esc(b.description||'Descrição deste personagem ainda não está disponível no catálogo.')}</p>${b.representative?`<div class="brawler-representative">Representante da House: <b>${esc(b.representative)}</b></div>`:''}${(b.status||'AVAILABLE')==='AVAILABLE'?`<button class="brawler-apply-btn brawler-apply-detail" type="button" data-apply-brawler="${esc(b.key)}">CANDIDATAR-ME COM ${esc(b.name.toUpperCase())}</button>`:''}</div></div>${powerUps(b.starPowers,'PODERES DE ESTRELA')}${powerUps(b.gadgets,'ACESSÓRIOS')}<p class="brawler-source-note">Dados do catálogo do jogo. A disponibilidade para representação é controlada pela administração STAR PARK.</p>`;
- modal.hidden=false;document.body.classList.add('modal-open');$('#brawlerModalClose').focus();
+ host.innerHTML=`<div class="brawler-detail-layout" style="--card-a:${c1};--card-b:${c2};--rarity-color:${rarityColor}"><div class="brawler-detail-art">${brawlerImageMarkup(b,'brawler-detail-character')}<span class="brawler-rarity-chip">${esc(rarityLabel(b.rarity))}</span></div><div class="brawler-detail-copy"><span class="kicker">ENCICLOPÉDIA DA ARENA ${b.orderNumber?`• #${String(b.orderNumber).padStart(2,'0')}`:''}</span><h2 id="brawlerModalTitle">${esc(b.name)}</h2><div class="brawler-detail-badges"><span>${esc(classLabel(b.class))}</span><span class="brawler-card-state state-${(b.status||'AVAILABLE').toLowerCase()}"><i></i>${brawlerStateLabel(b.status||'AVAILABLE')}</span></div><p>${esc(b.description||'Descrição deste personagem ainda não está disponível no catálogo.')}</p>${b.representative?`<div class="brawler-representative">Representante da House: <b>${esc(b.representative)}</b></div>`:''}${(b.status||'AVAILABLE')==='AVAILABLE'?`<button class="brawler-apply-btn brawler-apply-detail" type="button" data-apply-brawler="${esc(b.key)}">CANDIDATAR-ME COM ${esc(b.name.toUpperCase())}</button>`:''}</div></div>${powerUps(b.starPowers,'PODERES DE ESTRELA')}${powerUps(b.gadgets,'ACESSÓRIOS')}<section class="brawler-detail-section skins-pins" id="bancoImagensSection" style="--card-a:${c1};--card-b:${c2}" aria-live="polite"><h3>BANCO DE IMAGENS</h3><p class="skins-pins-empty">Carregando o banco de imagens da House…</p></section><p class="brawler-source-note">Dados do catálogo do jogo. A disponibilidade para representação é controlada pela administração STAR PARK.</p>`;
+ modal.hidden=false;document.body.classList.add('modal-open');$('#brawlerModalClose').focus();fillBancoImagens(b,++brawlerDetailToken);
 }
 function closeBrawlerDetail(){const modal=$('#brawlerModal');if(modal){modal.hidden=true;document.body.classList.remove('modal-open');}}
 $('#brawlerModalClose').addEventListener('click',closeBrawlerDetail);$('#brawlerModal').addEventListener('click',e=>{if(e.target===$('#brawlerModal'))closeBrawlerDetail();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeBrawlerDetail();});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const box=document.querySelector('[data-skin-lightbox]:not([hidden])');if(box){box.hidden=true;return;}closeBrawlerDetail();});
 document.addEventListener('click',e=>{const card=e.target.closest('[data-brawler-detail]');if(card)openBrawlerDetail(card.dataset.brawlerDetail);});
 function applyBrawlerCatalogFilters(){renderBrawlers();}
 $('#publicCatalogRefresh').addEventListener('click',async()=>{const b=$('#publicCatalogRefresh');b.disabled=true;const old=b.textContent;b.textContent='ATUALIZANDO…';try{const server=await api('/api/brawlers').catch(()=>null);roster=[];await loadBrawlerCatalog(server);renderBrawlers();populateBrawlerSelects();renderHeroBrawlerCast();toast(`Catálogo carregado: ${roster.length} personagens.`);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=old;}});
@@ -840,8 +960,11 @@ function peopleWaitingCard(a){
  if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';
  if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';
  const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);
- const representativeImage=representative?.imageUrl||representative?.imageUrl2||representative?.imageUrl3||representative?.modelImageUrl;
- const avatar=representativeImage?`<b>${esc(initials(a.displayName))}</b><img src="${esc(representativeImage)}" alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));
+ const representativePack=representative?packPrincipaisCandidates(representative,'sp-person-brawler'):[];
+ const representativeExternal=[representative?.imageUrl,representative?.imageUrl2,representative?.imageUrl3,representative?.modelImageUrl].map(safeImageUrl).filter(Boolean);
+ const representativeCandidates=[...representativePack,...representativeExternal];
+ const representativeImage=representativeCandidates[0];
+ const avatar=representativeImage?`<b>${esc(initials(a.displayName))}</b><img src="${esc(representativeImage)}"${representativeCandidates.length>1?` data-fallbacks="${esc(JSON.stringify(representativeCandidates.slice(1)))}"`:''} alt="${esc(representative.name)}" loading="lazy">`:esc(initials(a.displayName));
  const waiting=PEOPLE_WAITING.includes(a.status);
  return `<article class="sp-person-card ${waiting?'is-waiting':'is-closed'}" data-person-kind="application" data-id="${esc(a.id)}">
   <div class="sp-person-head"><span class="sp-person-avatar">${avatar}</span>
@@ -2372,15 +2495,16 @@ function haDailyChart(days) {
 }
 
 function haRepresentativeArt(entry, extraClass) {
-  // Pódio só com corpo inteiro: usa apenas o modelo completo que o catálogo já
-  // carrega (modelImageUrl). Nada de retrato/medalhão de reserva — sem modelo,
+  // Pódio só com corpo inteiro: banco da House primeiro, modelo externo de
+  // reserva. Nada de retrato/medalhão de reserva — sem corpo inteiro,
   // cai no fallback elegante de estrela + inicial.
   const brawler = entry.representedBrawlerName ? findRosterBrawler(entry.representedBrawlerName) : null;
-  const fullBody = brawler ? safeImageUrl(brawler.modelImageUrl) : null;
+  const fullBodyCandidates = brawler ? [...packPrincipaisCandidates(brawler), safeImageUrl(brawler.modelImageUrl)].filter(Boolean) : [];
+  const fullBody = fullBodyCandidates[0] || null;
   const label = entry.representedBrawlerName || cleanDisplayName(entry.displayName);
   const fallback = `<span class="ha-art-fallback" role="img" aria-label="Imagem de corpo inteiro de ${esc(label)} indisponível"><i aria-hidden="true">★</i><b>${esc(initials(label))}</b></span>`;
   if (!fullBody) return fallback;
-  return `<img class="brawler-character ${extraClass}" src="${esc(fullBody)}" alt="${esc(brawler.name)} de corpo inteiro" loading="eager" decoding="async" referrerpolicy="no-referrer">${fallback}`;
+  return `<img class="brawler-character ${extraClass}" src="${esc(fullBody)}"${fullBodyCandidates.length>1?` data-fallbacks="${esc(JSON.stringify(fullBodyCandidates.slice(1)))}"`:''} alt="${esc(brawler.name)} de corpo inteiro" loading="eager" decoding="async" referrerpolicy="no-referrer">${fallback}`;
 }
 
 function haPodium(rows, meta) {

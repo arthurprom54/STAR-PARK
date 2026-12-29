@@ -120,8 +120,8 @@ test('7.6.1 entrada do Meu Replay mantem composicao aprovada em cartao, sem Jorn
 
 test('7.2.0 index carrega replay com cache 7.2.0', async () => {
   const html = await read('public/index.html');
-  assert.match(html, /replay-7-2\.css\?v=7\.7\.5/);
-  assert.match(html, /replay-7-2\.js\?v=7\.7\.5/);
-  assert.match(html, /app\.js\?v=7\.7\.5/);
+  assert.match(html, /replay-7-2\.css\?v=7\.7\.6/);
+  assert.match(html, /replay-7-2\.js\?v=7\.7\.6/);
+  assert.match(html, /app\.js\?v=7\.7\.6/);
   assert.doesNotMatch(html, /\?v=7\.1\.1/);
 });
