@@ -76,7 +76,7 @@ test('7.6.11 fusão: cartão completo de quem espera', async () => {
     assert.match(card, new RegExp(label), label);
   }
   // Todas as ações de candidatura continuam, inclusive rejeitar aguardando WhatsApp.
-  for (const action of ['INICIAR ANÁLISE', 'PEDIR INFO', 'APROVAR', 'REJEITAR', 'RETOMAR ANÁLISE',
+  for (const action of ['INICIAR ANÁLISE', 'PEDIR INFO', 'APROVAR', 'RECUSAR', 'RETOMAR ANÁLISE',
     'AGUARDAR WHATSAPP', 'CONFIRMAR ENTRADA E ATIVAR', 'OCULTAR CANDIDATURA']) {
     assert.match(card, new RegExp(action), action);
   }

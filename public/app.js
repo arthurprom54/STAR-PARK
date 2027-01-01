@@ -14,7 +14,7 @@ function parseAnyDate(value){if(!value)return null;const raw=String(value);const
 const tagLabel=value=>{const clean=String(value||'').replace(/^#+/,'').trim();return clean?'#'+clean:'Tag não informada';};window.starParkTagLabel=tagLabel;window.starParkCleanDisplayName=cleanDisplayName;window.starParkModeLabel=modeLabel;window.starParkRarityLabel=rarityLabel;window.starParkClassLabel=classLabel;window.starParkStatusLabel=genericStatusLabel;window.starParkParseDate=parseAnyDate;
 document.addEventListener('error',event=>{const img=event.target;if(!(img instanceof HTMLImageElement))return;let candidates=[];try{candidates=JSON.parse(img.dataset.fallbacks||'[]');}catch{}if(candidates.length){img.src=candidates.shift();img.dataset.fallbacks=JSON.stringify(candidates);return;}if(img.classList.contains('brawler-character')){img.classList.add('image-unavailable');img.removeAttribute('src');return;}if(img.classList.contains('season-portrait')||img.classList.contains('sp7-portrait')){img.classList.add('sp-image-failed');img.removeAttribute('src');return;}img.classList.add('sp-image-failed');img.removeAttribute('src');img.setAttribute('aria-hidden','true');},true);
 
-let roster=[],summary={},members=[],events=[],announcements=[],auth={user:null,csrf:null},admin={overview:{},applications:[],members:[],monitoring:[],monitoringSummary:{},events:[],announcements:[],users:[],accountRequests:[],audit:[],privacy:[],gateway:{},settings:{}};
+let roster=[],summary={},members=[],events=[],announcements=[],auth={user:null,csrf:null},admin={overview:{},applications:[],members:[],monitoring:[],monitoringSummary:{},events:[],announcements:[],users:[],accountRequests:[],audit:[],privacy:[],gateway:{},settings:{},genderPending:[]};
 let currentArea='public',currentPage='home',currentRank='trophies',rankingPage=0,toastTimer;
 let clubData={items:[],summary:{},siteMembersWithoutClub:[],exitHistory:[],sync:{}};
 function toast(message){const el=$('#toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200);}
@@ -22,6 +22,9 @@ async function api(url,options={}){const method=(options.method||'GET').toUpperC
 function setFeedback(selector,message,isError=false){const el=$(selector);if(!el)return;el.textContent=message;el.classList.toggle('error',isError);}
 function userHasRole(role,user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes(role)||(role==='ADMIN'&&roles.some(item=>['OWNER','MODERATOR'].includes(item)));}
 window.starParkHasRole=userHasRole;
+function isRecruiterOnly(user=auth.user){const roles=Array.isArray(user?.roles)?user.roles:[user?.role].filter(Boolean);return roles.includes('RECRUITER')&&!roles.some(item=>['OWNER','ADMIN','MODERATOR'].includes(item));}
+function canOpenAdminArea(user=auth.user){return userHasRole('ADMIN',user)||isRecruiterOnly(user);}
+window.starParkIsRecruiterOnly=isRecruiterOnly;
 const PAGE_LABELS={home:'INÍCIO',directory:'JOGADORES',brawlers:'BRAWLERS',analytics:'ANALÍTICA DA HOUSE',events:'EVENTOS',announcements:'COMUNICADOS',recruit:'ENTRAR NA STAR PARK','privacy-public':'PRIVACIDADE',access:'ENTRAR','member-gate':'ÁREA DOS MEMBROS','admin-gate':'ÁREA ADMINISTRATIVA','admin-member-correct':'CORRIGIR MEMBRO','admin-people':'MEMBROS E CANDIDATURAS','admin-master':'CONTA PRINCIPAL',journal:'JORNAL ENCERRADO'};
 // 7.6.11: fusão de verdade — Gestão de membros + Candidaturas +
 // Monitoramento numa lista só de pessoas, sem seções trocáveis.
@@ -46,7 +49,8 @@ function setPage(name){
  const isMemberPage=name.startsWith('member-')&&name!=='member-gate';
  const isAdminPage=name.startsWith('admin-')&&name!=='admin-gate';
  if(isMemberPage&&!userHasRole('MEMBER'))name='member-gate';
- if(isAdminPage&&!userHasRole('ADMIN'))name='admin-gate';
+ if(isAdminPage&&isRecruiterOnly()&&name!=='admin-people')name='admin-people';
+ if(isAdminPage&&!canOpenAdminArea())name='admin-gate';
  const page=$(`#page-${name}`);if(!page)return;currentPage=name;document.body.classList.toggle('sp7-replay-active',name==='member-journal');
  $$('.page').forEach(p=>p.classList.toggle('active',p===page));
  $$('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===name));
@@ -63,18 +67,18 @@ function setPage(name){
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.page)));
 document.addEventListener('click',e=>{const go=e.target.closest('[data-go]');if(go){if(go.dataset.analyticsTab)houseAnalyticsState.tab=go.dataset.analyticsTab;setPage(go.dataset.go);}const action=e.target.closest('[data-action]');if(action?.dataset.action==='logout')logout();});
 $('#menuToggle').addEventListener('click',()=>{if(window.starParkToggleMenu)window.starParkToggleMenu();else{$('#sidebar').classList.add('open');$('#mobileScrim').classList.add('show');}});$('#mobileScrim').addEventListener('click',()=>{if(window.starParkCloseMenu)window.starParkCloseMenu();else{$('#sidebar').classList.remove('open');$('#mobileScrim').classList.remove('show');}});
-function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',MEMBER:'Membro'}[role]||'Visitante');}
+function roleName(role,account){if(role==='OWNER')return account?.primaryOwner?'Conta principal':'Propriedade';return ({ADMIN:'Administração',MODERATOR:'Administração',RECRUITER:'Recrutador',MEMBER:'Membro'}[role]||'Visitante');}
 function setIdentity(){
   const u=auth.user;const labels=(u?.roles||[u?.role]).filter(Boolean).map(role=>roleName(role,u));$('#sideIdentity').textContent=u?.name||'Visitante';$('#sideRole').textContent=u?labels.join(' + '):'Acesso público';$('#topIdentity').textContent=u?initials(u.name):'SP';
   $('#topAccessButton').textContent=u?'MEU ESPAÇO':'ENTRAR';$('#topLogoutButton').hidden=!u;
-  $('#sidebarSectionLabel').textContent=u?(userHasRole('ADMIN')?'ESPAÇOS DA EQUIPE':userHasRole('MEMBER')?'ESPAÇO DO MEMBRO':'EXPLORAR A STAR PARK'):'EXPLORAR A STAR PARK';
+  $('#sidebarSectionLabel').textContent=u?(isRecruiterOnly()?'RECRUTAMENTO':userHasRole('ADMIN')?'ESPAÇOS DA EQUIPE':userHasRole('MEMBER')?'ESPAÇO DO MEMBRO':'EXPLORAR A STAR PARK'):'EXPLORAR A STAR PARK';
   window.dispatchEvent(new Event('starpark:auth-change'));
 }
-function applyNavigation(){if(!auth.user)currentArea='public';else if(currentArea==='admin'&&!userHasRole('ADMIN'))currentArea=userHasRole('MEMBER')?'member':'public';else if(currentArea==='member'&&!userHasRole('MEMBER'))currentArea=userHasRole('ADMIN')?'admin':'public';if(!['public','member','admin'].includes(currentArea))currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';$$('.area-nav').forEach(n=>n.classList.toggle('active',n.id===`${currentArea}Nav`));window.dispatchEvent(new Event('starpark:auth-change'));}
-function selectWorkspace(area){const keepMenu=$('#sidebar')?.classList.contains('open');if(area==='member'&&!userHasRole('MEMBER'))return setPage('member-gate');if(area==='admin'&&!userHasRole('ADMIN'))return setPage('admin-gate');if(!['public','member','admin'].includes(area))return;currentArea=area;applyNavigation();if(area==='public')setPage('home');else if(area==='member'){setPage('member-home');loadMemberPortal();}else{setPage('admin-home');loadAdminData();}if(keepMenu)window.starParkOpenMenu?.({keepScroll:true});}
+function applyNavigation(){if(!auth.user)currentArea='public';else if(currentArea==='admin'&&!canOpenAdminArea())currentArea=userHasRole('MEMBER')?'member':'public';else if(currentArea==='member'&&!userHasRole('MEMBER'))currentArea=canOpenAdminArea()?'admin':'public';if(!['public','member','admin'].includes(currentArea))currentArea=canOpenAdminArea()?'admin':userHasRole('MEMBER')?'member':'public';$$('.area-nav').forEach(n=>n.classList.toggle('active',n.id===`${currentArea}Nav`));window.dispatchEvent(new Event('starpark:auth-change'));}
+function selectWorkspace(area){const keepMenu=$('#sidebar')?.classList.contains('open');if(area==='member'&&!userHasRole('MEMBER'))return setPage('member-gate');if(area==='admin'&&!canOpenAdminArea())return setPage('admin-gate');if(!['public','member','admin'].includes(area))return;currentArea=area;applyNavigation();if(area==='public')setPage('home');else if(area==='member'){setPage('member-home');loadMemberPortal();}else{setPage(isRecruiterOnly()?'admin-people':'admin-home');loadAdminData();}if(keepMenu)window.starParkOpenMenu?.({keepScroll:true});}
 window.starParkSelectWorkspace=selectWorkspace;window.starParkSetPage=setPage;window.starParkCurrentArea=()=>currentArea;
-async function loadSession(){try{const s=await api('/api/session');auth.user=s.user;auth.csrf=s.csrf;renderSupremeAndGhost(s);}catch{auth={user:null,csrf:null};renderSupremeAndGhost(null);}currentArea=userHasRole('ADMIN')?'admin':userHasRole('MEMBER')?'member':'public';setIdentity();applyNavigation();}
-function openMySpace(){if(!auth.user){setPage('access');return;}selectWorkspace(userHasRole('MEMBER')?'member':userHasRole('ADMIN')?'admin':'public');}
+async function loadSession(){try{const s=await api('/api/session');auth.user=s.user;auth.csrf=s.csrf;renderSupremeAndGhost(s);}catch{auth={user:null,csrf:null};renderSupremeAndGhost(null);}currentArea=canOpenAdminArea()?'admin':userHasRole('MEMBER')?'member':'public';setIdentity();applyNavigation();}
+function openMySpace(){if(!auth.user){setPage('access');return;}selectWorkspace(isRecruiterOnly()?'admin':userHasRole('MEMBER')?'member':canOpenAdminArea()?'admin':'public');}
 $('#topAccessButton').addEventListener('click',openMySpace);
 $('#topIdentity')?.addEventListener('click',openMySpace);
 async function login(form,feedback,expectedRole){
@@ -94,9 +98,9 @@ async function login(form,feedback,expectedRole){
    auth.user=migrated.user;
   }
   if(expectedRole==='MEMBER'&&!userHasRole('MEMBER',auth.user))throw new Error('Esta identidade não tem vínculo com um membro.');
-  if(expectedRole==='ADMIN'&&!userHasRole('ADMIN',auth.user))throw new Error('Esta identidade não tem permissões administrativas.');
+  if(expectedRole==='ADMIN'&&!canOpenAdminArea(auth.user))throw new Error('Esta identidade não tem permissões administrativas.');
   setIdentity();currentArea=expectedRole==='MEMBER'?'member':expectedRole==='ADMIN'?'admin':'public';applyNavigation();form.reset();
-  if(expectedRole==='MEMBER'){setPage('member-home');await loadMemberPortal();}else if(expectedRole==='ADMIN'){setPage('admin-home');await loadAdminData();}else setPage('home');
+  if(expectedRole==='MEMBER'){setPage('member-home');await loadMemberPortal();}else if(expectedRole==='ADMIN'){setPage(isRecruiterOnly()?'admin-people':'admin-home');await loadAdminData();}else setPage('home');
   toast('Acesso autorizado.');
  }catch(error){if(auth.user){try{await api('/api/logout',{method:'POST',body:'{}'});}catch{}auth={user:null,csrf:null};setIdentity();applyNavigation();}setFeedback(feedback,error.message,true);}
 }
@@ -431,7 +435,7 @@ let bancoImagensCatalog = null, bancoImagensPromise = null, brawlerDetailToken =
 function loadBancoImagensCatalog() {
   if (bancoImagensCatalog) return Promise.resolve(bancoImagensCatalog);
   if (!bancoImagensPromise) {
-    bancoImagensPromise = fetch('/banco-imagens.json?v=7.7.8')
+    bancoImagensPromise = fetch('/banco-imagens.json?v=7.7.9')
       .then(r => { if (!r.ok) throw new Error('catálogo indisponível'); return r.json(); })
       .then(catalog => { bancoImagensCatalog = catalog; return catalog; })
       .catch(error => { bancoImagensPromise = null; throw error; });
@@ -697,7 +701,14 @@ async function loadMemberPortal(){
 $('#memberProfileForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const body={displayName:f.elements.displayName.value,profileTitle:f.elements.profileTitle?.value||'',bio:f.elements.bio?.value||'',avatar:f.elements.avatar?.value||'',profileTheme:f.elements.profileTheme?.value||'blue',public:f.elements.public.checked,showNickname:f.elements.showNickname.checked,showTag:f.elements.showTag.checked,showEvolution:f.elements.showEvolution.checked};try{await api('/api/member/profile',{method:'POST',body:JSON.stringify(body)});setFeedback('#memberProfileFeedback','Perfil atualizado.');await loadMemberPortal();await loadPublic();}catch(err){setFeedback('#memberProfileFeedback',err.message,true);}});
 $('#privacyRequestForm').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/member/privacy-request',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});e.currentTarget.reset();setFeedback('#privacyMemberFeedback','Solicitação registrada para análise.');}catch(err){setFeedback('#privacyMemberFeedback',err.message,true);}});
 document.addEventListener('click',async e=>{const reg=e.target.closest('[data-register-event]');const cancel=e.target.closest('[data-cancel-event]');if(reg||cancel){try{await api(cancel?'/api/member/event-registration/cancel':'/api/member/event-registration',{method:'POST',body:JSON.stringify({eventId:cancel?cancel.dataset.cancelEvent:reg.dataset.registerEvent})});toast(cancel?'Inscricao cancelada.':'Inscricao registrada.');await loadMemberPortal();}catch(err){toast(err.message);}}});
-async function loadAdminData(){if(!auth.user||!userHasRole('ADMIN'))return;const first=['overview','applications','members','monitoring'];const rest=['events','announcements','audit','users','account-requests','privacy','settings'];const firstResults=await Promise.allSettled(first.map(p=>api(`/api/admin/${p}`)));const fval=i=>firstResults[i].status==='fulfilled'?firstResults[i].value:{};if(firstResults[0].status==='rejected'){toast(firstResults[0].reason.message);return;}admin={...admin,overview:fval(0),applications:fval(1).items||[],members:fval(2).items||[],monitoring:fval(3).items||[],monitoringSummary:fval(3).summary||{}};renderAdmin();applyRoleVisibility();const results=await Promise.allSettled(rest.map(p=>api(`/api/admin/${p}`)));const val=i=>results[i].status==='fulfilled'?results[i].value:{};admin={...admin,events:val(0).items||[],announcements:val(1).items||[],audit:val(2).items||[],users:val(3).items||[],accountRequests:val(4).items||[],privacy:val(5).items||[],settings:val(6).settings||{}};renderAdmin();applyRoleVisibility();}
+async function loadAdminData(){
+ if(!auth.user||!canOpenAdminArea())return;
+ if(isRecruiterOnly()){
+  const [apps,pending]=await Promise.allSettled([api('/api/admin/applications'),api('/api/admin/recruiter/gender-pending')]);
+  admin={...admin,overview:{pendingApplications:apps.status==='fulfilled'?(apps.value.items||[]).length:0,genderRegularizationComplete:pending.status==='fulfilled'&&pending.value.complete===true},applications:apps.status==='fulfilled'?apps.value.items||[]:[],members:[],monitoring:[],monitoringSummary:{},genderPending:pending.status==='fulfilled'?pending.value.items||[]:[]};
+  if(apps.status==='rejected')toast(apps.reason.message);
+  renderPeople();applyRoleVisibility();return;
+ }const first=['overview','applications','members','monitoring'];const rest=['events','announcements','audit','users','account-requests','privacy','settings'];const firstResults=await Promise.allSettled(first.map(p=>api(`/api/admin/${p}`)));const fval=i=>firstResults[i].status==='fulfilled'?firstResults[i].value:{};if(firstResults[0].status==='rejected'){toast(firstResults[0].reason.message);return;}admin={...admin,overview:fval(0),applications:fval(1).items||[],members:fval(2).items||[],monitoring:fval(3).items||[],monitoringSummary:fval(3).summary||{}};renderAdmin();applyRoleVisibility();const results=await Promise.allSettled(rest.map(p=>api(`/api/admin/${p}`)));const val=i=>results[i].status==='fulfilled'?results[i].value:{};admin={...admin,events:val(0).items||[],announcements:val(1).items||[],audit:val(2).items||[],users:val(3).items||[],accountRequests:val(4).items||[],privacy:val(5).items||[],settings:val(6).settings||{}};renderAdmin();applyRoleVisibility();}
 
 async function loadClubData(silent=false){
  if(!auth.user||!userHasRole('ADMIN'))return;
@@ -914,9 +925,9 @@ $('#clubRosterExport').addEventListener('click',async()=>{
  }
 });
 
-function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const ownerOnly=['admin-team'];const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(ownerOnly.includes(page)&&!owner)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
+function applyRoleVisibility(){const owner=userHasRole('OWNER');const moderator=userHasRole('MODERATOR');const recruiter=isRecruiterOnly();$('#adminNav').querySelectorAll('.nav-item').forEach(item=>{const page=item.dataset.page;const adminOnly=['admin-settings','admin-privacy','admin-api','admin-member-accounts','admin-clubs'];item.style.display=(recruiter&&page!=='admin-people')||(page==='admin-team'&&moderator)||(adminOnly.includes(page)&&moderator)?'none':'';});$('#staffForm').style.display=owner?'':'none';$('#staffList').style.display=owner?'':'none';const passwordPanel=$('#passwordAccountsPanel');if(passwordPanel)passwordPanel.style.display=owner?'':'none';$('#staffMemberLink').style.display='';const memberSelect=$('#staffMemberSelect');if(memberSelect)memberSelect.required=$('#staffRole').value==='MEMBER';}
 
-function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role,auth.user))}. Ações são verificadas no servidor.</div>`;renderPeople();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderPasswordAccounts();renderOwnerPromotion();if(auth.user?.primaryOwner){const nav=$('#masterNavItem');if(nav)nav.hidden=false;renderMaster();}renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
+function renderAdmin(){const o=admin.overview||{};$('#pendingCount').textContent=o.pendingApplications||0;$('#pendingCount').title=`${o.pendingApplications||0} em aberto de ${(admin.applications||[]).length} candidaturas`;$('#adminOverview').innerHTML=`<div class="admin-kpi"><small>CANDIDATURAS EM ABERTO</small><b>${fmt(o.pendingApplications||0)}</b></div><div class="admin-kpi"><small>MEMBROS ATIVOS</small><b>${fmt(o.activeMembers||0)}</b></div><div class="admin-kpi"><small>BRAWLERS REPRESENTADOS</small><b>${fmt(roster.filter(b=>b.status==='UNAVAILABLE').length)}</b></div><div class="admin-kpi"><small>BASELINES PENDENTES</small><b>${fmt(o.baselinePending||0)}</b></div><div class="admin-alert">⚠ ${o.apiFailures?`${o.apiFailures} membro(s) com falha/pendência de sincronização.`:'Sem falhas de sincronização registradas.'} ${o.upcomingEvents||0} evento(s) próximo(s).</div><div class="admin-alert">🔐 Acesso atual: ${esc(roleName(auth.user.role,auth.user))}. Ações são verificadas no servidor.</div>`;renderPeople();renderAdminBrawlers();renderAdminEvents();renderAdminAnnouncements();renderStaff();renderRecruiterAdminPanel();renderPasswordAccounts();renderOwnerPromotion();if(auth.user?.primaryOwner){const nav=$('#masterNavItem');if(nav)nav.hidden=false;renderMaster();}renderAccountRequests();renderAudit();renderPrivacy();renderApiStatus();renderSettings();populateMessageRecipients();}
 function statusLabel(s){return ({PENDING:'Pendente',IN_REVIEW:'Em análise',NEEDS_INFORMATION:'Aguardando informação',APPROVED:'Aprovada',AWAITING_WHATSAPP:'Aguardando WhatsApp',ACTIVE:'Ativa',REJECTED:'Rejeitada',CANCELLED:'Cancelada'}[s]||s);}
 // 7.6.11 fusão: uma lista só de pessoas. Quem espera (candidatura em
 // aberto) vem primeiro, do mais antigo para o mais novo, para ninguém
@@ -959,6 +970,11 @@ const genderOptionsHtml='<option value="">Escolher gênero…</option>'+Object.e
 function genderRegularizePanel(waiting,members,monitoringById){
  // Lista de uma vez só: depois que todas forem reguladas, nunca mais aparece.
  if(admin.overview?.genderRegularizationComplete)return '';
+ if(isRecruiterOnly()){
+  const rows=admin.genderPending||[];
+  if(!rows.length)return '';
+  return `<section class="sp-gender-panel" aria-label="Regularizar gênero"><div class="sp-gender-head"><b>★ Regularizar gênero</b><span>${rows.length} pessoa(s) sem gênero registrado. Escolha e salve — rapidinho, sem travar ninguém.</span></div>${rows.map(r=>`<div class="sp-gender-row" data-gender-row="${r.kind}:${esc(r.id)}"><div><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></div><select data-gender-select aria-label="Gênero de ${esc(r.name)}">${genderOptionsHtml}</select><button type="button" class="mini-action primary" data-regularize-gender="${r.kind}:${esc(r.id)}">SALVAR</button></div>`).join('')}</section>`;
+ }
  const rows=[];
  for(const a of waiting){
   if(!('gender' in a)||a.gender)continue;
@@ -978,11 +994,11 @@ function genderRegularizePanel(waiting,members,monitoringById){
 function peopleWaitingCard(a){
  let actions='';
  if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';
- if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';
- if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';
+ if(a.status==='IN_REVIEW')actions='<button class="mini-action" data-app-status="NEEDS_INFORMATION">PEDIR INFO</button><button class="mini-action primary" data-app-status="APPROVED">APROVAR</button><button class="mini-action danger" data-app-status="REJECTED">RECUSAR</button>';
+ if(a.status==='NEEDS_INFORMATION')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">RETOMAR ANÁLISE</button><button class="mini-action danger" data-app-status="REJECTED">RECUSAR</button>';
  if(a.status==='APPROVED')actions='<button class="mini-action primary" data-app-status="AWAITING_WHATSAPP">AGUARDAR WHATSAPP</button>';
- if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button><button class="mini-action danger" data-app-status="REJECTED">REJEITAR</button>';
- if(['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';
+ if(a.status==='AWAITING_WHATSAPP')actions='<button class="mini-action primary" data-confirm-whatsapp>CONFIRMAR ENTRADA E ATIVAR</button><button class="mini-action danger" data-app-status="REJECTED">RECUSAR</button>';
+ if(!isRecruiterOnly()&&['REJECTED','CANCELLED'].includes(a.status))actions+='<button type="button" class="mini-action" data-archive-app="'+esc(a.id)+'">OCULTAR CANDIDATURA</button>';
  const representative=roster.find(item=>String(item.id)===String(a.desiredBrawlerId)||item.key===a.desiredBrawlerKey);
  const representativePack=representative?packPrincipaisCandidates(representative,'sp-person-brawler'):[];
  const representativeExternal=[representative?.imageUrl,representative?.imageUrl2,representative?.imageUrl3,representative?.modelImageUrl].map(safeImageUrl).filter(Boolean);
@@ -1212,6 +1228,18 @@ function peopleNumbersHtml(members,monitoring,summary,waitingCount=0){
  <label class="sp-people-period">Período do monitoramento nos cartões<select id="peoplePeriod"><option value="7" ${peoplePeriod===7?'selected':''}>7 dias</option><option value="30" ${peoplePeriod===30?'selected':''}>30 dias</option><option value="90" ${peoplePeriod===90?'selected':''}>90 dias</option><option value="0" ${peoplePeriod===0?'selected':''}>Todo o período coletado</option></select></label>
  <p class="sp-monitor-note">${summary.lastPlayerSync&&summary.lastPlayerSync.at?`Última conferência geral dos perfis: ${esc(dateTime(summary.lastPlayerSync.at))}${summary.lastPlayerSync.ok?' (deu certo)':' (com problema)'}. `:''}Variação = primeiro e último snapshot disponível no período escolhido. “Sem histórico” não significa zero. Batalhas, modos e Brawlers usados são apenas os registros observados pelo Star Park, não estatísticas vitalícias.</p>`;
 }
+function recruiterAdminPanel(){
+ if(isRecruiterOnly()||!userHasRole('ADMIN')||userHasRole('MODERATOR'))return '';
+ const accounts=(admin.users||[]).filter(u=>!u.primaryOwner&&!(u.roles||[]).includes('OWNER'));
+ if(!accounts.length)return '';
+ const rows=accounts.map(u=>{
+  const isRec=(u.roles||[]).includes('RECRUITER');
+  const label=[...new Set((u.roles||[u.role]).filter(Boolean).map(r=>roleName(r,u)))].join(' + ');
+  return `<div class="sp-gender-row"><div><b>${esc(u.name||u.username||'Conta')}</b><small>${u.username?'@'+esc(u.username)+' · ':''}${esc(label)}${u.disabled?' · BLOQUEADA':''}</small></div><button type="button" class="mini-action ${isRec?'danger':'primary'}" data-recruiter-toggle="${esc(u.id)}" data-enabled="${isRec?'0':'1'}" ${!isRec&&u.disabled?'disabled title="Reative a conta antes"':''}>${isRec?'REMOVER RECRUTADOR':'TORNAR RECRUTADOR'}</button></div>`;
+ }).join('');
+ return `<section class="sp-gender-panel" aria-label="Recrutadores"><div class="sp-gender-head"><b>★ Recrutadores</b><span>Quem tem esse cargo só vê a fila de candidaturas, aprova, confirma a entrada, recusa com motivo e regulariza gênero. Não remove membro, não promove, não apaga e não entra no Gateway.</span></div>${rows}</section>`;
+}
+function renderRecruiterAdminPanel(){const host=$('#recruiterAdminPanel');if(host)host.innerHTML=recruiterAdminPanel();}
 function renderPeople(){
  const host=$('#peopleList');if(!host)return;
  const term=peopleSearchText($('#peopleSearch')?.value||'');
@@ -1234,9 +1262,12 @@ function renderPeople(){
  const pendingEl=$('#peoplePendingCount');if(pendingEl)pendingEl.textContent=waiting.length;
  const activeEl=$('#peopleActiveCount');if(activeEl)activeEl.textContent=members.filter(m=>m.status==='ACTIVE').length;
  const staleEl=$('#peopleStaleCount');if(staleEl)staleEl.textContent=staleActive.length;
- const numbers=$('#peopleNumbers');if(numbers)numbers.innerHTML=peopleNumbersHtml(members,admin.monitoring||[],summary,waiting.length);
+ const numbers=$('#peopleNumbers');if(numbers)numbers.innerHTML=isRecruiterOnly()?'':peopleNumbersHtml(members,admin.monitoring||[],summary,waiting.length);
  const matches=(...fields)=>!term||peopleSearchText(fields.filter(Boolean).join(' ')).includes(term);
  let cards=[];
+ if(isRecruiterOnly()){
+  cards.push(...waiting.filter(a=>matches(a.displayName,a.gameNickname,a.desiredBrawlerName,a.playerTag)).map(a=>peopleWaitingCard(a)));
+ } else {
  if(peopleFilter==='todos'||peopleFilter==='esperando')
   cards.push(...waiting.filter(a=>matches(a.displayName,a.gameNickname,a.desiredBrawlerName,a.playerTag)).map(a=>peopleWaitingCard(a)));
  if(peopleFilter==='todos'||peopleFilter==='membros'||peopleFilter==='desatualizados'){
@@ -1245,6 +1276,7 @@ function renderPeople(){
  }
  if(peopleFilter==='todos')
   cards.push(...closed.filter(a=>matches(a.displayName,a.gameNickname,a.desiredBrawlerName,a.playerTag)).map(a=>peopleWaitingCard(a)));
+ }
  const result=$('#peopleResultCount');
  if(result)result.textContent=`${cards.length} pessoa(s) nesta lista · quem espera vem primeiro, do mais antigo para o mais novo; depois os membros.`;
  const genderPanel=genderRegularizePanel(waiting,members,monitoringById);
@@ -1255,6 +1287,15 @@ function renderAdminMembers(){renderPeople();}
 $('#peopleSearch')?.addEventListener('input',renderPeople);
 document.addEventListener('change',e=>{if(e.target.id==='peoplePeriod'){peoplePeriod=Number(e.target.value);renderPeople();}});
 $('#spMonitorRefresh')?.addEventListener('click',async()=>{await loadAdminData();toast('Dados atualizados.');});
+$('#recruiterAdminPanel')?.addEventListener('click',async e=>{
+ const recBtn=e.target.closest('[data-recruiter-toggle]');
+ if(!recBtn)return;
+ const enabled=recBtn.dataset.enabled==='1';
+ if(!confirm(enabled?'Tornar esta conta Recrutadora? Ela só vai mexer com candidaturas.':'Remover o cargo de Recrutador desta conta?'))return;
+ recBtn.disabled=true;
+ try{await api(`/api/admin/users/${encodeURIComponent(recBtn.dataset.recruiterToggle)}/recruiter`,{method:'POST',body:JSON.stringify({enabled})});toast(enabled?'Cargo de Recrutador concedido.':'Cargo de Recrutador removido.');await loadAdminData();}
+ catch(err){toast(err.message);recBtn.disabled=false;}
+});
 $('#peopleList')?.addEventListener('click',async e=>{
  const genderBtn=e.target.closest('[data-regularize-gender]');
  if(genderBtn){
@@ -1283,7 +1324,7 @@ $('#peopleList')?.addEventListener('click',async e=>{
     await api(`/api/admin/applications/${id}/confirm-whatsapp`,{method:'POST',body:'{}'});
     setPeopleFilter('membros',{render:false});
    }else if(btn.dataset.appStatus){
-    const reason=btn.dataset.appStatus==='REJECTED'?prompt('Informe o motivo da rejeição (interno):')||'Decisão administrativa':'Ação administrativa';
+    const reason=btn.dataset.appStatus==='REJECTED'?prompt('Motivo simples da recusa:')||'':'Ação administrativa';
     await api(`/api/admin/applications/${id}/transition`,{method:'POST',body:JSON.stringify({status:btn.dataset.appStatus,reason})});
    }else return;
    toast('Candidatura atualizada.');
@@ -1777,7 +1818,7 @@ $('#ownerDemotionForm')?.addEventListener('submit',async e=>{
 function renderAccountRequests(){
  const list=admin.accountRequests||[];const pending=list.filter(r=>r.status==='PENDING');
  $('#pendingAccountCount').textContent=pending.length;$('#pendingAccountCount').title=`${pending.length} aguardando análise de ${list.length} pedidos`;$('#accountRequestTotal').textContent=list.length;$('#accountRequestPending').textContent=pending.length;
- $('#accountRequestList').innerHTML=list.length?list.map(r=>`<article class="admin-row"><span class="player-avatar">${esc(initials(r.displayName))}</span><div class="admin-row-main"><b>${esc(r.displayName)} · @${esc(r.username||'usuário pendente')}</b><small>Tag ${esc(tagLabel(r.playerTag))} · Pedido em ${dateTime(r.createdAt)}</small><span class="status-tag ${r.status==='APPROVED'?'good':r.status==='PENDING'?'warn':''}">${esc(r.status==='PENDING'?'AGUARDANDO':r.status==='APPROVED'?'APROVADA':'REJEITADA')}</span>${r.reviewReason?`<small>Motivo: ${esc(r.reviewReason)}</small>`:''}</div><div class="admin-row-actions">${r.status==='PENDING'?`<button class="mini-action primary" data-approve-account="${esc(r.id)}">APROVAR E LIBERAR</button><button class="mini-action danger" data-reject-account="${esc(r.id)}">REJEITAR</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhum pedido de primeiro acesso.</b><p>Quando um membro solicitar conta, o pedido aparecerá aqui para aprovação.</p></div>';
+ $('#accountRequestList').innerHTML=list.length?list.map(r=>`<article class="admin-row"><span class="player-avatar">${esc(initials(r.displayName))}</span><div class="admin-row-main"><b>${esc(r.displayName)} · @${esc(r.username||'usuário pendente')}</b><small>Tag ${esc(tagLabel(r.playerTag))} · Pedido em ${dateTime(r.createdAt)}</small><span class="status-tag ${r.status==='APPROVED'?'good':r.status==='PENDING'?'warn':''}">${esc(r.status==='PENDING'?'AGUARDANDO':r.status==='APPROVED'?'APROVADA':'REJEITADA')}</span>${r.reviewReason?`<small>Motivo: ${esc(r.reviewReason)}</small>`:''}</div><div class="admin-row-actions">${r.status==='PENDING'?`<button class="mini-action primary" data-approve-account="${esc(r.id)}">APROVAR E LIBERAR</button><button class="mini-action danger" data-reject-account="${esc(r.id)}">RECUSAR</button>`:''}</div></article>`).join(''):'<div class="empty-box"><b>Nenhum pedido de primeiro acesso.</b><p>Quando um membro solicitar conta, o pedido aparecerá aqui para aprovação.</p></div>';
 }
 $('#accountRequestList').addEventListener('click',async e=>{
  const approve=e.target.closest('[data-approve-account]');const reject=e.target.closest('[data-reject-account]');if(!approve&&!reject)return;

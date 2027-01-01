@@ -171,7 +171,7 @@ test('7.7.8 formulários pedem gênero e a lista rápida existe', async () => {
   assert.match(js, /data-regularize-gender/);
   assert.doesNotMatch(js, /\/api\/member\/gender/);
   const pkg = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '7.7.8');
+  assert.equal(pkg.version, '7.7.9');
 });
 
 test('7.7.8 lista de regularizar gênero some depois da última e nunca mais aparece', async () => {

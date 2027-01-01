@@ -1,4 +1,4 @@
-# STAR PARK 7.7.8
+# STAR PARK 7.7.9
 
 ## Gênero na candidatura (7.7.8)
 
@@ -11,7 +11,7 @@ travado: em **Membros e candidaturas** aparece a lista **★ Regularizar
 gênero**, só com quem falta, para os ADMs escolherem e salvarem rapidinho,
 com registro de quem regulou. Nenhum gênero é inventado. Quando a última
 pessoa da lista for regulada, a lista some e nunca mais aparece. A 7.7.7 continua
-sendo só uma candidata local não publicada, por isso esta versão é a 7.7.8.
+sendo só uma candidata local não publicada, por isso o gênero foi a 7.7.8 e o Recrutador é a 7.7.9.
 
 ## Banco de imagens completo da House (7.7.6)
 
@@ -377,3 +377,8 @@ Consulte [docs/alteracoes-v5-0-2.md](docs/alteracoes-v5-0-2.md) para as correç�
 - Saídas, membros ocultos e candidaturas arquivadas ficam em área separada; a ação padrão é ocultar/arquivar. Exclusão permanente exige confirmação e não apaga a trilha de auditoria.
 - O Brawler representante pode ser alterado pela administração com validação de disponibilidade e registro de auditoria.
 - A versão continua identificada como `6.0.0`. O baseline e sua história são preservados; a ação visual de correção manual de baseline foi removida.
+
+
+## 7.7.9 — Recrutador
+
+Pacote enxuto: administração concede/remove em **Equipe e permissões** (painel ★ Recrutadores, botão TORNAR RECRUTADOR); Recrutador só vê a fila de candidaturas, aprova, confirma a entrada ativando o membro novo, recusa com motivo simples, vê telefone só de candidatos e regulariza gênero. Nunca remove membro, nunca promove, nunca apaga e nunca entra no Gateway. Depende da 7.7.8 (gênero) já publicada.

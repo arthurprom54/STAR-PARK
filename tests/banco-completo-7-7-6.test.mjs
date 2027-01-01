@@ -146,8 +146,8 @@ test('preguiçoso: catálogo só ao abrir o detalhe, imagens lazy, zero Firestor
 
 test('servidor: catálogo e todas as categorias servidos, trava de caminho, CSP com banco novo', async () => {
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.7.8');
-  const catalogRes = await fetch(`${base}/banco-imagens.json?v=7.7.8`);
+  assert.equal(health.appVersion, '7.7.9');
+  const catalogRes = await fetch(`${base}/banco-imagens.json?v=7.7.9`);
   assert.equal(catalogRes.status, 200);
   assert.match(catalogRes.headers.get('cache-control') || '', /immutable/);
   for (const rel of [

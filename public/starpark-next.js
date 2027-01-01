@@ -162,11 +162,11 @@ show('Não foi possível consultar agora', `${error.message || 'A API está temp
     if (!host) { host = document.createElement('div'); host.id = 'spWorkspaceSwitch'; host.className = 'sp-workspace-switch'; chip.insertAdjacentElement('afterend', host); }
     const render = () => {
       const hasMember = Boolean(window.starParkHasRole?.('MEMBER'));
-      const hasAdmin = Boolean(window.starParkHasRole?.('ADMIN'));
+      const hasAdmin = Boolean(window.starParkHasRole?.('ADMIN')) || Boolean(window.starParkIsRecruiterOnly?.());
       const area = window.starParkCurrentArea?.() || 'public';
       const buttons = [{id:'public',label:'PÚBLICO',aria:'Área pública'}];
       if (hasMember) buttons.push({id:'member',label:'MEMBRO',aria:'Área dos membros'});
-      if (hasAdmin) buttons.push({id:'admin',label:'ADMIN',aria:'Área administrativa'});
+      if (hasAdmin) buttons.push({id:'admin',label:window.starParkIsRecruiterOnly?.()?'CANDIDATURAS':'ADMIN',aria:'Área administrativa'});
       host.dataset.count = String(buttons.length);
       host.setAttribute('role','group'); host.setAttribute('aria-label','Escolher área');
       host.innerHTML = buttons.map(item => `<button type="button" class="sp-workspace-button ${area===item.id?'active':''}" data-sp-workspace="${item.id}" aria-pressed="${area===item.id}" aria-label="${item.aria}"${area===item.id?' aria-current="true"':''}><span class="nav-icon" data-workspace-icon="${item.id}" aria-hidden="true"></span>${item.label}</button>`).join('');

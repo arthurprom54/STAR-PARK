@@ -24,7 +24,7 @@ test('7.3.2 leituras não esperam a fila de atualização do Firestore', async (
 
 test('7.3.2 lista de membros do admin não carrega históricos pesados', async () => {
   const server = await read('server.mjs');
-  // 7.7.8: a lista continua sem históricos pesados e ainda esconde o gênero
+  // 7.7.9: a lista continua sem históricos pesados e ainda esconde o gênero
   // de quem não tem permissão de dados privados.
   assert.match(server, /api\/admin\/members'\)\{requirePermission\(user,'members\.read'\);const canPrivate=hasPermission\(user,'applications\.phone'\);return sendJSON\(res,200,\{items:store\.members\.filter\(member=>!member\.hiddenAt\)\.map\(\(\{battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,\.\.\.member\}\)=>\{if\(!canPrivate\)return stripPrivateGender\(member\);/);
 });
@@ -39,6 +39,6 @@ test('7.3.2 admin carrega antes da parte pública e em duas etapas', async () =>
 
 test('renderização inicial do admin não quebra sem settings carregado (regressão 7.3.2)', async () => {
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],monitoring:\[\],monitoringSummary:\{\},events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],gateway:\{\},settings:\{\}\}/); // 7.6.11 fusão
+  assert.match(app, /admin=\{overview:\{\},applications:\[\],members:\[\],monitoring:\[\],monitoringSummary:\{\},events:\[\],announcements:\[\],users:\[\],accountRequests:\[\],audit:\[\],privacy:\[\],gateway:\{\},settings:\{\},genderPending:\[\]\}/); // 7.6.11 fusão
   assert.match(app, /function renderSettings\(\)\{const f=\$\('#settingsForm'\),s=admin\.settings\|\|\{\};/);
 });
