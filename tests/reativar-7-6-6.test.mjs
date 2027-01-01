@@ -25,7 +25,7 @@ async function admin(url, body) {
   return fetch(`${base}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: cookieHeader(), 'x-csrf-token': csrf }, body: JSON.stringify(body) });
 }
 async function makeMember(displayName, playerTag, desiredBrawlerId, phone) {
-  const submitted = await fetch(`${base}/api/applications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName, playerTag, ageRange: '18-24', phone, desiredBrawlerId, privacyAcknowledged: true }) });
+  const submitted = await fetch(`${base}/api/applications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName, playerTag, ageRange: '18-24', gender: 'OUTRO', phone, desiredBrawlerId, privacyAcknowledged: true }) });
   assert.equal(submitted.status, 201, `candidatura ${displayName}`);
   const { applicationId } = await submitted.json();
   for (const status of ['IN_REVIEW', 'APPROVED', 'AWAITING_WHATSAPP']) {
@@ -75,7 +75,7 @@ before(async () => {
   reservaId = await makeMember('Reserva Teste', 'G9Q2L', 'ruby', '+5511999999994');
   r = await admin(`/api/admin/members/${reservaId}/status`, { status: 'LEFT', reason: 'Saiu da casa (teste).' });
   assert.equal(r.status, 200);
-  const cand = await fetch(`${base}/api/applications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName: 'Candidata Ruby', playerTag: 'L8P0R', ageRange: '18-24', phone: '+5511999999995', desiredBrawlerId: 'ruby', privacyAcknowledged: true }) });
+  const cand = await fetch(`${base}/api/applications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName: 'Candidata Ruby', playerTag: 'L8P0R', ageRange: '18-24', gender: 'FEMININO', phone: '+5511999999995', desiredBrawlerId: 'ruby', privacyAcknowledged: true }) });
   assert.equal(cand.status, 201, 'candidatura reserva a Ruby');
   r = await admin(`/api/admin/members/${reservaId}/restore`, {});
   assert.equal(r.status, 200);

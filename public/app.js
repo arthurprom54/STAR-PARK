@@ -431,7 +431,7 @@ let bancoImagensCatalog = null, bancoImagensPromise = null, brawlerDetailToken =
 function loadBancoImagensCatalog() {
   if (bancoImagensCatalog) return Promise.resolve(bancoImagensCatalog);
   if (!bancoImagensPromise) {
-    bancoImagensPromise = fetch('/banco-imagens.json?v=7.7.6')
+    bancoImagensPromise = fetch('/banco-imagens.json?v=7.7.8')
       .then(r => { if (!r.ok) throw new Error('catálogo indisponível'); return r.json(); })
       .then(catalog => { bancoImagensCatalog = catalog; return catalog; })
       .catch(error => { bancoImagensPromise = null; throw error; });
@@ -951,6 +951,30 @@ function peopleLinkedApplication(member){
 function peopleFact(label,value){
  return `<span><small>${label}</small><b>${esc(value==null||value===''?'Não informado':value)}</b></span>`;
 }
+const GENDER_LABELS={FEMININO:'Feminino',MASCULINO:'Masculino',NAO_BINARIO:'Não binário',OUTRO:'Outro',PREFIRO_NAO_INFORMAR:'Prefiro não informar'};
+const genderLabel=value=>GENDER_LABELS[value]||null;
+const genderOptionsHtml='<option value="">Escolher gênero…</option>'+Object.entries(GENDER_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+// 7.7.8: lista rápida dos ADMs — só quem ainda não tem gênero registrado
+// (candidatura esperando ou membro), sem inventar nada e sem travar ninguém.
+function genderRegularizePanel(waiting,members,monitoringById){
+ // Lista de uma vez só: depois que todas forem reguladas, nunca mais aparece.
+ if(admin.overview?.genderRegularizationComplete)return '';
+ const rows=[];
+ for(const a of waiting){
+  if(!('gender' in a)||a.gender)continue;
+  rows.push({kind:'application',id:a.id,name:a.displayName,detail:'Candidatura esperando · '+tagLabel(a.playerTag)});
+ }
+ for(const m of members){
+  if(m.status==='LEFT')continue;
+  const mon=monitoringById.get(m.id)||{};
+  const app=peopleLinkedApplication(m).app;
+  const gender=('gender' in mon?mon.gender:(m.gender||app?.gender));
+  if(gender===undefined||gender)continue;
+  rows.push({kind:'member',id:m.id,name:m.displayName,detail:'Membro · '+tagLabel(m.playerTag)});
+ }
+ if(!rows.length)return '';
+ return `<section class="sp-gender-panel" aria-label="Regularizar gênero"><div class="sp-gender-head"><b>★ Regularizar gênero</b><span>${rows.length} pessoa(s) sem gênero registrado. Escolha e salve — rapidinho, sem travar ninguém.</span></div>${rows.map(r=>`<div class="sp-gender-row" data-gender-row="${r.kind}:${esc(r.id)}"><div><b>${esc(r.name)}</b><small>${esc(r.detail)}</small></div><select data-gender-select aria-label="Gênero de ${esc(r.name)}">${genderOptionsHtml}</select><button type="button" class="mini-action primary" data-regularize-gender="${r.kind}:${esc(r.id)}">SALVAR</button></div>`).join('')}</section>`;
+}
 function peopleWaitingCard(a){
  let actions='';
  if(a.status==='PENDING')actions='<button class="mini-action primary" data-app-status="IN_REVIEW">INICIAR ANÁLISE</button>';
@@ -974,6 +998,7 @@ function peopleWaitingCard(a){
   <div class="sp-person-facts">
    ${peopleFact('BRAWLER PEDIDO',a.desiredBrawlerName)}
    ${peopleFact('FAIXA ETÁRIA',a.ageRange)}
+   ${'gender' in a?peopleFact('GÊNERO',genderLabel(a.gender)):''}
    ${a.phone?peopleFact('TELEFONE',a.phone):''}
    ${peopleFact('TROFÉUS NA CANDIDATURA',a.trophiesAtApplication==null?null:fmt(a.trophiesAtApplication))}
    ${peopleFact('CLUBE',cleanDisplayName(a.clubAtApplication)||null)}
@@ -1071,6 +1096,7 @@ function peopleMemberCard(member,monitoring,summary){
    ${peopleFact('BASELINE',m.baselineTrophies==null?(m.baselineStatus==='PENDING_CAPTURE'?'Pendente de captura':'Não informado'):`${fmt(m.baselineTrophies)}${m.baselineStatus==='PENDING_CAPTURE'?' · pendente de captura':''}`)}
    ${peopleFact('CLUBE',club)}
    ${peopleFact('FAIXA ETÁRIA (CANDIDATURA VINCULADA)',ageRange)}
+   ${('gender' in m||'gender' in (app||{}))?peopleFact('GÊNERO',genderLabel(m.gender||app?.gender)):''}
    ${phone?peopleFact('TELEFONE',phone):''}
    ${peopleFact('ÚLTIMA MUDANÇA REGISTRADA',lastChange?dateTime(lastChange):'Nunca registrado')}
   </div>
@@ -1221,7 +1247,8 @@ function renderPeople(){
   cards.push(...closed.filter(a=>matches(a.displayName,a.gameNickname,a.desiredBrawlerName,a.playerTag)).map(a=>peopleWaitingCard(a)));
  const result=$('#peopleResultCount');
  if(result)result.textContent=`${cards.length} pessoa(s) nesta lista · quem espera vem primeiro, do mais antigo para o mais novo; depois os membros.`;
- host.innerHTML=cards.length?cards.join(''):'<div class="empty-box"><span>★</span><b>Ninguém aqui neste filtro.</b><p>Troque o filtro ou limpe a busca para ver todo mundo.</p></div>';
+ const genderPanel=genderRegularizePanel(waiting,members,monitoringById);
+ host.innerHTML=genderPanel+(cards.length?cards.join(''):'<div class="empty-box"><span>★</span><b>Ninguém aqui neste filtro.</b><p>Troque o filtro ou limpe a busca para ver todo mundo.</p></div>');
 }
 function renderApplications(){renderPeople();}
 function renderAdminMembers(){renderPeople();}
@@ -1229,6 +1256,20 @@ $('#peopleSearch')?.addEventListener('input',renderPeople);
 document.addEventListener('change',e=>{if(e.target.id==='peoplePeriod'){peoplePeriod=Number(e.target.value);renderPeople();}});
 $('#spMonitorRefresh')?.addEventListener('click',async()=>{await loadAdminData();toast('Dados atualizados.');});
 $('#peopleList')?.addEventListener('click',async e=>{
+ const genderBtn=e.target.closest('[data-regularize-gender]');
+ if(genderBtn){
+  const [kind,id]=genderBtn.dataset.regularizeGender.split(/:(.+)/).filter(Boolean);
+  const select=genderBtn.closest('[data-gender-row]')?.querySelector('[data-gender-select]');
+  const gender=select?.value||'';
+  if(!gender){toast('Escolha o gênero primeiro.');select?.focus();return;}
+  genderBtn.disabled=true;
+  try{
+   await api(kind==='member'?`/api/admin/members/${id}/gender`:`/api/admin/applications/${id}/gender`,{method:'POST',body:JSON.stringify({gender})});
+   toast('Gênero regularizado. Obrigado!');
+   await loadAdminData();
+  }catch(err){toast(err.message);genderBtn.disabled=false;}
+  return;
+ }
  const card=e.target.closest('[data-person-kind]');if(!card)return;
  const btn=e.target.closest('button');if(!btn)return;
  const id=card.dataset.id;
@@ -1253,9 +1294,10 @@ $('#peopleList')?.addEventListener('click',async e=>{
     catch(regularizeError){
      if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;
      const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');if(ageRange===null)return;
+     const gender=prompt('Gênero real do jogador (digite exatamente: Feminino, Masculino, Não binário, Outro ou Prefiro não informar):');if(gender===null)return;
      const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');if(phone===null)return;
      if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;
-     const result=await api(`/api/admin/members/${id}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});
+     const result=await api(`/api/admin/members/${id}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),gender:gender.trim(),phone:phone.trim(),privacyAcknowledged:true})});
      toast(result.message||'Candidatura aprovada e vinculada ao membro.');
     }
    }else if(btn.hasAttribute('data-sync-member')){
@@ -1451,6 +1493,7 @@ function openMemberCorrect(memberId){
         <label>Nickname no jogo<input name="gameNickname" required maxlength="40" value="${esc(m.gameNickname||'')}"></label>
         <label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="(85) 98765-4321" value="${esc(app?.phone||'')}" ${app?'':'disabled'}></label>
         <label>Faixa etária<select name="ageRange" ${app?'':'disabled'}><option value="">Selecione</option>${ageOptions.map(([value,label])=>`<option value="${value}" ${app?.ageRange===value?'selected':''}>${label}</option>`).join('')}</select></label>
+        <label>Gênero<select name="gender" ${app?'':'disabled'}><option value="">Selecione</option>${Object.entries(GENDER_LABELS).map(([value,label])=>`<option value="${value}" ${(m.gender||app?.gender)===value?'selected':''}>${label}</option>`).join('')}</select><small>Só a administração vê.</small></label>
         <label>Brawler representante<select name="brawlerId">${freeBrawlers.map(b=>`<option value="${esc(b.key)}" ${b.key===m.representedBrawlerKey?'selected':''}>${esc(b.name)}${b.key===m.representedBrawlerKey?' (atual)':''}</option>`).join('')}</select></label>
         <label>Observação da candidatura<textarea name="motivation" rows="2" maxlength="500" ${app?'':'disabled'}>${esc(app?.motivation||'')}</textarea></label>
         <div class="form-feedback" id="memberCorrectFeedback" role="status" aria-live="polite"></div>
@@ -1478,10 +1521,12 @@ function openMemberCorrect(memberId){
         if(regularizeError.code!=='REGULARIZATION_DATA_REQUIRED')throw regularizeError;
         const ageRange=prompt('Este membro ainda não tem candidatura. Faixa etária real do jogador (digite exatamente: 12-14, 15-17, 18-24 ou 25+):');
         if(ageRange===null)return;
+        const gender=prompt('Gênero real do jogador (digite exatamente: Feminino, Masculino, Não binário, Outro ou Prefiro não informar):');
+        if(gender===null)return;
         const phone=prompt('Telefone real do jogador com DDD (pode usar parênteses e hífen):');
         if(phone===null)return;
         if(!confirm('O jogador forneceu os dados e foi informado sobre o uso dessas informações?'))return;
-        const result=await api(`/api/admin/members/${m.id}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),phone:phone.trim(),privacyAcknowledged:true})});
+        const result=await api(`/api/admin/members/${m.id}/register-application`,{method:'POST',body:JSON.stringify({ageRange:ageRange.trim(),gender:gender.trim(),phone:phone.trim(),privacyAcknowledged:true})});
         toast(result.message||'Candidatura aprovada e vinculada ao membro.');
       }
       await loadAdminData();openMemberCorrect(m.id);
@@ -1491,7 +1536,7 @@ function openMemberCorrect(memberId){
     e.preventDefault();
     const form=e.currentTarget,button=form.querySelector('button[type="submit"]');
     const body={displayName:form.elements.displayName.value.trim(),gameNickname:form.elements.gameNickname.value.trim(),brawlerId:form.elements.brawlerId.value};
-    if(app){body.phone=form.elements.phone.value.trim();body.ageRange=form.elements.ageRange.value;body.motivation=form.elements.motivation.value.trim();}
+    if(app){body.phone=form.elements.phone.value.trim();body.ageRange=form.elements.ageRange.value;if(form.elements.gender.value)body.gender=form.elements.gender.value;body.motivation=form.elements.motivation.value.trim();}
     button.disabled=true;
     try{
       const result=await api(`/api/admin/members/${m.id}/correct`,{method:'POST',body:JSON.stringify(body)});

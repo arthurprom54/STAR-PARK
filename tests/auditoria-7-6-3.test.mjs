@@ -32,7 +32,7 @@ test('7.6.3 versão consistente em todos os pontos', async () => {
     read('public/sw.js'), read('public/starpark-7.js'), read('README.md'),
   ]);
   const version = JSON.parse(pkg).version;
-  assert.equal(version, '7.7.6');
+  assert.equal(version, '7.7.8');
   assert.match(server, new RegExp(`APP_VERSION = '${version.replaceAll('.', '\\.')}'`));
   const versions = [...html.matchAll(/\?v=([0-9.]+)/g)].map((m) => m[1]);
   assert.ok(versions.length >= 9, 'index tem assets versionados');

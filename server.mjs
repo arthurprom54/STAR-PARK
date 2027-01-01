@@ -19,7 +19,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.6';
+const APP_VERSION = '7.7.8';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -367,6 +367,58 @@ const validNumber = (v) => v!==null&&v!==undefined&&v!==''&&Number.isFinite(Numb
 function normalizeOwnedBrawlers(items){if(!Array.isArray(items))return [];const normalizeItems=list=>(Array.isArray(list)?list:[]).slice(0,20).map(value=>{if(typeof value==='number')return {id:validNumber(value)?Number(value):null,name:null};if(typeof value==='string')return {id:validNumber(value)?Number(value):null,name:validNumber(value)?null:(safeText(value,80)||null)};return {id:validNumber(value?.id)?Number(value.id):null,name:safeText(value?.name,80)||null};}).filter(item=>item.id!==null||item.name);return items.slice(0,120).map(b=>({id:b?.id??null,name:safeText(b?.name,80),trophies:validNumber(b?.trophies)?Number(b.trophies):null,highestTrophies:validNumber(b?.highestTrophies)?Number(b.highestTrophies):null,power:validNumber(b?.power)?Number(b.power):null,rank:validNumber(b?.rank)?Number(b.rank):null,gadgets:normalizeItems(b?.gadgets),starPowers:normalizeItems(b?.starPowers),gears:normalizeItems(b?.gears)})).filter(b=>b.name);}
 const activeStatuses = new Set(['PENDING','IN_REVIEW','NEEDS_INFORMATION','APPROVED','AWAITING_WHATSAPP']);
 const allowedAgeRanges = new Set(['12-14','15-17','18-24','25+']);
+// 7.7.8: gênero exigido nas candidaturas novas, privado (só administração
+// com permissão de dados privados, a mesma do telefone). Existentes sem
+// gênero continuam válidas e regularizam pela lista rápida dos ADMs.
+const GENDER_OPTIONS=[{value:'FEMININO',label:'Feminino'},{value:'MASCULINO',label:'Masculino'},{value:'NAO_BINARIO',label:'Não binário'},{value:'OUTRO',label:'Outro'},{value:'PREFIRO_NAO_INFORMAR',label:'Prefiro não informar'}];
+function normalizeGender(value){
+  const code=String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+  return GENDER_OPTIONS.some(o=>o.value===code)?code:null;
+}
+const genderLabel=value=>GENDER_OPTIONS.find(o=>o.value===value)?.label||null;
+const stripPrivateGender=record=>{const copy={...record};delete copy.gender;delete copy.genderRegularizedBy;delete copy.genderRegularizedAt;return copy;};
+// Regularização de gênero é uma lista de uma vez só: quando a última pessoa
+// da lista for regulada, a conclusão fica gravada nas configurações e a
+// lista nunca mais aparece — nem se um registro antigo sem gênero surgir
+// depois por restauração, importação ou divergência entre os sites.
+const linkedGenderForMember=member=>{
+  const linked=store.applications.find(item=>item.id===member.applicationId)
+    ||store.applications.find(item=>item.memberId&&item.memberId===member.id)
+    ||store.applications.find(item=>!item.archivedAt&&cleanTag(item.playerTag)===cleanTag(member.playerTag));
+  return member.gender||linked?.gender||null;
+};
+const genderPendingItems=()=>{
+  const items=[];
+  for(const a of store.applications){
+    if(a.gender||!activeStatuses.has(a.status))continue;
+    items.push({kind:'application',id:a.id,name:a.displayName,detail:`Candidatura esperando · ${a.desiredBrawlerName||'Brawler não informado'}`,archived:Boolean(a.archivedAt)});
+  }
+  for(const m of store.members){
+    if(m.hiddenAt||m.status==='LEFT'||linkedGenderForMember(m))continue;
+    items.push({kind:'member',id:m.id,name:m.displayName,detail:`Membro da House · ${m.representedBrawlerName||'sem representante'}`});
+  }
+  return items;
+};
+const genderRegularizationComplete=()=>Boolean(store.settings?.genderRegularizationCompletedAt);
+const genderRegularizationShouldComplete=()=>{
+  if(genderRegularizationComplete()||genderPendingItems().length)return false;
+  // Só conclui se já houve alguém regulado na lista: uma House vazia ou
+  // ainda sem dados não pode travar a lista antes de ela existir.
+  return store.members.some(m=>!m.hiddenAt&&m.status!=='LEFT'&&linkedGenderForMember(m))
+    ||store.applications.some(a=>a.gender&&activeStatuses.has(a.status));
+};
+const finishGenderRegularizationIfComplete=()=>{
+  if(genderRegularizationComplete())return true;
+  if(!genderRegularizationShouldComplete())return false;
+  store.settings={...(store.settings||{}),genderRegularizationCompletedAt:nowISO()};
+  return true;
+};
+const ensureGenderRegularizationComplete=async()=>{
+  if(genderRegularizationComplete())return true;
+  if(!genderRegularizationShouldComplete())return false;
+  try{await mutate(()=>{finishGenderRegularizationIfComplete();});}catch{}
+  return genderRegularizationComplete()||genderRegularizationShouldComplete();
+};
 const roles = new Set(['OWNER','ADMIN','MEMBER']);
 const rolePermissions = {
   OWNER:['*'],
@@ -1419,7 +1471,7 @@ function publicSummary(){
     playerSync:{intervalSeconds:PLAYER_SYNC_INTERVAL_SECONDS,minRequestIntervalMs:API_MIN_REQUEST_INTERVAL_MS,lastSyncAt:lastPlayerSyncAt,lastError:lastPlayerSyncError,inProgress:playerSyncInProgress,durationMs:lastPlayerSyncDurationMs,heartbeat:vaultMeta.playerSyncHeartbeat||null,apiCooldownUntil:apiCooldownUntil?new Date(apiCooldownUntil).toISOString():null},
   };
 }
-function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,ageRange,phone,brawler,motivation=''},user){
+function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,ageRange,gender=null,phone,brawler,motivation=''},user){
   const createdAt=nowISO();
   const actor=safeText(user?.name,80)||'Administração STAR PARK';
   const stages=[
@@ -1430,7 +1482,7 @@ function makeAdminApprovedApplication({displayName,gameNickname=null,playerTag,a
     ['ACTIVE','Membro ativado pela administração e vinculado à candidatura.'],
   ];
   return {
-    id:id(),displayName,gameNickname:safeText(gameNickname,40)||null,playerTag,ageRange,phone,
+    id:id(),displayName,gameNickname:safeText(gameNickname,40)||null,playerTag,ageRange,gender:normalizeGender(gender),phone,
     desiredBrawlerId:brawler?.id??null,desiredBrawlerKey:brawler?.key??null,desiredBrawlerName:brawler?.name??null,
     motivation:safeText(motivation,500),status:'ACTIVE',apiLookupStatus:'PENDING',
     trophiesAtApplication:null,applicationTrophiesCapturedAt:null,playerStatsAtApplication:null,clubAtApplication:null,brawlersAtApplication:[],
@@ -1615,8 +1667,9 @@ const server=http.createServer(async(req,res)=>{
   rateLimit(req,'applications',30,15*60*1000);
   const body=await bodyJSON(req,12000);
   if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');
-  const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone),brawler=rosterEntry(body.desiredBrawlerId),motivation=safeText(body.motivation,500);
+  const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),gender=normalizeGender(body.gender),phone=normalizePhone(body.phone),brawler=rosterEntry(body.desiredBrawlerId),motivation=safeText(body.motivation,500);
   if(body.privacyAcknowledged!==true)throw httpError(400,'É necessário confirmar a leitura do aviso de privacidade.');
+  if(!gender)throw httpError(400,'Informe seu gênero para enviar a candidatura.');
   if(!displayName||!tag||!ageRange||!phone||!brawler)throw httpError(400,'Preencha nome, tag, faixa etária, telefone e Brawler desejado.');
   if(!tagIsValid(tag))throw httpError(400,'Tag inválida. Confira os caracteres permitidos.');
   if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida.');
@@ -1626,7 +1679,7 @@ const server=http.createServer(async(req,res)=>{
   const trackingProtocol='SP-'+new Date().getFullYear()+'-'+crypto.randomBytes(4).toString('hex').toUpperCase();
   const trackingCode=crypto.randomBytes(16).toString('hex').toUpperCase();
   const trackingCodeHash=crypto.createHash('sha256').update(trackingCode).digest('hex');
-  const application={id:id(),trackingProtocol,trackingCodeHash,displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:new Date(Date.now()+Math.max(1,Math.min(336,Number(store.settings.reservationHours)||72))*60*60*1000).toISOString()};
+  const application={id:id(),trackingProtocol,trackingCodeHash,displayName,gameNickname:verifiedNickname,playerTag:tag,ageRange,gender,phone,desiredBrawlerId:brawler.id,desiredBrawlerKey:brawler.key,desiredBrawlerName:brawler.name,motivation,status:'PENDING',apiLookupStatus,trophiesAtApplication,applicationTrophiesCapturedAt,playerStatsAtApplication,clubAtApplication,brawlersAtApplication,submittedAt:nowISO(),createdAt:nowISO(),updatedAt:nowISO(),privateNotes:[],history:[{status:'PENDING',at:nowISO(),by:'Sistema',reason:'Candidatura recebida e encaminhada para análise administrativa.'}],reservationExpiresAt:new Date(Date.now()+Math.max(1,Math.min(336,Number(store.settings.reservationHours)||72))*60*60*1000).toISOString()};
   await mutate(()=>{if(!store.settings.recruitmentOpen)throw httpError(403,store.settings.recruitmentClosedMessage||'O recrutamento está fechado.');if(brawlerState(brawler.key)!=='AVAILABLE')throw httpError(409,'Este Brawler foi reservado durante o envio. Escolha outro.');if(store.applications.some(a=>cleanTag(a.playerTag)===tag&&activeStatuses.has(a.status)&&!a.archivedAt)||store.members.some(m=>cleanTag(m.playerTag)===tag&&m.status==='ACTIVE'))throw httpError(409,'Já existe uma candidatura ativa ou vínculo cadastrado para esta tag.');store.applications.unshift(application);audit(null,'Candidatura recebida',`${displayName} • ${tag} • ${brawler.name}`);});
   setImmediate(()=>enrichApplicationApiData(application.id,tag).catch(error=>console.error('[STAR PARK] Falha ao enriquecer candidatura:',fmtError(error))));
   return sendJSON(res,201,{ok:true,applicationId:application.id,protocol:trackingProtocol,accessCode:trackingCode,status:application.status,apiLookupStatus,whatsappCommunityUrl:WHATSAPP_COMMUNITY_URL||null,queued:Boolean(survival),message:survival?'Recebido, confirmando. Sua candidatura está guardada e será confirmada quando o banco voltar. Guarde o protocolo e o código de acesso.':'Candidatura recebida. Guarde o protocolo e o código de acesso para acompanhar o andamento.'});
@@ -2087,13 +2140,15 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         const items=store.members.filter(member=>!member.hiddenAt).map(member=>{
           const application=store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>cleanTag(item.playerTag)===cleanTag(member.playerTag));
           const memberIdentity=cleanTag(member.playerTag),adminHistory=store.audit.filter(entry=>{const detail=String(entry.detail||'');return detail.includes(String(member.displayName||''))||detail.includes(memberIdentity);}).slice(0,12);
-          return {...member,ageRange:application?.ageRange||null,contactPhone:application?.phone||null,gameNickname:member.gameNickname||null,trophyHistory:(member.trophyHistory||[]).slice(-180),battleHistory:(member.battleHistory||[]).slice(-150),brawlers:(member.brawlers||[]).slice(0,120),adminHistory};
+          return {...member,ageRange:application?.ageRange||null,gender:member.gender||application?.gender||null,contactPhone:application?.phone||null,gameNickname:member.gameNickname||null,trophyHistory:(member.trophyHistory||[]).slice(-180),battleHistory:(member.battleHistory||[]).slice(-150),brawlers:(member.brawlers||[]).slice(0,120),adminHistory};
         });
         const active=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt),knownTrophies=active.map(member=>member.currentTrophies).filter(validNumber).map(Number),joinedRecently=store.members.filter(member=>member.status==='ACTIVE'&&!member.hiddenAt&&member.joinedAt&&Date.parse(member.joinedAt)>=Date.now()-7*86400000).length;const trophyCoverage={known:knownTrophies.length,total:active.length,complete:active.length>0&&knownTrophies.length===active.length};const summary={active:active.length,suspended:store.members.filter(member=>member.status==='SUSPENDED'&&!member.hiddenAt).length,newLast7Days:joinedRecently,exitRecords:(store.memberExitArchive||[]).length,totalTrophies:trophyCoverage.complete?knownTrophies.reduce((sum,value)=>sum+value,0):null,trophyCoverage,validTrophyProfiles:knownTrophies.length,averageTrophies:knownTrophies.length?Math.round(knownTrophies.reduce((sum,value)=>sum+value,0)/knownTrophies.length):null,officialClubs:officialClubsSummary(active),lastPlayerSync:vaultMeta.playerSyncHeartbeat||null};return sendJSON(res,200,{items,summary,generatedAt:nowISO(),historyWindow:'Somente snapshots e partidas coletados pelo Star Park; não representa histórico vitalício.'});
       }
       if(req.method==='GET'&&url.pathname==='/api/admin/hidden'){
         requirePermission(user,'members.read');
-        return sendJSON(res,200,{members:store.members.filter(member=>Boolean(member.hiddenAt)||member.status==='LEFT'),applications:store.applications.filter(item=>Boolean(item.archivedAt)),exits:store.memberExitArchive||[]});
+        const canPrivate=hasPermission(user,'applications.phone');
+        const stripHidden=record=>{const copy=canPrivate?{...record}:stripPrivateGender(record);if(!canPrivate)delete copy.phone;return copy;};
+        return sendJSON(res,200,{members:store.members.filter(member=>Boolean(member.hiddenAt)||member.status==='LEFT').map(stripHidden),applications:store.applications.filter(item=>Boolean(item.archivedAt)).map(stripHidden),exits:(store.memberExitArchive||[]).map(stripHidden)});
       }
       const repChange=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/representative-brawler$/);
       if(req.method==='POST'&&repChange){
@@ -2126,8 +2181,8 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       if(req.method==='DELETE'&&deleteExit){checkCsrf(req);requirePermission(user,'members.write');await mutate(()=>{const record=(store.memberExitArchive||[]).find(item=>item.id===deleteExit[1]);if(!record)throw httpError(404,'Registro de saída não encontrado.');store.memberExitArchive=store.memberExitArchive.filter(item=>item.id!==record.id);audit(user,'Registro de saída removido do arquivo',`${record.displayName||record.memberId} • trilha de auditoria preservada`);});return sendJSON(res,200,{ok:true});}
       const deleteArchivedApplication=url.pathname.match(/^\/api\/admin\/hidden\/applications\/([^/]+)$/);
       if(req.method==='DELETE'&&deleteArchivedApplication){checkCsrf(req);requirePermission(user,'applications.write');const item=store.applications.find(app=>app.id===deleteArchivedApplication[1]);if(!item||!item.archivedAt)throw httpError(404,'Candidatura arquivada não encontrada.');if(store.members.some(member=>member.applicationId===item.id&&member.status==='ACTIVE'))throw httpError(409,'Candidatura vinculada a membro ativo não pode ser apagada.');await mutate(()=>{audit(user,'Candidatura excluída permanentemente',`${item.displayName} • ${item.playerTag}`);store.applications=store.applications.filter(app=>app.id!==item.id);});return sendJSON(res,200,{ok:true});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>!m.currentTrophiesCapturedAt||!['OK','PARTIAL'].includes(m.apiSyncStatus||'PENDING')).length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{const copy={...a};if(!hasPermission(user,'applications.phone'))delete copy.phone;return copy;});return sendJSON(res,200,{items});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');const genderComplete=await ensureGenderRegularizationComplete();const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{genderRegularizationComplete:genderComplete,pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>!m.currentTrophiesCapturedAt||!['OK','PARTIAL'].includes(m.apiSyncStatus||'PENDING')).length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const canPrivate=hasPermission(user,'applications.phone');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{if(!canPrivate){const copy=stripPrivateGender(a);delete copy.phone;return copy;}return {...a,gender:a.gender||null};});return sendJSON(res,200,{items});}
       const memberRosterExportData=()=>{
     const visibleMembers=store.members.filter(member=>!member.hiddenAt&&['ACTIVE','SUSPENDED','LEFT'].includes(member.status));
     const hiddenCount=store.members.filter(member=>member.hiddenAt&&['ACTIVE','SUSPENDED','LEFT'].includes(member.status)).length;
@@ -2163,6 +2218,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         inClub:Boolean(houseClub),
         playerTag:memberTag||null,
         ageRange:safeText(candidates.find(candidate=>safeText(candidate.ageRange,8))?.ageRange,8)||null,
+        gender:genderLabel(member.gender||candidates.find(candidate=>candidate.gender)?.gender||null),
         clubName:houseClub?safeText(houseClub.name,80):safeText(member.playerStats?.club?.name,80)||null,
         currentTrophies:validNumber(member.currentTrophies)?Number(member.currentTrophies):null,
         baselineTrophies:validNumber(member.baselineTrophies)?Number(member.baselineTrophies):null,
@@ -2188,7 +2244,7 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
         res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="star-park-relacao-membros-${day}.pdf"`,'Content-Length':pdf.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});
         return res.end(req.method==='HEAD'?undefined:pdf);
       }
-      if(req.method==='GET'&&url.pathname==='/api/admin/members'){requirePermission(user,'members.read');return sendJSON(res,200,{items:store.members.filter(member=>!member.hiddenAt).map(({battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,...member})=>member)});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/members'){requirePermission(user,'members.read');const canPrivate=hasPermission(user,'applications.phone');return sendJSON(res,200,{items:store.members.filter(member=>!member.hiddenAt).map(({battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,...member})=>{if(!canPrivate)return stripPrivateGender(member);const application=store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>!item.archivedAt&&cleanTag(item.playerTag)===cleanTag(member.playerTag));return {...member,gender:member.gender||application?.gender||null};})});}
       if(req.method==='GET'&&url.pathname==='/api/admin/events'){requirePermission(user,'events.write');return sendJSON(res,200,{items:store.events});}
       if(req.method==='GET'&&url.pathname==='/api/admin/announcements'){requirePermission(user,'announcements.write');return sendJSON(res,200,{items:store.announcements});}
       if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
@@ -2441,7 +2497,7 @@ if(req.method==='POST'&&manageUser){
         const linkedApplication=memberApplicationLinked(member,store.applications)
           ? (store.applications.find(item=>item.id===member.applicationId)||store.applications.find(item=>!item.archivedAt&&item.status==='ACTIVE'&&cleanTag(item.playerTag)===cleanTag(member.playerTag)))
           : null;
-        const wantsApplicationData=has('phone')||has('ageRange')||has('motivation');
+        const wantsApplicationData=has('phone')||has('ageRange')||has('motivation')||has('gender');
         if(wantsApplicationData){
           requirePermission(user,'applications.write');requirePermission(user,'applications.phone');
           if(!linkedApplication){
@@ -2466,6 +2522,8 @@ if(req.method==='POST'&&manageUser){
         const ageRange=has('ageRange')?safeText(body.ageRange,8):linkedApplication?.ageRange;
         if(has('ageRange')&&!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida. Escolha uma das opções da lista.');
         const motivation=has('motivation')?safeText(body.motivation,500):linkedApplication?.motivation;
+        const gender=has('gender')?normalizeGender(body.gender):null;
+        if(has('gender')&&!gender)throw httpError(400,'Gênero inválido. Escolha uma das opções da lista.');
         const brawler=has('brawlerId')&&String(body.brawlerId).trim()!==''?rosterEntry(body.brawlerId):rosterEntry(member.representedBrawlerId??member.representedBrawlerKey);
         if(has('brawlerId')&&String(body.brawlerId).trim()!==''&&!brawler)throw httpError(400,'Brawler não encontrado no catálogo atual. Escolha um da lista.');
         const changingBrawler=Boolean(brawler&&brawler.key!==member.representedBrawlerKey);
@@ -2484,8 +2542,8 @@ if(req.method==='POST'&&manageUser){
             if(store.members.some(item=>item.id!==current.id&&item.status==='ACTIVE'&&!item.hiddenAt&&item.representedBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi atribuído a outra pessoa durante a correção. Escolha outro.');
             if(store.applications.some(item=>item.id!==application?.id&&activeStatuses.has(item.status)&&!item.archivedAt&&item.desiredBrawlerKey===brawler.key))throw httpError(409,'O Brawler foi reservado durante a correção. Escolha outro.');
           }
-          const undoBeforeMember={displayName:current.displayName,gameNickname:current.gameNickname,representedBrawlerId:current.representedBrawlerId,representedBrawlerKey:current.representedBrawlerKey,representedBrawlerName:current.representedBrawlerName};
-          const undoBeforeApplication=application?{displayName:application.displayName,gameNickname:application.gameNickname,phone:application.phone,ageRange:application.ageRange,motivation:application.motivation,desiredBrawlerId:application.desiredBrawlerId,desiredBrawlerKey:application.desiredBrawlerKey,desiredBrawlerName:application.desiredBrawlerName}:null;
+          const undoBeforeMember={displayName:current.displayName,gameNickname:current.gameNickname,gender:current.gender||null,representedBrawlerId:current.representedBrawlerId,representedBrawlerKey:current.representedBrawlerKey,representedBrawlerName:current.representedBrawlerName};
+          const undoBeforeApplication=application?{displayName:application.displayName,gameNickname:application.gameNickname,phone:application.phone,ageRange:application.ageRange,gender:application.gender||null,motivation:application.motivation,desiredBrawlerId:application.desiredBrawlerId,desiredBrawlerKey:application.desiredBrawlerKey,desiredBrawlerName:application.desiredBrawlerName}:null;
           const record=(field,label,before,after,format=value=>value||'não informado')=>{
             if(String(before??'')===String(after??''))return;
             changed.push(field);
@@ -2508,6 +2566,7 @@ if(req.method==='POST'&&manageUser){
             if(has('phone')){record('phone','telefone',application.phone,phone,maskPhone);application.phone=phone;}
             if(has('ageRange')){record('ageRange','faixa etária',application.ageRange,ageRange);application.ageRange=ageRange;}
             if(has('motivation')){record('motivation','observação',application.motivation||'',motivation||'',value=>value?'preenchida':'vazia');application.motivation=motivation;}
+            if(has('gender')){record('gender','gênero',genderLabel(application.gender||current.gender),genderLabel(gender),value=>value?'registrado':'não informado');application.gender=gender;current.gender=gender;}
             application.updatedAt=nowISO();
           }
           current.updatedAt=nowISO();
@@ -2550,6 +2609,7 @@ if(req.method==='POST'&&manageUser){
             application.history=Array.isArray(application.history)?application.history:[];
             if(!applicationWasApproved(application))application.history.push({status:'APPROVED',at:nowISO(),by:actor,reason:'Aprovação registrada na regularização do vínculo membro-candidatura (7.6.8).'});
             application.history.push({status:'ACTIVE',at:nowISO(),by:actor,reason:`Candidatura vinculada ao membro existente na regularização (7.6.8)${oldApplicationTag!==tag?`; tag sincronizada de #${oldApplicationTag} para #${tag}`:''}.`});
+            if(!current.gender&&application.gender)current.gender=application.gender;
             current.applicationId=application.id;
             current.applicationLinkedAt=nowISO();
             current.applicationLinkedBy=user.id;
@@ -2560,20 +2620,21 @@ if(req.method==='POST'&&manageUser){
         // Sem candidatura da pessoa: regularização cria uma nova e precisa dos
         // dados reais. A tela chama primeiro sem dados; este código avisa o
         // que falta para ela pedir idade/telefone à administração.
-        const ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone);
-        if(body.privacyAcknowledged!==true||!allowedAgeRanges.has(ageRange)||!phone){
-          const error=httpError(400,'Este membro ainda não tem candidatura. Para regularizar, informe a faixa etária e o telefone reais da pessoa e confirme que ela forneceu os dados.');
+        const ageRange=safeText(body.ageRange,8),gender=normalizeGender(body.gender),phone=normalizePhone(body.phone);
+        if(body.privacyAcknowledged!==true||!allowedAgeRanges.has(ageRange)||!gender||!phone){
+          const error=httpError(400,'Este membro ainda não tem candidatura. Para regularizar, informe a faixa etária, o gênero e o telefone reais da pessoa e confirme que ela forneceu os dados.');
           error.code='REGULARIZATION_DATA_REQUIRED';
           throw error;
         }
         if(!brawler)throw httpError(409,'O Brawler representante não está disponível no catálogo. Corrija a representação antes de continuar.');
-        const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,phone,brawler},user);
+        const application=makeAdminApprovedApplication({displayName:member.displayName,gameNickname:member.gameNickname,playerTag:tag,ageRange,gender,phone,brawler},user);
         await mutate(()=>{
           const current=store.members.find(item=>item.id===member.id&&item.status==='ACTIVE'&&!item.hiddenAt);
           if(!current)throw httpError(409,'O membro mudou de status durante a operação. Atualize a tela.');
           if(cleanTag(current.playerTag)!==tag||String(current.representedBrawlerKey||current.representedBrawlerId)!==String(member.representedBrawlerKey||member.representedBrawlerId))throw httpError(409,'A tag ou o Brawler representante mudou durante a regularização. Atualize a tela.');
           if(findLinkableApplication(current,store.applications,store.members)?.application)throw httpError(409,'Uma candidatura deste membro apareceu durante a regularização. Atualize a tela para vincular a existente.');
           store.applications.unshift(application);
+          current.gender=gender;
           current.applicationId=application.id;
           current.applicationLinkedAt=nowISO();
           current.applicationLinkedBy=user.id;
@@ -2586,7 +2647,8 @@ if(req.method==='POST'&&manageUser){
       if(req.method==='POST'&&url.pathname==='/api/admin/members'){
         checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.write');
         const body=await bodyJSON(req,10000);
-        const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),phone=normalizePhone(body.phone),brawler=rosterEntry(body.brawlerId),motivation=safeText(body.motivation,500);
+        const displayName=safeText(body.displayName,40),tag=cleanTag(body.playerTag),ageRange=safeText(body.ageRange,8),gender=normalizeGender(body.gender),phone=normalizePhone(body.phone),brawler=rosterEntry(body.brawlerId),motivation=safeText(body.motivation,500);
+        if(!gender)throw httpError(400,'Informe o gênero do jogador para registrar a candidatura.');
         if(!displayName||!tag||!ageRange||!phone||!brawler)throw httpError(400,'Preencha nome, tag, faixa etária, telefone e Brawler representante.');
         if(!tagIsValid(tag))throw httpError(400,'Tag inválida. Confira os caracteres permitidos.');
         if(!allowedAgeRanges.has(ageRange))throw httpError(400,'Faixa etária inválida.');
@@ -2598,10 +2660,10 @@ if(req.method==='POST'&&manageUser){
 
         // O cadastro administrativo gera uma candidatura aprovada e ativa, com trilha completa.
         // A consulta externa da API fica fora do envio; o baseline será capturado pela sincronização normal.
-        const application=makeAdminApprovedApplication({displayName,playerTag:tag,ageRange,phone,brawler,motivation},user);
+        const application=makeAdminApprovedApplication({displayName,playerTag:tag,ageRange,gender,phone,brawler,motivation},user);
         const memberId=id();
         const member={
-          id:memberId,applicationId:application.id,displayName,gameNickname:null,playerTag:tag,
+          id:memberId,applicationId:application.id,displayName,gameNickname:null,playerTag:tag,gender,
           representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,
           status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),
           publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},
@@ -2620,6 +2682,45 @@ if(req.method==='POST'&&manageUser){
         scheduleBaselineCapture(member);
         return sendJSON(res,201,{ok:true,member:{id:member.id,displayName:member.displayName,baselineStatus:member.baselineStatus,applicationId:application.id},application:{id:application.id,status:application.status}});
       }
+      // 7.7.8: regularização rápida de gênero das existentes, só ADMs com
+      // permissão de dados privados. Nenhum gênero é inventado: só entra o
+      // que a administração escolher, com registro de quem regulou.
+      const genderApplication=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/gender$/);
+      if(req.method==='POST'&&genderApplication){
+        checkCsrf(req);requirePermission(user,'applications.write');requirePermission(user,'applications.phone');
+        const body=await bodyJSON(req,2000),gender=normalizeGender(body.gender);
+        if(!gender)throw httpError(400,'Escolha uma opção de gênero para regularizar.');
+        const application=store.applications.find(item=>item.id===genderApplication[1]&&!item.archivedAt);
+        if(!application)throw httpError(404,'Candidatura não encontrada.');
+        await mutate(()=>{
+          const current=store.applications.find(item=>item.id===application.id&&!item.archivedAt);
+          if(!current)throw httpError(404,'Candidatura não encontrada.');
+          current.gender=gender;current.genderRegularizedBy=user.name||user.username;current.genderRegularizedAt=nowISO();current.updatedAt=nowISO();
+          const linkedMember=store.members.find(member=>member.applicationId===current.id||(cleanTag(member.playerTag)===cleanTag(current.playerTag)&&member.status==='ACTIVE'));
+          if(linkedMember){linkedMember.gender=gender;linkedMember.genderRegularizedBy=current.genderRegularizedBy;linkedMember.genderRegularizedAt=current.genderRegularizedAt;}
+          audit(user,'Gênero regularizado pela administração',current.displayName);
+          finishGenderRegularizationIfComplete();
+        });
+        return sendJSON(res,200,{ok:true,gender,genderLabel:genderLabel(gender),genderRegularizationComplete:genderRegularizationComplete(),message:'Gênero regularizado.'});
+      }
+      const genderMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/gender$/);
+      if(req.method==='POST'&&genderMember){
+        checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.phone');
+        const body=await bodyJSON(req,2000),gender=normalizeGender(body.gender);
+        if(!gender)throw httpError(400,'Escolha uma opção de gênero para regularizar.');
+        const member=store.members.find(item=>item.id===genderMember[1]&&!item.hiddenAt);
+        if(!member)throw httpError(404,'Membro não encontrado.');
+        await mutate(()=>{
+          const current=store.members.find(item=>item.id===member.id&&!item.hiddenAt);
+          if(!current)throw httpError(404,'Membro não encontrado.');
+          current.gender=gender;current.genderRegularizedBy=user.name||user.username;current.genderRegularizedAt=nowISO();
+          const linked=store.applications.find(item=>item.id===current.applicationId)||store.applications.find(item=>!item.archivedAt&&cleanTag(item.playerTag)===cleanTag(current.playerTag));
+          if(linked){linked.gender=gender;linked.genderRegularizedBy=current.genderRegularizedBy;linked.genderRegularizedAt=current.genderRegularizedAt;linked.updatedAt=nowISO();}
+          audit(user,'Gênero regularizado pela administração',current.displayName);
+          finishGenderRegularizationIfComplete();
+        });
+        return sendJSON(res,200,{ok:true,gender,genderLabel:genderLabel(gender),genderRegularizationComplete:genderRegularizationComplete(),message:'Gênero regularizado.'});
+      }
       const transition=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/transition$/);if(req.method==='POST'&&transition){checkCsrf(req);requirePermission(user,'applications.write');const body=await bodyJSON(req);const target=safeText(body.status,30);const app=store.applications.find(a=>a.id===transition[1]);if(!app||app.archivedAt)throw httpError(404,'Candidatura não encontrada.');const allowed={PENDING:['IN_REVIEW','CANCELLED'],IN_REVIEW:['NEEDS_INFORMATION','APPROVED','REJECTED','CANCELLED'],NEEDS_INFORMATION:['IN_REVIEW','REJECTED','CANCELLED'],APPROVED:['AWAITING_WHATSAPP','REJECTED','CANCELLED'],AWAITING_WHATSAPP:['REJECTED','CANCELLED']};if(!allowed[app.status]?.includes(target))throw httpError(409,`Transição não permitida: ${app.status} → ${target}.`);const originalStatus=app.status;await mutate(()=>{if(app.status!==originalStatus||!allowed[app.status]?.includes(target))throw httpError(409,'A candidatura foi atualizada por outra ação. Recarregue a lista.');app.status=target;app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:target,at:nowISO(),by:user.name,reason:safeText(body.reason,250)});if(['REJECTED','CANCELLED'].includes(target))app.reservationExpiresAt=null;audit(user,`Candidatura: ${target}`,`${app.displayName} • ${app.playerTag}`);});return sendJSON(res,200,{ok:true,status:target});}
       const activate=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/confirm-whatsapp$/);
       if(req.method==='POST'&&activate){
@@ -2631,7 +2732,7 @@ if(req.method==='POST'&&manageUser){
         if(store.members.some(m=>m.applicationId===app.id||((cleanTag(m.playerTag)===cleanTag(app.playerTag))&&m.status==='ACTIVE')))throw httpError(409,'Ja existe um membro ativo vinculado a esta candidatura ou tag. Nenhum cadastro duplicado foi criado.');
         const brawler=rosterEntry(app.desiredBrawlerId??app.desiredBrawlerKey);
         if(!brawler||brawlerState(brawler.key)!=='RESERVED')throw httpError(409,'A reserva do Brawler não está mais válida.');
-        const member={id:id(),applicationId:app.id,displayName:app.displayName,gameNickname:app.gameNickname,playerTag:app.playerTag,representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',playerStats:null,brawlers:[],recentBattles:[]};
+        const member={id:id(),applicationId:app.id,displayName:app.displayName,gameNickname:app.gameNickname,playerTag:app.playerTag,gender:app.gender||null,representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',playerStats:null,brawlers:[],recentBattles:[]};
         const baseline=await captureBaseline(member);Object.assign(member,baseline.updates);
         await mutate(()=>{
           if(cleanTag(app.playerTag)!==cleanTag(baseline.playerTag)||cleanTag(member.playerTag)!==cleanTag(baseline.playerTag))throw httpError(409,'A tag mudou durante a captura da baseline. Recarregue a lista e tente novamente.');
