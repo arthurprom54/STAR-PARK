@@ -24,7 +24,9 @@ test('7.3.2 leituras não esperam a fila de atualização do Firestore', async (
 
 test('7.3.2 lista de membros do admin não carrega históricos pesados', async () => {
   const server = await read('server.mjs');
-  assert.match(server, /api\/admin\/members'\)\{requirePermission\(user,'members\.read'\);return sendJSON\(res,200,\{items:store\.members\.filter\(member=>!member\.hiddenAt\)\.map\(\(\{battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,\.\.\.member\}\)=>member\)\}\);}/);
+  // 7.7.8: a lista continua sem históricos pesados e ainda esconde o gênero
+  // de quem não tem permissão de dados privados.
+  assert.match(server, /api\/admin\/members'\)\{requirePermission\(user,'members\.read'\);const canPrivate=hasPermission\(user,'applications\.phone'\);return sendJSON\(res,200,\{items:store\.members\.filter\(member=>!member\.hiddenAt\)\.map\(\(\{battleHistory,trophyHistory,brawlers,tagHistory,recentBattles,playerStats,battleUsage,\.\.\.member\}\)=>\{if\(!canPrivate\)return stripPrivateGender\(member\);/);
 });
 
 test('7.3.2 admin carrega antes da parte pública e em duas etapas', async () => {

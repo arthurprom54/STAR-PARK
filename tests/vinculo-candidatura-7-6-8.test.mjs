@@ -132,7 +132,7 @@ test('7.6.8 Pereira: sem candidatura, regularização pede idade/telefone e não
   assert.equal((await r.json()).code, 'REGULARIZATION_DATA_REQUIRED');
   const appsBefore = await getItems('/api/admin/applications');
   assert.ok(!appsBefore.some(a => a.playerTag === 'RV9V9L9UG'), 'nada criado sem dados');
-  const ok = await post('/api/admin/members/m-pereira/register-application', { ageRange: '15-17', phone: '85988887777', privacyAcknowledged: true });
+  const ok = await post('/api/admin/members/m-pereira/register-application', { ageRange: '15-17', gender: 'PREFIRO_NAO_INFORMAR', phone: '85988887777', privacyAcknowledged: true });
   assert.equal(ok.status, 201);
   const apps = await getItems('/api/admin/applications');
   const app = apps.find(a => a.playerTag === 'RV9V9L9UG');
@@ -177,5 +177,5 @@ test('7.6.8 tela reconhece vínculo por applicationId ou mesma tag e oferece sin
   assert.match(appJs, /REGULARIZATION_DATA_REQUIRED/);
   assert.match(appJs, /app\.id===member\.applicationId\|\|clean\(app\.playerTag\)===clean\(member\.playerTag\)/); // 7.6.11 fusão: mesma regra, no cartão único
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.appVersion, '7.7.6');
+  assert.equal(health.appVersion, '7.7.8');
 });

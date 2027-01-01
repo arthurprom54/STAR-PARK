@@ -929,3 +929,13 @@ body.modal-open{overflow:hidden}
   .ha-ranking li{grid-template-columns:28px 34px minmax(0,1fr) auto;gap:8px;padding:9px 10px}
   .ha-rank-art{width:34px;height:40px}
 }
+
+/* 7.7.8: regularização rápida de gênero (administração) */
+.sp-gender-panel{border:2px solid #ffd23f;background:#fffaf0;border-radius:18px;padding:16px;display:grid;gap:10px;margin-bottom:14px}
+.sp-gender-head{display:grid;gap:2px}
+.sp-gender-head b{font-size:18px}
+.sp-gender-head span{color:#71869a;font-size:13px}
+.sp-gender-row{display:grid;grid-template-columns:1fr minmax(150px,220px) auto;gap:10px;align-items:center;background:#fff;border:1px solid #f0e2b6;border-radius:14px;padding:10px 12px}
+.sp-gender-row small{display:block;color:#71869a}
+.sp-gender-row select{min-height:44px;border-radius:10px;border:1px solid #dbe9f4;padding:0 10px;font:inherit;background:#fff}
+@media(max-width:560px){.sp-gender-row{grid-template-columns:1fr auto}.sp-gender-row>div{grid-column:1/-1}}

@@ -1,4 +1,17 @@
-# STAR PARK 7.7.6
+# STAR PARK 7.7.8
+
+## Gênero na candidatura (7.7.8)
+
+A candidatura nova passa a exigir gênero (Feminino, Masculino, Não binário,
+Outro ou Prefiro não informar), igual à cópia Cloudflare. O dado é privado:
+só a administração com permissão de dados privados vê, não aparece no perfil
+público nem para quem não tem permissão. Cadastro feito pela administração
+também pede e guarda. Quem já estava dentro sem gênero registrado não fica
+travado: em **Membros e candidaturas** aparece a lista **★ Regularizar
+gênero**, só com quem falta, para os ADMs escolherem e salvarem rapidinho,
+com registro de quem regulou. Nenhum gênero é inventado. Quando a última
+pessoa da lista for regulada, a lista some e nunca mais aparece. A 7.7.7 continua
+sendo só uma candidata local não publicada, por isso esta versão é a 7.7.8.
 
 ## Banco de imagens completo da House (7.7.6)
 
