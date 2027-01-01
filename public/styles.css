@@ -939,3 +939,7 @@ body.modal-open{overflow:hidden}
 .sp-gender-row small{display:block;color:#71869a}
 .sp-gender-row select{min-height:44px;border-radius:10px;border:1px solid #dbe9f4;padding:0 10px;font:inherit;background:#fff}
 @media(max-width:560px){.sp-gender-row{grid-template-columns:1fr auto}.sp-gender-row>div{grid-column:1/-1}}
+
+/* Painel de Recrutadores em Equipe e permissões */
+.sp-recruiter-panel-host{margin-bottom:18px}
+.sp-recruiter-panel-host:empty{display:none;margin-bottom:0}

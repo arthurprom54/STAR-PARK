@@ -19,7 +19,7 @@ import {buildMemberRosterPdf} from './lib/member-roster-pdf.mjs';
 import {buildPersonalJournal, buildSeasonJournal, getSeasonState, sanitizeJournalIssue, cleanDisplayName, translateMode, translateRarity, translateClass, translateStatus} from './lib/journal-metrics.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const APP_VERSION = '7.7.8';
+const APP_VERSION = '7.7.9';
 const PORT = Number(process.env.PORT || 4173);
 const API_BASE = (process.env.BRAWL_STARS_API_BASE || 'https://bsproxy.royaleapi.dev/v1').replace(/\/+$/, '');
 const CATALOG_API_URL = process.env.BRAWL_CATALOG_API_URL || 'https://api.brawlapi.com/v1/brawlers';
@@ -419,23 +419,31 @@ const ensureGenderRegularizationComplete=async()=>{
   try{await mutate(()=>{finishGenderRegularizationIfComplete();});}catch{}
   return genderRegularizationComplete()||genderRegularizationShouldComplete();
 };
-const roles = new Set(['OWNER','ADMIN','MEMBER']);
+const roles = new Set(['OWNER','ADMIN','RECRUITER','MEMBER']);
 const rolePermissions = {
   OWNER:['*'],
   ADMIN:['applications.read','applications.write','applications.phone','members.read','members.write','clubs.read','clubs.write','events.write','announcements.write','messages.write','users.read','users.write','privacy.read','settings.write','api.sync','audit.read'],
   MODERATOR:['applications.read','applications.write','members.read','events.write','announcements.write','messages.write','audit.read'],
+  // 7.7.9 Recrutador (pacote enxuto): só a fila de candidaturas. Aprova,
+  // confirma a entrada ativando o membro novo, recusa com motivo, vê o
+  // telefone só de quem está se candidatando e regulariza gênero.
+  // Nunca remove/suspende/encerra membro, nunca promove, nunca apaga,
+  // nunca vê telefone de membro antigo e nunca entra no Gateway.
+  RECRUITER:['applications.read','recruiter.decide','recruiter.gender'],
   MEMBER:['member.self'],
 };
+const isRecruiter=user=>accountRoles(user).includes('RECRUITER');
+const isRecruiterOnly=user=>isRecruiter(user)&&!accountRoles(user).some(r=>['OWNER','ADMIN','MODERATOR'].includes(r));
 function hasPermission(user, permission){
   if(!user||user.disabled)return false;
   const roles=accountRoles(user);
   if(user.role==='OWNER'&&roles.includes('OWNER'))return true;
-  const granted=Array.isArray(user.permissions)?user.permissions.filter(item=>item!=='*'):(rolePermissions[user.role]||[]);
+  const granted=[...roles.flatMap(r=>rolePermissions[r]||[]),...(Array.isArray(user.permissions)?user.permissions.filter(item=>item!=='*'):[])];
   return granted.includes(permission)||(['clubs.read','clubs.write'].includes(permission)&&roles.includes('ADMIN'))||(permission==='member.self'&&roles.includes('MEMBER'));
 }
 function requirePermission(user, permission){if(!user)throw httpError(401,'Faça login para continuar.');if(!hasPermission(user,permission))throw httpError(403,'Sua conta não tem permissão para esta ação.');}
 function httpError(status,message){const e=new Error(message);e.status=status;return e;}
-function publicUser(user){const roles=accountRoles(user);const permissions=new Set(user.permissions||rolePermissions[user.role]||[]);if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt,primaryOwner:isPrimaryOwner(user),adminSince:user.adminSince||null,ownerPromotionPending:user.ownerPromotionPending?{requestedAt:user.ownerPromotionPending.requestedAt,effectiveAt:user.ownerPromotionPending.effectiveAt,requestedByName:user.ownerPromotionPending.requestedByName||null,requestedById:user.ownerPromotionPending.requestedById||null}:null,ownerPromotionEligibility:ownerPromotionEligibility(user)};}
+function publicUser(user){const roles=accountRoles(user);const permissions=new Set([...roles.flatMap(r=>rolePermissions[r]||[]),...(user.permissions||[])].filter(x=>x!=='*'));if(roles.includes('MEMBER'))permissions.add('member.self');return {id:user.id,name:user.name,username:user.username||null,usernameSetupRequired:Boolean(user.usernameSetupRequired||(!user.username&&user.legacyLoginEmail)),role:user.role,roles,memberId:user.memberId||null,disabled:Boolean(user.disabled),mustChangePassword:Boolean(user.mustChangePassword),permissions:[...permissions],createdAt:user.createdAt,primaryOwner:isPrimaryOwner(user),adminSince:user.adminSince||null,ownerPromotionPending:user.ownerPromotionPending?{requestedAt:user.ownerPromotionPending.requestedAt,effectiveAt:user.ownerPromotionPending.effectiveAt,requestedByName:user.ownerPromotionPending.requestedByName||null,requestedById:user.ownerPromotionPending.requestedById||null}:null,ownerPromotionEligibility:ownerPromotionEligibility(user)};}
 function defaultPermissions(role){return rolePermissions[role]||[];}
 
 async function readJSON(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch{return fallback;}}
@@ -2181,8 +2189,17 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       if(req.method==='DELETE'&&deleteExit){checkCsrf(req);requirePermission(user,'members.write');await mutate(()=>{const record=(store.memberExitArchive||[]).find(item=>item.id===deleteExit[1]);if(!record)throw httpError(404,'Registro de saída não encontrado.');store.memberExitArchive=store.memberExitArchive.filter(item=>item.id!==record.id);audit(user,'Registro de saída removido do arquivo',`${record.displayName||record.memberId} • trilha de auditoria preservada`);});return sendJSON(res,200,{ok:true});}
       const deleteArchivedApplication=url.pathname.match(/^\/api\/admin\/hidden\/applications\/([^/]+)$/);
       if(req.method==='DELETE'&&deleteArchivedApplication){checkCsrf(req);requirePermission(user,'applications.write');const item=store.applications.find(app=>app.id===deleteArchivedApplication[1]);if(!item||!item.archivedAt)throw httpError(404,'Candidatura arquivada não encontrada.');if(store.members.some(member=>member.applicationId===item.id&&member.status==='ACTIVE'))throw httpError(409,'Candidatura vinculada a membro ativo não pode ser apagada.');await mutate(()=>{audit(user,'Candidatura excluída permanentemente',`${item.displayName} • ${item.playerTag}`);store.applications=store.applications.filter(app=>app.id!==item.id);});return sendJSON(res,200,{ok:true});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');const genderComplete=await ensureGenderRegularizationComplete();const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{genderRegularizationComplete:genderComplete,pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>!m.currentTrophiesCapturedAt||!['OK','PARTIAL'].includes(m.apiSyncStatus||'PENDING')).length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
-      if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');const canPrivate=hasPermission(user,'applications.phone');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{if(!canPrivate){const copy=stripPrivateGender(a);delete copy.phone;return copy;}return {...a,gender:a.gender||null};});return sendJSON(res,200,{items});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/overview'){requirePermission(user,'applications.read');if(isRecruiterOnly(user))throw httpError(403,'Recrutador não acessa o Dashboard.');const genderComplete=await ensureGenderRegularizationComplete();const pending=store.applications.filter(a=>activeStatuses.has(a.status)).length;const members=store.members.filter(m=>m.status==='ACTIVE');return sendJSON(res,200,{genderRegularizationComplete:genderComplete,pendingApplications:pending,awaitingWhatsApp:store.applications.filter(a=>a.status==='AWAITING_WHATSAPP').length,activeMembers:members.length,reservedBrawlers:roster.filter(b=>brawlerState(b.key)==='RESERVED').length,baselinePending:members.filter(m=>m.baselineStatus==='PENDING_CAPTURE').length,apiFailures:members.filter(m=>!m.currentTrophiesCapturedAt||!['OK','PARTIAL'].includes(m.apiSyncStatus||'PENDING')).length,upcomingEvents:store.events.filter(e=>e.status==='PUBLISHED'&&e.date>=new Date().toISOString().slice(0,10)).length,recentAudit:store.audit.slice(0,8)});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/applications'){requirePermission(user,'applications.read');if(isRecruiterOnly(user)){const items=store.applications.filter(a=>!a.archivedAt&&activeStatuses.has(a.status)).map(a=>({...a,gender:a.gender||null}));return sendJSON(res,200,{items});}const canPrivate=hasPermission(user,'applications.phone');const items=store.applications.filter(a=>!a.archivedAt).map(a=>{if(!canPrivate){const copy=stripPrivateGender(a);delete copy.phone;return copy;}return {...a,gender:a.gender||null};});return sendJSON(res,200,{items});}
+      if(req.method==='GET'&&url.pathname==='/api/admin/recruiter/gender-pending'){
+        if(!isRecruiter(user)&&!hasPermission(user,'applications.phone'))throw httpError(403,'Sua conta não tem permissão para esta ação.');
+        if(await ensureGenderRegularizationComplete())return sendJSON(res,200,{items:[],complete:true});
+        const memberTags=new Set(store.members.map(m=>cleanTag(m.playerTag)));
+        const items=[];
+        for(const a of store.applications){if(a.gender||a.archivedAt||!activeStatuses.has(a.status))continue;if(a.memberId||memberTags.has(cleanTag(a.playerTag)))continue;items.push({kind:'application',id:a.id,name:a.displayName,detail:`Candidatura esperando · ${a.desiredBrawlerName||'Brawler não informado'}`});}
+        for(const m of store.members){if(m.hiddenAt||m.gender)continue;const linked=store.applications.find(a=>a.id===m.applicationId);if(linked?.gender)continue;items.push({kind:'member',id:m.id,name:m.displayName,detail:`Membro da House · ${m.representedBrawlerName||'sem representante'}`});}
+        return sendJSON(res,200,{items,complete:false});
+      }
       const memberRosterExportData=()=>{
     const visibleMembers=store.members.filter(member=>!member.hiddenAt&&['ACTIVE','SUSPENDED','LEFT'].includes(member.status));
     const hiddenCount=store.members.filter(member=>member.hiddenAt&&['ACTIVE','SUSPENDED','LEFT'].includes(member.status)).length;
@@ -2250,6 +2267,38 @@ if(req.method==='GET'&&url.pathname==='/api/session'){const user=currentUser(req
       if(req.method==='GET'&&url.pathname==='/api/admin/audit'){requirePermission(user,'audit.read');return sendJSON(res,200,{items:store.audit.slice(0,300)});}
       if(req.method==='GET'&&url.pathname==='/api/admin/users'){requirePermission(user,'users.read');await effectivateDueOwnerPromotions();return sendJSON(res,200,{items:store.users.map(publicUser)});}
 
+// 7.7.9: administração concede/remove Recrutador (permissão extra na
+// conta, sem trocar o cargo principal). Conta principal/Propriedade
+// não recebe. Tudo auditado com o nome de quem concedeu/removeu.
+const recruiterRoute=url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/recruiter$/);
+if(req.method==='POST'&&recruiterRoute){
+  checkCsrf(req);
+  if(!accountRoles(user).some(r=>['OWNER','ADMIN'].includes(r)))throw httpError(403,'Só a administração concede ou remove o cargo de Recrutador.');
+  const body=await bodyJSON(req,3000);
+  const target=store.users.find(item=>item.id===decodeURIComponent(recruiterRoute[1]));
+  if(!target)throw httpError(404,'Conta não encontrada.');
+  if(isPrimaryOwner(target)||accountRoles(target).includes('OWNER'))throw httpError(403,'A conta principal e a Propriedade não recebem o cargo de Recrutador.');
+  const enabled=body.enabled===true;
+  if(enabled&&target.disabled)throw httpError(409,'Conta bloqueada não recebe o cargo de Recrutador. Reative antes.');
+  await mutate(()=>{
+    const current=store.users.find(item=>item.id===target.id);
+    if(!current)throw httpError(404,'Conta não encontrada.');
+    const had=accountRoles(current).includes('RECRUITER');
+    const roleSet=new Set(accountRoles(current));
+    if(enabled)roleSet.add('RECRUITER');else roleSet.delete('RECRUITER');
+    if(current.role!=='MEMBER')roleSet.delete('MEMBER');
+    current.roles=[...roleSet];
+    if(!enabled&&current.role==='RECRUITER')current.role='MEMBER';
+    const perms=new Set(Array.isArray(current.permissions)?current.permissions:defaultPermissions(current.role));
+    for(const perm of rolePermissions.RECRUITER){if(enabled)perms.add(perm);else if(!accountRoles(current).some(r=>['OWNER','ADMIN','MODERATOR'].includes(r)))perms.delete(perm);}
+    current.permissions=[...perms];
+    current.recruiterGrantedBy=enabled?(user.name||user.username):null;
+    current.recruiterGrantedAt=enabled?nowISO():null;
+    if(had!==enabled)audit(user,enabled?'Cargo de Recrutador concedido':'Cargo de Recrutador removido',`@${current.username||current.id}${safeText(body.reason,200)?` • ${safeText(body.reason,200)}`:''}`);
+  });
+  const updated=store.users.find(item=>item.id===target.id);
+  return sendJSON(res,200,{ok:true,user:publicUser(updated),recruiter:enabled});
+}
 // 7.6.2: só a conta dona (OWNER) gera senha temporária para membros e
 // administradores. A temporária aparece uma única vez na resposta; no banco
 // fica só salt+hash, com troca obrigatória no próximo login.
@@ -2419,8 +2468,8 @@ if(req.method==='POST'&&manageUser){
         const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
         if(current.memberId&&!keepMember)throw httpError(409,'O vínculo de membro desta conta não está válido. Corrija o vínculo antes de promover.');
         current.role='ADMIN';
-        current.roles=keepMember?['ADMIN','MEMBER']:['ADMIN'];
-        current.permissions=defaultPermissions('ADMIN');
+        current.roles=[...(keepMember?['ADMIN','MEMBER']:['ADMIN']),...(accountRoles(current).includes('RECRUITER')?['RECRUITER']:[])];
+        current.permissions=[...new Set([...defaultPermissions('ADMIN'),...(accountRoles(current).includes('RECRUITER')?rolePermissions.RECRUITER:[])])];
         current.adminSince=changedAt;
         current.roleUpdatedAt=changedAt;
         current.roleUpdatedBy=user.id;
@@ -2431,8 +2480,8 @@ if(req.method==='POST'&&manageUser){
         const linkedMember=current.memberId?store.members.find(member=>member.id===current.memberId&&member.status==='ACTIVE'):null;
         const keepMember=Boolean(linkedMember&&memberAccountEligible(linkedMember,store.applications));
         current.role=keepMember?'MEMBER':null;
-        current.roles=keepMember?['MEMBER']:[];
-        current.permissions=keepMember?defaultPermissions('MEMBER'):[];
+        current.roles=[...(keepMember?['MEMBER']:[]),...(accountRoles(current).includes('RECRUITER')?['RECRUITER']:[])];
+        current.permissions=[...new Set([...(keepMember?defaultPermissions('MEMBER'):[]),...(accountRoles(current).includes('RECRUITER')?rolePermissions.RECRUITER:[])])];
         delete current.adminSince;delete current.ownerPromotionPending;
         if(!keepMember)current.memberId=null;
         current.roleUpdatedAt=changedAt;
@@ -2687,7 +2736,8 @@ if(req.method==='POST'&&manageUser){
       // que a administração escolher, com registro de quem regulou.
       const genderApplication=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/gender$/);
       if(req.method==='POST'&&genderApplication){
-        checkCsrf(req);requirePermission(user,'applications.write');requirePermission(user,'applications.phone');
+        checkCsrf(req);if(!hasPermission(user,'applications.phone')&&!hasPermission(user,'recruiter.gender'))throw httpError(403,'Sua conta não tem permissão para esta ação.');
+        if(!isRecruiterOnly(user))requirePermission(user,'applications.write');
         const body=await bodyJSON(req,2000),gender=normalizeGender(body.gender);
         if(!gender)throw httpError(400,'Escolha uma opção de gênero para regularizar.');
         const application=store.applications.find(item=>item.id===genderApplication[1]&&!item.archivedAt);
@@ -2698,14 +2748,18 @@ if(req.method==='POST'&&manageUser){
           current.gender=gender;current.genderRegularizedBy=user.name||user.username;current.genderRegularizedAt=nowISO();current.updatedAt=nowISO();
           const linkedMember=store.members.find(member=>member.applicationId===current.id||(cleanTag(member.playerTag)===cleanTag(current.playerTag)&&member.status==='ACTIVE'));
           if(linkedMember){linkedMember.gender=gender;linkedMember.genderRegularizedBy=current.genderRegularizedBy;linkedMember.genderRegularizedAt=current.genderRegularizedAt;}
-          audit(user,'Gênero regularizado pela administração',current.displayName);
+          audit(user,isRecruiterOnly(user)?'Gênero regularizado pelo Recrutador':'Gênero regularizado pela administração',current.displayName);
           finishGenderRegularizationIfComplete();
         });
         return sendJSON(res,200,{ok:true,gender,genderLabel:genderLabel(gender),genderRegularizationComplete:genderRegularizationComplete(),message:'Gênero regularizado.'});
       }
       const genderMember=url.pathname.match(/^\/api\/admin\/members\/([^/]+)\/gender$/);
       if(req.method==='POST'&&genderMember){
-        checkCsrf(req);requirePermission(user,'members.write');requirePermission(user,'applications.phone');
+        // Recrutador NÃO remove membro: esta é a única porta dele aqui,
+        // só regularizar gênero. Remover/suspender/encerrar/ocultar/
+        // corrigir continua exigindo members.write, que ele não tem.
+        checkCsrf(req);if(!hasPermission(user,'applications.phone')&&!hasPermission(user,'recruiter.gender'))throw httpError(403,'Sua conta não tem permissão para esta ação.');
+        if(!isRecruiterOnly(user))requirePermission(user,'members.write');
         const body=await bodyJSON(req,2000),gender=normalizeGender(body.gender);
         if(!gender)throw httpError(400,'Escolha uma opção de gênero para regularizar.');
         const member=store.members.find(item=>item.id===genderMember[1]&&!item.hiddenAt);
@@ -2716,20 +2770,21 @@ if(req.method==='POST'&&manageUser){
           current.gender=gender;current.genderRegularizedBy=user.name||user.username;current.genderRegularizedAt=nowISO();
           const linked=store.applications.find(item=>item.id===current.applicationId)||store.applications.find(item=>!item.archivedAt&&cleanTag(item.playerTag)===cleanTag(current.playerTag));
           if(linked){linked.gender=gender;linked.genderRegularizedBy=current.genderRegularizedBy;linked.genderRegularizedAt=current.genderRegularizedAt;linked.updatedAt=nowISO();}
-          audit(user,'Gênero regularizado pela administração',current.displayName);
+          audit(user,isRecruiterOnly(user)?'Gênero regularizado pelo Recrutador':'Gênero regularizado pela administração',current.displayName);
           finishGenderRegularizationIfComplete();
         });
         return sendJSON(res,200,{ok:true,gender,genderLabel:genderLabel(gender),genderRegularizationComplete:genderRegularizationComplete(),message:'Gênero regularizado.'});
       }
-      const transition=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/transition$/);if(req.method==='POST'&&transition){checkCsrf(req);requirePermission(user,'applications.write');const body=await bodyJSON(req);const target=safeText(body.status,30);const app=store.applications.find(a=>a.id===transition[1]);if(!app||app.archivedAt)throw httpError(404,'Candidatura não encontrada.');const allowed={PENDING:['IN_REVIEW','CANCELLED'],IN_REVIEW:['NEEDS_INFORMATION','APPROVED','REJECTED','CANCELLED'],NEEDS_INFORMATION:['IN_REVIEW','REJECTED','CANCELLED'],APPROVED:['AWAITING_WHATSAPP','REJECTED','CANCELLED'],AWAITING_WHATSAPP:['REJECTED','CANCELLED']};if(!allowed[app.status]?.includes(target))throw httpError(409,`Transição não permitida: ${app.status} → ${target}.`);const originalStatus=app.status;await mutate(()=>{if(app.status!==originalStatus||!allowed[app.status]?.includes(target))throw httpError(409,'A candidatura foi atualizada por outra ação. Recarregue a lista.');app.status=target;app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:target,at:nowISO(),by:user.name,reason:safeText(body.reason,250)});if(['REJECTED','CANCELLED'].includes(target))app.reservationExpiresAt=null;audit(user,`Candidatura: ${target}`,`${app.displayName} • ${app.playerTag}`);});return sendJSON(res,200,{ok:true,status:target});}
+      const transition=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/transition$/);if(req.method==='POST'&&transition){checkCsrf(req);if(!hasPermission(user,'applications.write')&&!hasPermission(user,'recruiter.decide'))throw httpError(403,'Sua conta não tem permissão para esta ação.');const body=await bodyJSON(req);const target=safeText(body.status,30);const app=store.applications.find(a=>a.id===transition[1]);if(!app||app.archivedAt)throw httpError(404,'Candidatura não encontrada.');const allowed={PENDING:['IN_REVIEW','CANCELLED'],IN_REVIEW:['NEEDS_INFORMATION','APPROVED','REJECTED','CANCELLED'],NEEDS_INFORMATION:['IN_REVIEW','REJECTED','CANCELLED'],APPROVED:['AWAITING_WHATSAPP','REJECTED','CANCELLED'],AWAITING_WHATSAPP:['REJECTED','CANCELLED']};if(!allowed[app.status]?.includes(target))throw httpError(409,`Transição não permitida: ${app.status} → ${target}.`);const recruiterOnly=isRecruiterOnly(user);if(recruiterOnly){if(!['IN_REVIEW','NEEDS_INFORMATION','APPROVED','AWAITING_WHATSAPP','REJECTED'].includes(target))throw httpError(403,'Recrutador só aprova ou recusa candidatura.');if(target==='REJECTED'&&safeText(body.reason,250).length<3)throw httpError(400,'Recusar precisa de um motivo simples.');}const originalStatus=app.status;await mutate(()=>{if(app.status!==originalStatus||!allowed[app.status]?.includes(target))throw httpError(409,'A candidatura foi atualizada por outra ação. Recarregue a lista.');app.status=target;app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:target,at:nowISO(),by:user.name||user.username,reason:safeText(body.reason,250)});if(['REJECTED','CANCELLED'].includes(target))app.reservationExpiresAt=null;audit(user,recruiterOnly?(target==='REJECTED'?'Candidatura recusada pelo Recrutador':target==='APPROVED'||target==='AWAITING_WHATSAPP'?'Candidatura aprovada pelo Recrutador':'Candidatura em análise pelo Recrutador'):`Candidatura: ${target}`,`${app.displayName} • ${app.playerTag}${safeText(body.reason,250)?` • ${safeText(body.reason,250)}`:''}`);});return sendJSON(res,200,{ok:true,status:target});}
       const activate=url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/confirm-whatsapp$/);
       if(req.method==='POST'&&activate){
-        checkCsrf(req);requirePermission(user,'applications.write');
+        checkCsrf(req);if(!hasPermission(user,'applications.write')&&!hasPermission(user,'recruiter.decide'))throw httpError(403,'Sua conta não tem permissão para esta ação.');
         const body=await bodyJSON(req);
         const app=store.applications.find(a=>a.id===activate[1]);
         if(!app||app.archivedAt)throw httpError(404,'Candidatura não encontrada.');
         if(app.status!=='AWAITING_WHATSAPP'||!applicationWasApproved(app))throw httpError(409,'A candidatura precisa estar aprovada pela administração e aguardando confirmação do WhatsApp.');
         if(store.members.some(m=>m.applicationId===app.id||((cleanTag(m.playerTag)===cleanTag(app.playerTag))&&m.status==='ACTIVE')))throw httpError(409,'Ja existe um membro ativo vinculado a esta candidatura ou tag. Nenhum cadastro duplicado foi criado.');
+        if(isRecruiterOnly(user)&&store.members.some(m=>cleanTag(m.playerTag)===cleanTag(app.playerTag)&&(m.hiddenAt||['SUSPENDED','LEFT'].includes(m.status))))throw httpError(403,'Recrutador não reativa membro antigo. Chame a administração.');
         const brawler=rosterEntry(app.desiredBrawlerId??app.desiredBrawlerKey);
         if(!brawler||brawlerState(brawler.key)!=='RESERVED')throw httpError(409,'A reserva do Brawler não está mais válida.');
         const member={id:id(),applicationId:app.id,displayName:app.displayName,gameNickname:app.gameNickname,playerTag:app.playerTag,gender:app.gender||null,representedBrawlerId:brawler.id,representedBrawlerKey:brawler.key,representedBrawlerName:brawler.name,status:'ACTIVE',joinedAt:nowISO(),createdAt:nowISO(),publicProfileSettings:{public:true,showNickname:true,showTag:false,showEvolution:true},currentTrophies:null,currentTrophiesCapturedAt:null,baselineTrophies:null,baselineCapturedAt:null,baselineStatus:'PENDING_CAPTURE',apiSyncStatus:'PENDING',playerStats:null,brawlers:[],recentBattles:[]};
@@ -2738,9 +2793,9 @@ if(req.method==='POST'&&manageUser){
           if(cleanTag(app.playerTag)!==cleanTag(baseline.playerTag)||cleanTag(member.playerTag)!==cleanTag(baseline.playerTag))throw httpError(409,'A tag mudou durante a captura da baseline. Recarregue a lista e tente novamente.');
           if(app.status!=='AWAITING_WHATSAPP'||!applicationWasApproved(app)||brawlerState(brawler.key)!=='RESERVED')throw httpError(409,'A candidatura aprovada ou a reserva mudou durante a ativação. Recarregue a lista.');
           if(store.members.some(m=>m.applicationId===app.id||((cleanTag(m.playerTag)===cleanTag(app.playerTag))&&m.status==='ACTIVE')))throw httpError(409,'A tag ja foi ativada em outra operacao. Recarregue a lista antes de tentar novamente.');
-          app.status='ACTIVE';app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:'ACTIVE',at:nowISO(),by:user.name,reason:'Entrada no WhatsApp confirmada manualmente.'});app.reservationExpiresAt=null;
+          app.status='ACTIVE';app.updatedAt=nowISO();app.history=Array.isArray(app.history)?app.history:[];app.history.push({status:'ACTIVE',at:nowISO(),by:user.name||user.username,reason:'Entrada no WhatsApp confirmada manualmente.'});app.reservationExpiresAt=null;
           member.battleHistory=[];member.battleUsage={totalObserved:0,wins:0,losses:0,draws:0,brawlers:{},modes:{}};applyBattleRecords(member,baseline.battleRecords||[]);store.members.unshift(member);store.snapshots.push(...baseline.snapshots);
-          audit(user,'Membro ativado após WhatsApp',`${member.displayName} • ${member.playerTag}`);
+          audit(user,isRecruiterOnly(user)?'Entrada confirmada e membro ativado pelo Recrutador':'Membro ativado após WhatsApp',`${member.displayName} • ${member.playerTag}`);
         });
         return sendJSON(res,200,{ok:true,memberId:member.id,baselineStatus:member.baselineStatus});
       }
